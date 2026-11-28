@@ -6,6 +6,7 @@ use crate::keys::TermModes;
 use crate::tui::panes::{sync_dims, zoomed_panes};
 use crate::tui::statusline;
 use crate::vt::VtScreen;
+use tracing::Level;
 
 impl App {
     /// Fetches the layout and pane sizes for the next frame. Returns false when nothing is left to show.
@@ -13,7 +14,7 @@ impl App {
         let (w, h) = self
             .launch
             .fixed_size
-            .unwrap_or_else(|| crossterm::terminal::size().unwrap_or((80, 24)));
+            .unwrap_or_else(crate::tui::terminal::size);
         let status_lines = if self.config.status {
             self.config.status_lines
         } else {
@@ -30,12 +31,17 @@ impl App {
         }
         self.viewport = (w, rows.pane_h);
         self.report_size(w, rows.pane_h).await;
-        if !self
+        match self
             .layout
             .sync(&mut self.client, (0, rows.pane_top), (w, rows.pane_h))
             .await
         {
-            return false;
+            Ok(true) => {}
+            Ok(false) => return false,
+            Err(e) => {
+                self.log_event(Level::WARN, &format!("layout request failed: {e}"));
+                return false;
+            }
         }
         let focused = self
             .layout

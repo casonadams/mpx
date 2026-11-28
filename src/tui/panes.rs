@@ -63,22 +63,24 @@ impl LayoutCache {
     }
 
     /// Refetches the layout for a `width` x `layout_h` area that starts `offset` columns in and `top`
-    /// rows down, when dirty or moved. Returns false when the window has no panes at all.
+    /// rows down, when dirty or moved. Returns false when the window has no panes at all, and the
+    /// error when the daemon did not answer the layout request.
     pub async fn sync(
         &mut self,
         client: &mut Client,
         (offset, top): (u16, u16),
         (width, layout_h): (u16, u16),
-    ) -> bool {
+    ) -> Result<bool, String> {
         let moved = offset != self.offset || top != self.top || (width, layout_h) != self.size;
         if !(self.dirty || self.raw.is_empty() || moved) {
-            return !self.raw.is_empty();
+            return Ok(!self.raw.is_empty());
         }
-        // No answer means the daemon is gone (killed, or it ended with its last pane): nothing is
-        // left to show.
-        let Ok((panes, dividers, tabs)) = client.layout(width, layout_h).await else {
-            self.raw.clear();
-            return false;
+        let (panes, dividers, tabs) = match client.layout(width, layout_h).await {
+            Ok(layout) => layout,
+            Err(e) => {
+                self.raw.clear();
+                return Err(e);
+            }
         };
         self.raw = panes
             .into_iter()
@@ -97,7 +99,7 @@ impl LayoutCache {
         self.top = top;
         self.size = (width, layout_h);
         self.dirty = false;
-        !self.raw.is_empty()
+        Ok(!self.raw.is_empty())
     }
 
     /// The name of the marked pane if it is in the active window.
