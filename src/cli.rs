@@ -44,10 +44,10 @@ pub fn main_entry(argv: Vec<String>) -> i32 {
     }
 }
 
-/// A daemon logs at `info`, other commands at `error`. Logs go to `log` when given (the session
-/// log, for a daemon whose stderr is no terminal), else to stderr.
-fn init_tracing(daemon: bool, log: Option<SessionLog>) {
-    let level = if daemon {
+/// A daemon with logging on logs at `info`, everything else at `error`. Logs go to `log` when
+/// given (the session log, for a daemon whose stderr is no terminal), else to stderr.
+fn init_tracing(verbose: bool, log: Option<SessionLog>) {
+    let level = if verbose {
         tracing_subscriber::filter::LevelFilter::INFO
     } else {
         tracing_subscriber::filter::LevelFilter::ERROR
@@ -85,15 +85,20 @@ async fn entry(argv: Vec<String>) -> i32 {
     }
 }
 
-/// `run_cli` for the `mpx` process itself: its logs and panics go to the session's log. A daemon
-/// whose stderr is no terminal logs there instead of to stderr, which then is that log already.
+/// `run_cli` for the `mpx` process itself. With the config's `logging` on, its logs and panics go
+/// to the session's log; a daemon whose stderr is no terminal logs there instead of to stderr,
+/// which then is that log already.
 async fn run_process(cli: Cli) -> Result<i32, String> {
     let (command, target) = sessions::prepare(cli)?;
-    let log = SessionLog::new(session_log::log_path(&target.state_dir));
+    let log = session_log::enabled_log_path(target.config.logging, &target.state_dir)
+        .map(SessionLog::new);
     let terminal = std::io::IsTerminal::is_terminal(&std::io::stderr());
     let daemon = matches!(command, Commands::Daemon);
-    init_tracing(daemon, (daemon && !terminal).then(|| log.clone()));
-    panic_log::install_panic_log(log, terminal);
+    let to_log = (daemon && !terminal).then(|| log.clone()).flatten();
+    init_tracing(daemon && log.is_some(), to_log);
+    if let Some(log) = log {
+        panic_log::install_panic_log(log, terminal);
+    }
     sessions::dispatch(command, target).await
 }
 

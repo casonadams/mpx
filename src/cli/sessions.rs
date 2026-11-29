@@ -594,6 +594,6 @@ pub fn tui_options(r: &Resolved) -> AppOptions {
         size: None,
         attach: AttachOpts::default(),
         client_name: None,
-        log: Some(session_log::log_path(&r.state_dir)),
+        log: session_log::enabled_log_path(r.config.logging, &r.state_dir),
     }
 }

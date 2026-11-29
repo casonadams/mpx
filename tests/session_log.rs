@@ -1,4 +1,4 @@
-use mpx::session_log::{SessionLog, log_path, rotate_if_full, rotated_path};
+use mpx::session_log::{SessionLog, enabled_log_path, log_path, rotate_if_full, rotated_path};
 use tracing::Level;
 
 #[test]
@@ -70,5 +70,18 @@ fn tracing_events_written_through_the_log_are_appended_whole() {
     assert!(
         text.contains(" WARN session_log: slow: session request Node(Send took 400ms"),
         "{text}"
+    );
+}
+
+#[test]
+fn the_session_log_is_used_only_when_logging_is_configured() {
+    let dir = tempfile::tempdir().unwrap();
+    let off = mpx::config::Config::parse("").unwrap();
+    let on = mpx::config::Config::parse("logging = true\n").unwrap();
+
+    assert_eq!(enabled_log_path(off.logging, dir.path()), None);
+    assert_eq!(
+        enabled_log_path(on.logging, dir.path()),
+        Some(log_path(dir.path()))
     );
 }

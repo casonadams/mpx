@@ -93,6 +93,9 @@ pub struct Config {
     pub alias: CommandTable,
     /// Rules for resuming processes (AI CLI tools, editors, watchers) across restarts.
     pub resume: Vec<ResumeRule>,
+    /// Write the session log (`daemon.log`): the daemon's info logs, slow steps of the TUI and
+    /// panics. Off: only errors reach stderr.
+    pub logging: bool,
     pub style: StyleConfig,
 }
 
@@ -131,6 +134,7 @@ impl Default for Config {
             bind_root: BTreeMap::new(),
             alias: BTreeMap::new(),
             resume: default_resume_rules(),
+            logging: false,
             style: StyleConfig::default(),
         }
     }

@@ -17,6 +17,11 @@ pub fn log_path(state_dir: &Path) -> PathBuf {
     state_dir.join("daemon.log")
 }
 
+/// The log file when the config's `logging` is `enabled`, else none.
+pub fn enabled_log_path(enabled: bool, state_dir: &Path) -> Option<PathBuf> {
+    enabled.then(|| log_path(state_dir))
+}
+
 /// Where a full log is moved: `daemon.log.1` beside it.
 pub fn rotated_path(log: &Path) -> PathBuf {
     let mut name = log.as_os_str().to_owned();

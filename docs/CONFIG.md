@@ -20,6 +20,7 @@ history_limit = 64      # exited, removed panes whose logs stay readable
 scrollback_lines = 100000  # lines of scrollback per pane for captures (tmux history-limit)
 allow_passthrough = true # passthrough from active pane: true, false, or "all" (every pane shown)
 restore = true          # when a session starts, recreate its last layout, pane output and processes
+logging = false         # write the session log (daemon.log); off by default
 which_key_delay_ms = 300  # wait after the prefix key before showing the shortcut popup (0 = at once)
 display_panes_time_ms = 1000  # how long display-panes numbers stay up (0 = until a key)
 automatic_rename = true  # name windows after their foreground process
@@ -104,6 +105,7 @@ fallback = ["nvim", "-c", "silent! source Session.vim"]
 | `detach_on_destroy` | bool | `true` | TUI | When the session a terminal is attached to ends: `true` detaches it (tmux `detach-on-destroy on`); `false` switches it to another running session with panes, and detaches only when there is none. |
 | `base_index` | integer | `0` | TUI | Number of the first window (tmux `base-index`). Tabs, `Prefix` digits, `select-window -t` and `#{window_index}` count from it. The daemon numbers windows from 0 internally, and the native `mpx select-window` still takes that internal index. |
 | `pane_base_index` | integer | `0` | TUI | Number of the first pane of a window as `#{pane_index}` shows it (tmux `pane-base-index`). |
+| `logging` | bool | `false` | Daemon, TUI | Write the session log, `daemon.log` in the session's state directory: the daemon's info logs, slow steps of attached terminals and panics. `false` writes none; the daemon then reports only errors on stderr. Read at start. |
 | `mouse` | bool | `true` | TUI | `false` turns the terminal's mouse reporting off and ignores mouse events. |
 | `status` | bool | `true` | TUI | Show the status line. `false` gives its row to the panes; messages and prompts then use the bottom row. |
 | `status_lines` | integer `1`..`5` | `1` | TUI | Rows the status line takes (tmux `status 2`..`5`). Rows after the first show `status_format`. |
