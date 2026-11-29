@@ -241,14 +241,9 @@ pub async fn resolve_optional(
     }
 }
 
-/// The terminal size the CLI lays panes out for when it has no size of its own.
-pub fn terminal_size() -> (u16, u16) {
-    crossterm::terminal::size().unwrap_or((80, 24))
-}
-
 /// The layout the daemon reports for the current terminal size.
 pub async fn current_layout(client: &mut Client) -> Result<LayoutTuple, String> {
-    let (w, h) = terminal_size();
+    let (w, h) = crate::tui::terminal::size();
     client.layout(w, h).await
 }
 
@@ -669,7 +664,7 @@ async fn status(r: &Resolved, name: &str) -> Result<i32, String> {
 
 async fn layout(r: &Resolved, width: Option<u16>, height: Option<u16>) -> Result<i32, String> {
     let mut client = ensure_client(r).await?;
-    let (term_w, term_h) = terminal_size();
+    let (term_w, term_h) = crate::tui::terminal::size();
     let w = width.unwrap_or(term_w);
     let h = height.unwrap_or(term_h);
     let (rects, _dividers, _tabs) = daemon_result(client.layout(w, h).await, "Layout")?;

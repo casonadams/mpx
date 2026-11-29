@@ -168,6 +168,29 @@ pub enum PaneMsg {
     },
 }
 
+impl PaneMsg {
+    /// What the message asks of the pane, for the slow-step log.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            PaneMsg::Output(_) => "parsing output",
+            PaneMsg::Exited(_) => "handling its exit",
+            PaneMsg::Info { .. } => "info",
+            PaneMsg::Label { .. } => "label",
+            PaneMsg::Logs { .. } => "reading its log",
+            PaneMsg::Screen { .. } => "screen snapshot",
+            PaneMsg::Keyframe { .. } => "keyframe",
+            PaneMsg::Capture { .. } => "capture",
+            PaneMsg::UnsavedScrollback { .. } => "handing out scrollback to save",
+            PaneMsg::Cwd { .. } => "working directory",
+            PaneMsg::Input { .. } => "input",
+            PaneMsg::Resize { .. } => "resize",
+            PaneMsg::Kill { .. } => "kill",
+            PaneMsg::Wait { .. } => "wait",
+            PaneMsg::Subscribe { .. } => "subscribe",
+        }
+    }
+}
+
 /// What a pane tells its session.
 pub enum PaneNotice {
     /// An event for session-wide subscribers.

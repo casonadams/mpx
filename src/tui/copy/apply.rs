@@ -1,5 +1,5 @@
 //! Running copy-mode commands and keys against a `CopyState`, and reporting what the app must do.
-use crossterm::event::KeyEvent;
+use crate::keys::KeyEvent;
 
 use crate::config::ModeKeys;
 use crate::vt::grid::{Grid, ShellMark};

@@ -1,5 +1,5 @@
 //! Copy mode (prefix `[`, wheel, mouse drag) and mouse focus, through real input events.
-use crossterm::event::{KeyCode, MouseButton, MouseEventKind};
+use mpx::keys::{KeyCode, MouseButton, MouseEventKind};
 
 use mpx::layout::Direction;
 use mpx::tui::app::{App, Mode};

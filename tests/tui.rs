@@ -1,5 +1,6 @@
 mod tui {
     mod alias;
+    mod ansi;
     mod app;
     mod canvas;
     mod command;

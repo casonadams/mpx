@@ -1,5 +1,5 @@
 //! Key bindings set while running (`bind-key`) reach every terminal.
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use mpx::keys::{KeyCode, KeyEvent, KeyModifiers};
 
 use mpx::tui::command::{Command, PaneCommand, WindowCommand};
 use mpx::tui::keymap::Table;

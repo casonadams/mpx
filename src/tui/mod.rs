@@ -1,3 +1,4 @@
+pub mod ansi;
 pub mod app;
 pub mod canvas;
 pub mod clients;

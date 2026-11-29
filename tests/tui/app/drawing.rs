@@ -1,7 +1,7 @@
 //! What one frame shows: status row, exit badge, cursor placement and the bottom-row modes.
 use std::time::{Duration, Instant};
 
-use crossterm::event::KeyCode;
+use mpx::keys::KeyCode;
 
 use mpx::config::Config;
 use mpx::layout::Direction;
@@ -375,14 +375,14 @@ async fn full_width_pane_scroll_sends_only_the_new_line() {
 
 #[test]
 fn a_run_of_queued_drags_is_handled_at_its_last_position() {
-    use crossterm::event::{Event, KeyEvent, MouseButton, MouseEvent, MouseEventKind};
+    use mpx::keys::{Event, KeyEvent, MouseButton, MouseEvent, MouseEventKind};
     use mpx::tui::app::latest_of_run;
     let mouse = |kind, column| {
         Event::Mouse(MouseEvent {
             kind,
             column,
             row: 1,
-            modifiers: crossterm::event::KeyModifiers::NONE,
+            modifiers: mpx::keys::KeyModifiers::NONE,
         })
     };
     let drag = |column| mouse(MouseEventKind::Drag(MouseButton::Left), column);
@@ -402,7 +402,7 @@ fn a_run_of_queued_drags_is_handled_at_its_last_position() {
 
 #[test]
 fn a_run_of_queued_terminal_resizes_is_handled_at_its_last_size() {
-    use crossterm::event::{Event, KeyEvent, MouseButton, MouseEvent, MouseEventKind};
+    use mpx::keys::{Event, KeyEvent, MouseButton, MouseEvent, MouseEventKind};
     use mpx::tui::app::latest_of_run;
     let key = Event::Key(KeyEvent::from(KeyCode::Char('x')));
     let mut queue = vec![Event::Resize(90, 30), Event::Resize(100, 40), key.clone()].into_iter();
@@ -414,7 +414,7 @@ fn a_run_of_queued_terminal_resizes_is_handled_at_its_last_size() {
         kind: MouseEventKind::Drag(MouseButton::Left),
         column: 1,
         row: 1,
-        modifiers: crossterm::event::KeyModifiers::NONE,
+        modifiers: mpx::keys::KeyModifiers::NONE,
     });
     let mut mixed = vec![drag.clone()].into_iter();
     assert_eq!(

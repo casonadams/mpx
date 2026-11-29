@@ -1,5 +1,5 @@
 //! Typed keys, pastes, focus reports and the prefix key reaching the active pane.
-use crossterm::event::{Event, KeyCode};
+use mpx::keys::{Event, KeyCode};
 
 use mpx::config::{Config, TerminalOptions};
 

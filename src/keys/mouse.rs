@@ -1,7 +1,5 @@
-use crossterm::event::{KeyModifiers, MouseButton, MouseEventKind};
-
 use super::csi::weighted_mod_bits;
-use super::{MouseTracking, TermModes};
+use super::{KeyModifiers, MouseButton, MouseEventKind, MouseTracking, TermModes};
 
 /// Encodes a mouse event the way the pane asked for: SGR when enabled, otherwise X10. `None` when
 /// the tracking mode does not report this event.

@@ -1,5 +1,5 @@
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use mpx::config::{Config, ExtendedKeys};
+use mpx::keys::{KeyCode, KeyEvent, KeyModifiers};
 use mpx::keys::{
     KeyPolicy, KeySpec, TermModes, encode_key, encode_key_names, focus_event, wrap_paste,
 };
@@ -86,7 +86,6 @@ fn encode_key_table() {
         (KeyCode::F(12), NONE, "\x1b[24~"),
         (KeyCode::F(5), SHIFT, "\x1b[15;2~"),
         (KeyCode::F(13), NONE, ""),
-        (KeyCode::Null, NONE, ""),
     ];
     for (code, mods, expected) in cases {
         assert_eq!(
@@ -200,7 +199,7 @@ fn focus_event_reports_focus_changes() {
 
 #[test]
 fn sgr_mouse_encoding_formats_clicks_and_wheel() {
-    use crossterm::event::{MouseButton, MouseEventKind};
+    use mpx::keys::{MouseButton, MouseEventKind};
     use mpx::keys::{MouseTracking, encode_mouse_event};
 
     let modes = TermModes {
@@ -235,7 +234,7 @@ fn sgr_mouse_encoding_formats_clicks_and_wheel() {
 
 #[test]
 fn x10_mouse_reports_presses_releases_and_wheel_but_not_drags_or_moves() {
-    use crossterm::event::{MouseButton, MouseEventKind};
+    use mpx::keys::{MouseButton, MouseEventKind};
     use mpx::keys::{MouseTracking, encode_mouse_event};
 
     let modes = TermModes {
@@ -267,7 +266,7 @@ fn x10_mouse_reports_presses_releases_and_wheel_but_not_drags_or_moves() {
 
 #[test]
 fn x10_mouse_clamps_coordinates_to_the_encodable_range() {
-    use crossterm::event::{MouseButton, MouseEventKind};
+    use mpx::keys::{MouseButton, MouseEventKind};
     use mpx::keys::{MouseTracking, encode_mouse_event};
 
     let modes = TermModes {

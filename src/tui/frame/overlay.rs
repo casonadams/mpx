@@ -1,15 +1,11 @@
 use std::io::{self, Write};
 
-use crossterm::{
-    cursor::MoveTo,
-    queue,
-    style::{Color, Print, ResetColor, SetForegroundColor},
-};
-
 use crate::layout::geometry::Rect;
+use crate::tui::ansi::paint_runs;
 use crate::tui::app::{App, Mode};
 use crate::tui::labels::{clock_lines, label, label_rect, pane_numbers};
 use crate::tui::render::hud_rect;
+use crate::vt::Color;
 
 /// The shortcut popup's area, once due and when it fits on screen.
 pub(super) fn shortcut_popup(app: &App, screen_w: u16, screen_h: u16) -> Option<Rect> {
@@ -70,11 +66,14 @@ fn number_boxes(app: &App) -> Vec<(Rect, Vec<String>, bool)> {
 
 fn draw_pane_numbers<W: Write>(app: &App, out: &mut W) -> io::Result<()> {
     for (at, rows, focused) in number_boxes(app) {
-        let color = if focused { Color::Green } else { Color::Yellow };
-        queue!(out, SetForegroundColor(color))?;
-        draw_rows(out, at.x, at.y, &rows)?;
+        let color = if focused {
+            Color::BrightGreen
+        } else {
+            Color::BrightYellow
+        };
+        draw_rows(out, at.x, at.y, &rows, color)?;
     }
-    queue!(out, ResetColor)
+    Ok(())
 }
 
 /// clock-mode: the clock in `pane`, filling its area.
@@ -84,15 +83,19 @@ fn draw_clock<W: Write>(app: &App, pane: &str, out: &mut W) -> io::Result<()> {
     };
     let (hour, minute) = app.chrome.clock.hour_minute();
     let rows = clock_lines(hour, minute, area.width as usize, area.height as usize);
-    queue!(out, SetForegroundColor(Color::Cyan))?;
-    draw_rows(out, area.x, area.y, &rows)?;
-    queue!(out, ResetColor)
+    draw_rows(out, area.x, area.y, &rows, Color::BrightCyan)
 }
 
-/// Prints `rows` one below the other, the first at (`x`, `y`).
-fn draw_rows<W: Write>(out: &mut W, x: u16, y: u16, rows: &[String]) -> io::Result<()> {
+/// Prints `rows` in `color` one below the other, the first at (`x`, `y`).
+fn draw_rows<W: Write>(
+    out: &mut W,
+    x: u16,
+    y: u16,
+    rows: &[String],
+    color: Color,
+) -> io::Result<()> {
     for (dy, row) in rows.iter().enumerate() {
-        queue!(out, MoveTo(x, y + dy as u16), Print(row))?;
+        paint_runs(out, (x, y + dy as u16), None, &[(color, row)])?;
     }
     Ok(())
 }

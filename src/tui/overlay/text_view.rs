@@ -1,7 +1,7 @@
 //! Read-only text in a scrollable box: `show-messages`, `list-buffers` and multi-line command output.
 use std::io::{self, Write};
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crate::keys::{KeyCode, KeyEvent};
 
 use crate::layout::Rect;
 use crate::tui::overlay::OverlayAction;

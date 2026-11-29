@@ -1,5 +1,5 @@
 //! `prefix + r` re-reads the config file into the running app.
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use mpx::keys::{KeyCode, KeyEvent, KeyModifiers};
 
 use mpx::config::Config;
 
@@ -34,7 +34,7 @@ async fn reload_applies_the_file_and_keeps_the_old_config_when_it_is_invalid() {
     assert_eq!(said(&h), "config reloaded");
 
     std::fs::write(&file, "prefix = [").unwrap();
-    h.event(crossterm::event::Event::Key(ctrl_a())).await;
+    h.event(mpx::keys::Event::Key(ctrl_a())).await;
     h.key(KeyCode::Char('r')).await;
     assert!(said(&h).starts_with("reload-config:"), "{}", said(&h));
     assert!(h.app.keymap.is_prefix(&ctrl_a()));

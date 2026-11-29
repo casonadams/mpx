@@ -1,13 +1,9 @@
 use std::io::{self, Write};
 
-use crossterm::{
-    cursor::MoveTo,
-    queue,
-    style::{Color, Print, ResetColor, SetBackgroundColor, SetForegroundColor},
-};
-
 use super::Compositor;
 use crate::layout::geometry::Rect;
+use crate::tui::ansi::paint_runs;
+use crate::vt::Color;
 
 /// Where the prefix HUD sits: bottom-right above the status row; `None` when the screen is too small.
 pub fn hud_rect(screen_w: u16, screen_h: u16) -> Option<Rect> {
@@ -46,17 +42,19 @@ const HUD_ITEMS: &[(&str, &str)] = &[
     ("?", "help"),
 ];
 
+const FRAME: Color = Color::Cyan;
+const KEY: Color = Color::BrightYellow;
+const ARROW: Color = Color::BrightBlack;
+const LABEL: Color = Color::BrightCyan;
+
+/// Writes `runs` of text at (`x`, `y`) on the HUD's black background.
+fn draw_runs<W: Write>(w: &mut W, x: u16, y: u16, runs: &[(Color, &str)]) -> io::Result<()> {
+    paint_runs(w, (x, y), Some(Color::Black), runs)
+}
+
 fn draw_hud_header<W: Write>(w: &mut W, x: u16, y: u16, box_w: u16) -> io::Result<()> {
-    queue!(
-        w,
-        MoveTo(x, y),
-        SetBackgroundColor(Color::Black),
-        SetForegroundColor(Color::DarkCyan),
-        Print("╭"),
-        Print("─".repeat(box_w.saturating_sub(2) as usize)),
-        Print("╮"),
-        ResetColor
-    )
+    let rule = "─".repeat(box_w.saturating_sub(2) as usize);
+    draw_runs(w, x, y, &[(FRAME, &format!("╭{rule}╮"))])
 }
 
 fn draw_hud_row<W: Write>(
@@ -65,47 +63,35 @@ fn draw_hud_row<W: Write>(
     box_w: u16,
     (key, desc): (&str, &str),
 ) -> io::Result<()> {
-    queue!(
-        w,
-        MoveTo(x, y),
-        SetBackgroundColor(Color::Black),
-        SetForegroundColor(Color::DarkCyan),
-        Print("│ "),
-        SetForegroundColor(Color::Yellow),
-        Print(format!("{:<2}", key)),
-        SetForegroundColor(Color::DarkGrey),
-        Print(" → "),
-        SetForegroundColor(Color::Cyan),
-        Print(format!("{:<18}", desc)),
-    )?;
     let used = 2 + 2 + 3 + 18;
-    let pad = (box_w as usize).saturating_sub(used + 1);
-    queue!(
+    let pad = " ".repeat((box_w as usize).saturating_sub(used + 1));
+    draw_runs(
         w,
-        Print(" ".repeat(pad)),
-        SetForegroundColor(Color::DarkCyan),
-        Print("│"),
-        ResetColor
+        x,
+        y,
+        &[
+            (FRAME, "│ "),
+            (KEY, &format!("{key:<2}")),
+            (ARROW, " → "),
+            (LABEL, &format!("{desc:<18}")),
+            (FRAME, &format!("{pad}│")),
+        ],
     )
 }
 
 fn draw_hud_footer<W: Write>(w: &mut W, x: u16, y: u16, box_w: u16) -> io::Result<()> {
     let footer_text = " ESC close ";
     let dash_count = (box_w as usize).saturating_sub(footer_text.len() + 2);
-    queue!(
+    draw_runs(
         w,
-        MoveTo(x, y),
-        SetBackgroundColor(Color::Black),
-        SetForegroundColor(Color::DarkCyan),
-        Print("╰"),
-        Print("─".repeat(dash_count)),
-        SetForegroundColor(Color::Yellow),
-        Print(" ESC "),
-        SetForegroundColor(Color::DarkGrey),
-        Print("close"),
-        SetForegroundColor(Color::DarkCyan),
-        Print(" ╯"),
-        ResetColor
+        x,
+        y,
+        &[
+            (FRAME, &format!("╰{}", "─".repeat(dash_count))),
+            (KEY, " ESC "),
+            (ARROW, "close"),
+            (FRAME, " ╯"),
+        ],
     )
 }
 

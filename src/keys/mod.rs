@@ -1,12 +1,17 @@
-//! Key encoding shared by the TUI (crossterm events), `send-keys` (tmux key names) and key binding specs.
+//! Input events and their encoding, shared by the TUI, `send-keys` (tmux key names) and key
+//! binding specs.
 mod csi;
 mod encode;
+mod event;
 mod kitty;
 mod mouse;
 mod paste;
 mod spec;
 
 pub use encode::{encode_key, encode_key_names, focus_event};
+pub use event::{
+    Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
 pub use mouse::{encode_mouse_event, encode_sgr_mouse, encode_x10_mouse};
 pub use paste::{paste_buffer_bytes, wrap_paste};
 pub use spec::KeySpec;

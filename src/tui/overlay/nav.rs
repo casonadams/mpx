@@ -2,7 +2,7 @@
 use std::cell::Cell;
 use std::ops::Range;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crate::keys::{KeyCode, KeyEvent, KeyModifiers};
 
 const DEFAULT_HEIGHT: usize = 20;
 

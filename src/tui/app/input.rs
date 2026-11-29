@@ -1,8 +1,8 @@
-use crossterm::event::{Event, KeyEvent, KeyEventKind, MouseEventKind};
 use std::time::{Duration, Instant};
 
 use super::pacing::TYPING_FRAMES;
 use super::state::{App, Flow, Mode};
+use crate::keys::{Event, KeyEvent, KeyEventKind, MouseEventKind};
 
 const REPEAT_WINDOW: Duration = Duration::from_millis(500);
 const HISTORY_CAP: usize = 100;

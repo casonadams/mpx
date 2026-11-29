@@ -2,16 +2,10 @@
 //! command; `q` and Esc close the menu.
 use std::io::{self, Write};
 
-use crossterm::cursor::MoveTo;
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use crossterm::{
-    queue,
-    style::{Attribute, Print, SetAttribute},
-};
-
+use super::ansi;
 use super::overlay::widgets::{draw_box, inner};
 use super::placement::Offset;
-use crate::keys::KeySpec;
+use crate::keys::{KeyCode, KeyEvent, KeyModifiers, KeySpec};
 use crate::layout::geometry::Rect;
 
 /// One `display-menu` entry: its text, the key that picks it and the command line it runs.
@@ -143,9 +137,10 @@ impl MenuState {
         let key_width = key_width(&self.items);
         for (row, item) in self.items.iter().enumerate().take(body.height as usize) {
             let y = body.y + row as u16;
-            queue!(out, MoveTo(body.x, y), SetAttribute(Attribute::Reset))?;
+            ansi::move_to(out, body.x, y)?;
+            out.write_all(ansi::RESET)?;
             if row == self.selected {
-                queue!(out, SetAttribute(Attribute::Reverse))?;
+                out.write_all(ansi::REVERSE)?;
             }
             let text = if item.name.is_empty() && item.line.is_none() {
                 "─".repeat(width)
@@ -160,7 +155,8 @@ impl MenuState {
                 let line = format!("{name}{}{key:>key_width$} ", " ".repeat(gap));
                 line.chars().take(width).collect()
             };
-            queue!(out, Print(text), SetAttribute(Attribute::Reset))?;
+            out.write_all(text.as_bytes())?;
+            out.write_all(ansi::RESET)?;
         }
         Ok(())
     }

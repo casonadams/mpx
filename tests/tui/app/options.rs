@@ -1,5 +1,5 @@
 //! `set-option` and `show-options` at the command prompt change the running client.
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use mpx::keys::{KeyCode, KeyEvent, KeyModifiers};
 
 use mpx::config::Config;
 

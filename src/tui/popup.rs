@@ -5,19 +5,17 @@ use std::io::{self, Write};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use crossterm::cursor::MoveTo;
-use crossterm::event::KeyEvent;
-use crossterm::queue;
 use portable_pty::{
     Child, ChildKiller, CommandBuilder, MasterPty, PtySize, SlavePty, native_pty_system,
 };
 use tokio::sync::mpsc;
 
+use super::ansi;
 use super::app::Mode;
 use super::canvas::write_sgr;
 use super::overlay::widgets::{draw_box, inner};
 use super::placement::{Extent, Offset};
-use crate::keys::{KeyPolicy, encode_key};
+use crate::keys::{KeyEvent, KeyPolicy, encode_key};
 use crate::layout::geometry::Rect;
 use crate::node::input_gate::InputGate;
 use crate::vt::VtScreen;
@@ -203,7 +201,7 @@ impl PopupState {
         let grid = self.screen.grid();
         let mut style = None;
         for y in 0..area.height {
-            queue!(out, MoveTo(area.x, area.y + y))?;
+            ansi::move_to(out, area.x, area.y + y)?;
             for x in 0..area.width {
                 let cell = grid
                     .get_cell(x as usize, y as usize)
@@ -216,7 +214,7 @@ impl PopupState {
                 cell.write_text(out)?;
             }
         }
-        out.write_all(b"\x1b[0m")
+        out.write_all(ansi::RESET)
     }
 }
 

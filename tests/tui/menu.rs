@@ -1,4 +1,4 @@
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use mpx::keys::{KeyCode, KeyEvent, KeyModifiers};
 
 use mpx::tui::menu::{MenuAction, MenuItem, MenuState};
 use mpx::tui::placement::Offset;

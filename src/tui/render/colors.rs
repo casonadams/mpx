@@ -1,5 +1,3 @@
-use crossterm::style::Color;
-
 use crate::style::color::{Palette, inactive_color, parse_color};
 use crate::vt::Color as VtColor;
 
@@ -112,28 +110,5 @@ impl HostColors {
             bg: color(report.bg),
             palette: report.palette,
         }
-    }
-}
-
-pub fn vt_to_crossterm(color: VtColor) -> Color {
-    match color {
-        VtColor::Black => Color::Black,
-        VtColor::Red => Color::DarkRed,
-        VtColor::Green => Color::DarkGreen,
-        VtColor::Yellow => Color::DarkYellow,
-        VtColor::Blue => Color::DarkBlue,
-        VtColor::Magenta => Color::DarkMagenta,
-        VtColor::Cyan => Color::DarkCyan,
-        VtColor::White => Color::Grey,
-        VtColor::BrightBlack => Color::DarkGrey,
-        VtColor::BrightRed => Color::Red,
-        VtColor::BrightGreen => Color::Green,
-        VtColor::BrightYellow => Color::Yellow,
-        VtColor::BrightBlue => Color::Blue,
-        VtColor::BrightMagenta => Color::Magenta,
-        VtColor::BrightCyan => Color::Cyan,
-        VtColor::BrightWhite => Color::White,
-        VtColor::Indexed(n) => Color::AnsiValue(n),
-        VtColor::Rgb(r, g, b) => Color::Rgb { r, g, b },
     }
 }

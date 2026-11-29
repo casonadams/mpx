@@ -1,4 +1,4 @@
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use mpx::keys::{KeyCode, KeyEvent, KeyModifiers};
 use mpx::layout::{Rect, WindowTab};
 use mpx::protocol::{NodeInfo, NodeState};
 use mpx::tui::command::{Command, PaneCommand, SessionCommand, WindowCommand};

@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use super::now_ms;
 use super::sink::{Feed, Step};
+use crate::stall::{is_slow, warn_if_slow};
 
 /// Events queued to one terminal beyond which pane readers wait.
 pub const PACE_HIGH: usize = 64;
@@ -154,6 +155,18 @@ pub struct Pacing {
     backlogs: Mutex<Vec<Weak<Backlog>>>,
     relay: Backlog,
     relay_feed: Mutex<Feed>,
+    /// When a slow hold was last logged: a flood to a slow terminal holds readers over and over.
+    hold_logged_ms: AtomicU64,
+}
+
+/// Least time between two log lines about readers held back by a terminal that is behind.
+const HOLD_LOG_EVERY_MS: u64 = 1_000;
+
+/// Whether a reader held from `since_ms` to `now_ms` is worth a log line, given that the last one
+/// was written at `logged_ms`.
+pub fn hold_worth_logging(since_ms: u64, now_ms: u64, logged_ms: u64) -> bool {
+    is_slow(Duration::from_millis(now_ms.saturating_sub(since_ms)))
+        && now_ms.saturating_sub(logged_ms) >= HOLD_LOG_EVERY_MS
 }
 
 impl Pacing {
@@ -202,18 +215,37 @@ impl Pacing {
 
     /// Blocks the calling reader thread while a terminal is behind.
     pub fn wait_for_room(&self) {
+        let since = now_ms();
         for attempt in 0.. {
             if !self.congested(now_ms()) {
-                return;
+                break;
             }
             std::thread::sleep(poll_delay(attempt));
         }
+        self.log_hold(since, now_ms());
     }
 
     /// `wait_for_room` for readers running on the async runtime.
     pub async fn wait_for_room_async(&self) {
+        let since = now_ms();
         while self.congested(now_ms()) {
             tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        self.log_hold(since, now_ms());
+    }
+
+    fn log_hold(&self, since_ms: u64, now_ms: u64) {
+        let logged = self.hold_logged_ms.load(Ordering::Relaxed);
+        if hold_worth_logging(since_ms, now_ms, logged)
+            && self
+                .hold_logged_ms
+                .compare_exchange(logged, now_ms, Ordering::Relaxed, Ordering::Relaxed)
+                .is_ok()
+        {
+            warn_if_slow(
+                "pane output held for a terminal that is behind",
+                Duration::from_millis(now_ms - since_ms),
+            );
         }
     }
 }

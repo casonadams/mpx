@@ -21,6 +21,7 @@ use super::waits::{self, Cond, Observed};
 use super::{Process, SpawnSpec, now_ms};
 use crate::buffer::{PlainStream, RING_CAPACITY, RingBuffer, Utf8Stream, lossy};
 use crate::protocol::{NodeInfo, NodeState, PaneId, StreamEvent, WaitOutcome};
+use crate::stall::{is_slow, warn_if_slow};
 use crate::vt::VtScreen;
 use crate::vt::capture::{CaptureSpec, capture_pane_text};
 use crate::vt::keyframe::keyframe;
@@ -193,7 +194,15 @@ impl PaneActor {
             let wake = self.next_wake();
             tokio::select! {
                 msg = rx.recv() => match msg {
-                    Some(msg) => self.handle(msg),
+                    Some(msg) => {
+                        let kind = msg.kind();
+                        let started = Instant::now();
+                        self.handle(msg);
+                        let took = started.elapsed();
+                        if is_slow(took) {
+                            warn_if_slow(&format!("pane {} {kind}", self.name), took);
+                        }
+                    }
                     None => break,
                 },
                 () = sleep_until_opt(wake) => self.on_timer(Instant::now()),

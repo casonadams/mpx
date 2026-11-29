@@ -1,7 +1,7 @@
 //! Key help: the key/command table with `/` filtering.
 use std::io::{self, Write};
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crate::keys::{KeyCode, KeyEvent};
 
 use crate::layout::Rect;
 use crate::tui::overlay::nav::{Filter, ListState, route_list_key};

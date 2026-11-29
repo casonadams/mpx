@@ -1,5 +1,5 @@
 //! The `:` command prompt: commands run from typed lines, and the prompt's line editing.
-use crossterm::event::{Event, KeyCode};
+use mpx::keys::{Event, KeyCode};
 
 use mpx::config::Config;
 use mpx::tui::app::Mode;

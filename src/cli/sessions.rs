@@ -18,6 +18,7 @@ use crate::config::home_dir;
 use crate::daemon::run_daemon;
 use crate::import_tmux::convert;
 use crate::ipc;
+use crate::session_log;
 use crate::store;
 use crate::tui::app::{AppOptions, AttachOpts};
 use crate::tui::run_tui;
@@ -27,6 +28,13 @@ const SPAWN_RETRIES: u32 = 1000;
 const SHUTDOWN_POLLS: u32 = 20;
 
 pub async fn run_cli(cli: Cli) -> Result<i32, String> {
+    let (command, target) = prepare(cli)?;
+    dispatch(command, target).await
+}
+
+/// The command to run and the session it runs against, from the command line, the environment and
+/// the config file.
+pub(super) fn prepare(cli: Cli) -> Result<(Commands, Resolved), String> {
     let mut target = resolve(
         cli.session.as_deref(),
         cli.endpoint.as_deref(),
@@ -56,7 +64,7 @@ pub async fn run_cli(cli: Cli) -> Result<i32, String> {
     if cli.session.is_none() && matches!(command, Commands::NewSession { .. }) {
         target = numbered_session(&target);
     }
-    dispatch(command, target).await
+    Ok((command, target))
 }
 
 fn env_var(key: &str) -> Option<String> {
@@ -102,7 +110,7 @@ async fn new_session(mut r: Resolved, detach: bool, force: bool) -> Result<i32, 
     attach(&r, None, force, AttachOpts::default()).await
 }
 
-async fn dispatch(command: Commands, r: Resolved) -> Result<i32, String> {
+pub(super) async fn dispatch(command: Commands, r: Resolved) -> Result<i32, String> {
     match command {
         Commands::Clients(cmd) => super::clients::run(cmd, &r).await,
         Commands::Buffers(cmd) => buffers::run(cmd, &r).await,
@@ -301,14 +309,9 @@ pub fn daemon_args(r: &Resolved) -> Vec<OsString> {
     args
 }
 
-/// Where an auto-spawned daemon writes its output: the log in its state directory.
-fn daemon_log_path(state_dir: &Path) -> PathBuf {
-    state_dir.join("daemon.log")
-}
-
 fn open_daemon_log(state_dir: &Path) -> Result<std::fs::File, String> {
     std::fs::create_dir_all(state_dir).map_err(|e| format!("{}: {e}", state_dir.display()))?;
-    let path = daemon_log_path(state_dir);
+    let path = session_log::log_path(state_dir);
     std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -318,13 +321,13 @@ fn open_daemon_log(state_dir: &Path) -> Result<std::fs::File, String> {
 
 /// The daemon's log length, so what it writes after a spawn can be found.
 fn daemon_log_len(state_dir: &Path) -> u64 {
-    std::fs::metadata(daemon_log_path(state_dir)).map_or(0, |m| m.len())
+    std::fs::metadata(session_log::log_path(state_dir)).map_or(0, |m| m.len())
 }
 
 /// Why an auto-spawned daemon did not answer: the last line it logged since `from`, else where its
 /// log is.
 fn daemon_failure(state_dir: &Path, from: u64) -> String {
-    let path = daemon_log_path(state_dir);
+    let path = session_log::log_path(state_dir);
     let written = std::fs::read(&path).ok().and_then(|bytes| {
         bytes
             .get(from as usize..)
@@ -591,5 +594,6 @@ pub fn tui_options(r: &Resolved) -> AppOptions {
         size: None,
         attach: AttachOpts::default(),
         client_name: None,
+        log: Some(session_log::log_path(&r.state_dir)),
     }
 }

@@ -1,4 +1,4 @@
-use crossterm::event::KeyModifiers;
+use super::KeyModifiers;
 
 pub(super) const ESC: u8 = 0x1b;
 

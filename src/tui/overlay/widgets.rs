@@ -2,12 +2,10 @@
 use std::io::{self, Write};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crossterm::cursor::MoveTo;
-use crossterm::queue;
-use crossterm::style::{Attribute, Color, Print, SetAttribute, SetForegroundColor};
-
 use crate::layout::Rect;
+use crate::tui::ansi::{self, Layer};
 use crate::tui::overlay::nav::ListState;
+use crate::vt::Color;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
@@ -19,13 +17,14 @@ pub enum Tone {
 }
 
 impl Tone {
-    fn color(self) -> Color {
+    /// The foreground colour; `None` keeps the terminal's default.
+    fn color(self) -> Option<Color> {
         match self {
-            Tone::Attention => Color::Yellow,
-            Tone::Active => Color::Green,
-            Tone::Plain => Color::Reset,
-            Tone::Failed => Color::Red,
-            Tone::Accent => Color::Cyan,
+            Tone::Attention => Some(Color::BrightYellow),
+            Tone::Active => Some(Color::BrightGreen),
+            Tone::Plain => None,
+            Tone::Failed => Some(Color::BrightRed),
+            Tone::Accent => Some(Color::BrightCyan),
         }
     }
 }
@@ -224,32 +223,29 @@ pub fn draw_box<W: Write>(out: &mut W, area: Rect, title: &str, footer: &str) ->
         } else {
             ("│", blank.clone(), "│")
         };
-        queue!(
-            out,
-            MoveTo(area.x, area.y + row),
-            Print(left),
-            Print(mid),
-            Print(right)
-        )?;
+        ansi::move_to(out, area.x, area.y + row)?;
+        write!(out, "{left}{mid}{right}")?;
     }
     Ok(())
 }
 
 fn write_span<W: Write>(out: &mut W, span: &Span, selected: bool, text: &str) -> io::Result<()> {
-    queue!(out, SetAttribute(Attribute::Reset))?;
+    out.write_all(ansi::RESET)?;
     if selected {
         // One reversed bar across the row: a tone or dimming per span would colour it in patches.
-        queue!(out, SetAttribute(Attribute::Reverse))?;
+        out.write_all(ansi::REVERSE)?;
     } else {
-        queue!(out, SetForegroundColor(span.tone.color()))?;
+        if let Some(color) = span.tone.color() {
+            ansi::set_color(out, color, Layer::Foreground)?;
+        }
         if span.dim {
-            queue!(out, SetAttribute(Attribute::Dim))?;
+            out.write_all(ansi::DIM)?;
         }
     }
     if span.bold {
-        queue!(out, SetAttribute(Attribute::Bold))?;
+        out.write_all(ansi::BOLD)?;
     }
-    queue!(out, Print(text))
+    out.write_all(text.as_bytes())
 }
 
 /// Box with dim borders, a bold `title` and a dim `footer` in the edge rules.
@@ -259,20 +255,18 @@ pub fn draw_panel<W: Write>(out: &mut W, area: Rect, title: &str, footer: &str) 
     }
     let inner_w = (area.width - 2) as usize;
     let blank = " ".repeat(inner_w);
-    let border = |out: &mut W, row: u16, text: &str| -> io::Result<()> {
-        queue!(out, MoveTo(area.x, area.y + row))?;
-        write_span(out, &Span::dim(text), false, text)
-    };
+    let side = Span::dim("│");
     for row in 1..area.height - 1 {
-        border(out, row, "│")?;
-        queue!(out, Print(&blank))?;
-        queue!(out, MoveTo(area.x + area.width - 1, area.y + row))?;
-        write_span(out, &Span::dim("│"), false, "│")?;
+        ansi::move_to(out, area.x, area.y + row)?;
+        write_span(out, &side, false, &side.text)?;
+        out.write_all(blank.as_bytes())?;
+        ansi::move_to(out, area.x + area.width - 1, area.y + row)?;
+        write_span(out, &side, false, &side.text)?;
     }
     let title = [Span::bold(title, Tone::Accent)];
     edge(out, area, 0, ("┌", "┐"), &title)?;
     edge(out, area, area.height - 1, ("└", "┘"), &hint_spans(footer))?;
-    queue!(out, SetAttribute(Attribute::Reset))
+    out.write_all(ansi::RESET)
 }
 
 /// `key label  key label` rendered with accented keys and dim labels.
@@ -313,7 +307,7 @@ fn edge<W: Write>(
     } else {
         ("─ ", " ", len + 3)
     };
-    queue!(out, MoveTo(area.x, area.y + row))?;
+    ansi::move_to(out, area.x, area.y + row)?;
     let head = format!("{left}{rule_a}");
     write_span(out, &Span::dim(head.as_str()), false, &head)?;
     for span in &clipped {
@@ -336,7 +330,7 @@ pub fn put_row<W: Write>(
     }
     let width = area.width as usize;
     let mut used = 0;
-    queue!(out, MoveTo(area.x, area.y + row))?;
+    ansi::move_to(out, area.x, area.y + row)?;
     for span in spans {
         let text: String = span.text.chars().take(width - used).collect();
         used += text.chars().count();

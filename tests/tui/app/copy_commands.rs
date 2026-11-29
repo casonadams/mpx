@@ -1,6 +1,6 @@
 //! Copy mode driven by command lines: `copy-mode` and `send-keys -X` run as typed at the prompt.
 //! Also the copy-mode key tables a `bind-key -T copy-mode-vi` changes, and `#{pane_in_mode}`.
-use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+use mpx::keys::{Event, KeyCode, KeyEvent, KeyModifiers};
 
 use mpx::config::ModeKeys;
 use mpx::tui::app::Mode;

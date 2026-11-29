@@ -5,7 +5,7 @@ use mpx::tui::canvas::Canvas;
 use mpx::tui::render::{
     Compositor, DividerStyle, HostColors, Palette, PaneColors, RenderPaneContext, SelectionRange,
     StatusBar, color_to_rgb, dim_color, format_tab, from_terminal_palette, hud_rect,
-    inactive_color, parse_color, status_left, status_right, vt_to_crossterm,
+    inactive_color, parse_color, status_left, status_right,
 };
 use mpx::vt::grid::Grid;
 use mpx::vt::{CellStyle, Color as VtColor};
@@ -380,22 +380,6 @@ fn parse_color_resolves_named_and_hex() {
     assert_eq!(parse_color("color238"), Some(VtColor::Indexed(238)));
     assert_eq!(parse_color("238"), Some(VtColor::Indexed(238)));
     assert_eq!(parse_color("invalid_color"), None);
-}
-
-#[test]
-fn vt_to_crossterm_maps_correctly() {
-    use crossterm::style::Color as CtColor;
-    assert_eq!(vt_to_crossterm(VtColor::Black), CtColor::Black);
-    assert_eq!(vt_to_crossterm(VtColor::Green), CtColor::DarkGreen);
-    assert_eq!(vt_to_crossterm(VtColor::BrightGreen), CtColor::Green);
-    assert_eq!(
-        vt_to_crossterm(VtColor::Rgb(10, 20, 30)),
-        CtColor::Rgb {
-            r: 10,
-            g: 20,
-            b: 30
-        }
-    );
 }
 
 #[test]

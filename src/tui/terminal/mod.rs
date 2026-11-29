@@ -1,0 +1,177 @@
+//! The host terminal the TUI runs in: raw mode and the modes it sets, the queries it answers at
+//! attach, and its input. The only module that talks to crossterm.
+mod input;
+mod query;
+
+use crossterm::{
+    cursor::{Hide, Show},
+    event::{
+        DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
+        EnableMouseCapture,
+    },
+    queue,
+    terminal::{
+        Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode,
+        enable_raw_mode,
+    },
+};
+use std::io::{self, Write, stdout};
+
+pub use input::{Received, forward_events, from_host, read_events, size};
+pub use query::{
+    TerminalReport, attach_query, margins_reply, osc_color_reply, palette_reply, parse_color_spec,
+    query_terminal, report_from,
+};
+
+/// Focus reporting on (DEC 1004) and off: sent only when `focus-events` asks for it.
+const FOCUS_ON: &[u8] = b"\x1b[?1004h";
+const FOCUS_OFF: &[u8] = b"\x1b[?1004l";
+/// Kitty keyboard protocol: push the disambiguate flag, pop it on exit.
+const KEYBOARD_PUSH: &[u8] = b"\x1b[>1u";
+const KEYBOARD_POP: &[u8] = b"\x1b[<u";
+
+/// What the terminal is sent to show the TUI: the alternate screen, cleared, cursor hidden, mouse
+/// and paste reporting on, autowrap off so the status bar never scrolls the screen.
+pub fn enter_sequence() -> Vec<u8> {
+    let mut out = Vec::new();
+    let _ = queue!(
+        out,
+        EnterAlternateScreen,
+        Clear(ClearType::All),
+        Hide,
+        EnableMouseCapture,
+        EnableBracketedPaste
+    );
+    out.extend_from_slice(b"\x1b[?7l");
+    out
+}
+
+/// What the terminal is sent to hand the screen back to the shell: the synchronized update ended,
+/// autowrap on, focus, paste and mouse reporting off, the main screen and the cursor shown in the
+/// terminal's default shape.
+pub fn leave_sequence() -> Vec<u8> {
+    let mut out = b"\x1b[?2026l\x1b[?7h\x1b[0 q".to_vec();
+    let _ = queue!(
+        out,
+        DisableFocusChange,
+        DisableBracketedPaste,
+        DisableMouseCapture,
+        LeaveAlternateScreen,
+        Show
+    );
+    out
+}
+
+/// The window title stack: the title the terminal had is saved before the TUI sets its own, and
+/// restored on exit.
+const TITLE_PUSH: &[u8] = b"\x1b[22;2t";
+const TITLE_POP: &[u8] = b"\x1b[23;2t";
+
+/// The terminal the TUI draws on. Focus reporting and the keyboard protocol are on while the
+/// options ask for them, and only then: `sync` writes each change once.
+pub struct TerminalGuard {
+    focus: bool,
+    keys: bool,
+    titled: bool,
+}
+
+impl TerminalGuard {
+    pub fn enter() -> io::Result<Self> {
+        enable_raw_mode()?;
+        let mut out = stdout();
+        out.write_all(&enter_sequence())?;
+        out.flush()?;
+        Ok(Self {
+            focus: false,
+            keys: false,
+            titled: false,
+        })
+    }
+
+    /// Turns focus reporting and the keyboard protocol on or off to match `focus` and `keys`, writing
+    /// only what changed.
+    pub fn sync<W: Write>(&mut self, out: &mut W, focus: bool, keys: bool) -> io::Result<()> {
+        if focus != self.focus {
+            self.focus = focus;
+            out.write_all(if focus { FOCUS_ON } else { FOCUS_OFF })?;
+        }
+        if keys != self.keys {
+            self.keys = keys;
+            out.write_all(if keys { KEYBOARD_PUSH } else { KEYBOARD_POP })?;
+        }
+        Ok(())
+    }
+
+    /// Sets the outer terminal's title, saving the one it had on first use.
+    pub fn set_title<W: Write>(&mut self, out: &mut W, title: &str) -> io::Result<()> {
+        if !self.titled {
+            self.titled = true;
+            out.write_all(TITLE_PUSH)?;
+        }
+        write!(out, "\x1b]2;{title}\x1b\\")
+    }
+
+    /// Stops the process as Ctrl-Z does: the shell gets its screen and cooked mode back, and the
+    /// TUI takes the terminal again once the shell continues the process (SIGCONT).
+    pub fn suspend(&self) -> io::Result<()> {
+        let mut out = stdout();
+        out.write_all(&leave_sequence())?;
+        if self.keys {
+            out.write_all(KEYBOARD_POP)?;
+        }
+        out.flush()?;
+        disable_raw_mode()?;
+        stop_process();
+        enable_raw_mode()?;
+        out.write_all(&enter_sequence())?;
+        if self.focus {
+            out.write_all(FOCUS_ON)?;
+        }
+        if self.keys {
+            out.write_all(KEYBOARD_PUSH)?;
+        }
+        out.flush()
+    }
+}
+
+impl Drop for TerminalGuard {
+    fn drop(&mut self) {
+        let mut out = stdout();
+        if self.keys {
+            let _ = out.write_all(KEYBOARD_POP);
+        }
+        let _ = out.write_all(&leave_sequence());
+        if self.titled {
+            let _ = out.write_all(TITLE_POP);
+        }
+        let _ = out.flush();
+        let _ = disable_raw_mode();
+    }
+}
+
+/// Sends SIGTSTP to this process. Its default action stops the process, so the call returns once
+/// the shell continues it.
+#[cfg(unix)]
+fn stop_process() {
+    // SAFETY: getpid and kill take no pointers and touch no memory of this process.
+    unsafe {
+        libc::kill(libc::getpid(), libc::SIGTSTP);
+    }
+}
+
+#[cfg(not(unix))]
+fn stop_process() {}
+
+/// Turns the terminal's mouse reporting on or off to match `want`; `captured` is what it is set to.
+pub fn sync_mouse_capture<W: Write>(out: &mut W, want: bool, captured: &mut bool) {
+    if want == *captured {
+        return;
+    }
+    let _ = if want {
+        queue!(out, EnableMouseCapture)
+    } else {
+        queue!(out, DisableMouseCapture)
+    };
+    let _ = out.flush();
+    *captured = want;
+}

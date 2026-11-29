@@ -1,6 +1,9 @@
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
+use tracing_subscriber::fmt::writer::BoxMakeWriter;
+
+use crate::session_log::{self, SessionLog};
 
 mod buffers;
 mod clients;
@@ -41,9 +44,9 @@ pub fn main_entry(argv: Vec<String>) -> i32 {
     }
 }
 
-/// Logs go to stderr, which an auto-spawned daemon sends to its log file. A daemon logs at `info`;
-/// other commands at `error`.
-fn init_tracing(daemon: bool) {
+/// A daemon logs at `info`, other commands at `error`. Logs go to `log` when given (the session
+/// log, for a daemon whose stderr is no terminal), else to stderr.
+fn init_tracing(daemon: bool, log: Option<SessionLog>) {
     let level = if daemon {
         tracing_subscriber::filter::LevelFilter::INFO
     } else {
@@ -52,10 +55,15 @@ fn init_tracing(daemon: bool) {
     let filter = tracing_subscriber::EnvFilter::builder()
         .with_default_directive(level.into())
         .from_env_lossy();
+    let to_file = log.is_some();
+    let writer = match log {
+        Some(log) => BoxMakeWriter::new(log),
+        None => BoxMakeWriter::new(std::io::stderr),
+    };
     let _ = tracing_subscriber::fmt()
-        .with_writer(std::io::stderr)
+        .with_writer(writer)
         .with_env_filter(filter)
-        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()))
+        .with_ansi(!to_file && std::io::IsTerminal::is_terminal(&std::io::stderr()))
         .try_init();
 }
 
@@ -68,14 +76,25 @@ async fn entry(argv: Vec<String>) -> i32 {
             return code;
         }
     };
-    init_tracing(matches!(cli.command, Some(Commands::Daemon)));
-    match run_cli(cli).await {
+    match run_process(cli).await {
         Ok(code) => code,
         Err(message) => {
             eprintln!("{message}");
             1
         }
     }
+}
+
+/// `run_cli` for the `mpx` process itself: its logs and panics go to the session's log. A daemon
+/// whose stderr is no terminal logs there instead of to stderr, which then is that log already.
+async fn run_process(cli: Cli) -> Result<i32, String> {
+    let (command, target) = sessions::prepare(cli)?;
+    let log = SessionLog::new(session_log::log_path(&target.state_dir));
+    let terminal = std::io::IsTerminal::is_terminal(&std::io::stderr());
+    let daemon = matches!(command, Commands::Daemon);
+    init_tracing(daemon, (daemon && !terminal).then(|| log.clone()));
+    panic_log::install_panic_log(log, terminal);
+    sessions::dispatch(command, target).await
 }
 
 #[derive(Parser, Debug)]

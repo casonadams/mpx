@@ -1,7 +1,7 @@
 //! Overlay refresh and preview loading against in-process daemons sharing one socket dir.
 use std::time::Duration;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use mpx::keys::{KeyCode, KeyEvent, KeyModifiers};
 
 use mpx::client::Client;
 use mpx::config::Config;

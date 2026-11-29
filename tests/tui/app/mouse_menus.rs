@@ -1,5 +1,5 @@
 //! Right-click menus and middle-click paste, driven through the harness mouse events.
-use crossterm::event::{KeyCode, MouseButton, MouseEventKind};
+use mpx::keys::{KeyCode, MouseButton, MouseEventKind};
 
 use mpx::buffer::strip_ansi;
 use mpx::config::Config;

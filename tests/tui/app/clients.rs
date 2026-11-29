@@ -2,13 +2,32 @@
 //! `choose-client` picker detaches the client it highlights.
 use std::time::Duration;
 
-use crossterm::event::KeyCode;
+use mpx::keys::KeyCode;
 use tokio::time::{Instant, sleep, timeout};
 
 use mpx::client::Client;
 use mpx::config::Config;
 use mpx::protocol::{ClientInfo, StreamEvent};
-use mpx::tui::app::AttachOpts;
+use mpx::tui::app::{AttachOpts, attach_summary};
+
+#[test]
+fn the_attach_summary_names_the_build_terminal_and_session_size() {
+    assert_eq!(
+        attach_summary(
+            "0.4.0",
+            Some("ghostty"),
+            Some("xterm-ghostty"),
+            (200, 50),
+            3,
+            7
+        ),
+        "attached: mpx 0.4.0, terminal ghostty (TERM=xterm-ghostty), 200x50, 3 windows, 7 panes"
+    );
+    assert_eq!(
+        attach_summary("0.4.0", None, None, (80, 24), 1, 1),
+        "attached: mpx 0.4.0, terminal unknown (TERM=unset), 80x24, 1 windows, 1 panes"
+    );
+}
 
 use super::support::{ECHO, Harness, MAIN, SESSION, SIZE, open_app, run_line, wait_for};
 
@@ -43,7 +62,7 @@ async fn input_reports_activity_once_a_second_and_at_once_after_focus_returns() 
         "a key soon after needs no report"
     );
 
-    h.event(crossterm::event::Event::FocusGained).await;
+    h.event(mpx::keys::Event::FocusGained).await;
     sleep(Duration::from_millis(20)).await;
     h.key(KeyCode::Char('c')).await;
     assert!(
@@ -126,4 +145,38 @@ async fn choose_client_lists_every_client_and_detaches_the_highlighted_one() {
     let left = await_clients(&mut h.probe, 1).await;
     assert_eq!(left.len(), 1);
     assert_ne!(left[0].name, "other-client");
+}
+
+#[test]
+fn an_exit_the_terminal_forced_is_logged_as_a_warning_with_its_cause() {
+    use mpx::tui::app::ExitReason;
+    use tracing::Level;
+
+    let cases = [
+        (ExitReason::Left, Level::INFO, "detached"),
+        (
+            ExitReason::NothingLeft,
+            Level::INFO,
+            "no panes left to show",
+        ),
+        (
+            ExitReason::InputClosed,
+            Level::WARN,
+            "terminal input ended (connection or window gone)",
+        ),
+        (
+            ExitReason::TerminalGone(std::io::ErrorKind::BrokenPipe.into()),
+            Level::WARN,
+            "writing to the terminal failed: broken pipe",
+        ),
+        (
+            ExitReason::Signal("SIGHUP"),
+            Level::WARN,
+            "stopped by SIGHUP",
+        ),
+    ];
+    for (reason, level, text) in cases {
+        assert_eq!(reason.level(), level, "{reason:?}");
+        assert_eq!(reason.to_string(), text);
+    }
 }

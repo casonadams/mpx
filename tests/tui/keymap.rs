@@ -1,5 +1,5 @@
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use mpx::config::Config;
+use mpx::keys::{KeyCode, KeyEvent, KeyModifiers};
 use mpx::protocol::Side;
 use mpx::tui::command::{ClientCommand, Command, PaneCommand, WindowCommand};
 use mpx::tui::keymap::{Table, default_table, resolve};

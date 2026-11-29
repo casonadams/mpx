@@ -2,7 +2,7 @@
 //! list-buffers, choose-buffer, multi-line tmux output and suspend-client.
 use std::time::{Duration, Instant};
 
-use crossterm::event::KeyCode;
+use mpx::keys::KeyCode;
 
 use mpx::config::Config;
 use mpx::tui::app::{ClockSource, Mode};

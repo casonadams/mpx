@@ -2,10 +2,11 @@
 //! or renumber them, and the mouse and copy-mode options that change what keys and clicks do.
 use std::time::Duration;
 
-use crossterm::event::{KeyCode, MouseButton, MouseEventKind};
+use mpx::keys::{KeyCode, MouseButton, MouseEventKind};
 
 use mpx::config::{Config, ModeKeys, StatusPosition};
-use mpx::tui::app::{Mode, sync_mouse_capture};
+use mpx::tui::app::Mode;
+use mpx::tui::terminal::sync_mouse_capture;
 
 use super::support::{ECHO, Harness, SESSION, SIZE, active_window, connect, window};
 

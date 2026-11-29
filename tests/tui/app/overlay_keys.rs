@@ -1,5 +1,5 @@
 //! Keys routed to an open overlay: closing it, and running the commands it hands back.
-use crossterm::event::KeyCode;
+use mpx::keys::KeyCode;
 
 use mpx::config::Config;
 use mpx::tui::app::Mode;

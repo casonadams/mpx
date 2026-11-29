@@ -1,16 +1,11 @@
 use std::io::{self, Write};
 
-use crossterm::{
-    cursor::MoveTo,
-    queue,
-    style::{Color, Print, ResetColor, SetBackgroundColor, SetForegroundColor},
-};
-
 use super::Compositor;
 use super::colors::PaneColors;
 use super::selection::SelectionRange;
 use crate::layout::geometry::Rect;
 use crate::style::color::{Palette, from_terminal_palette, inactive_color};
+use crate::tui::ansi::{self, Layer};
 use crate::tui::canvas::Canvas;
 use crate::vt::grid::Grid;
 use crate::vt::{Cell, CellStyle, Color as VtColor};
@@ -105,18 +100,11 @@ impl Compositor {
         );
         let badge_x = (rect.x + rect.width).saturating_sub(text.len() as u16 + 1);
         if badge_x >= rect.x {
-            queue!(
-                w,
-                MoveTo(badge_x, rect.y),
-                SetBackgroundColor(Color::Rgb {
-                    r: 255,
-                    g: 140,
-                    b: 0
-                }),
-                SetForegroundColor(Color::Black),
-                Print(text),
-                ResetColor
-            )?;
+            ansi::move_to(w, badge_x, rect.y)?;
+            ansi::set_color(w, HIGHLIGHT_BG, Layer::Background)?;
+            ansi::set_color(w, HIGHLIGHT_FG, Layer::Foreground)?;
+            w.write_all(text.as_bytes())?;
+            w.write_all(ansi::RESET)?;
         }
         Ok(())
     }
@@ -196,12 +184,15 @@ pub fn apply_active_style(
 }
 
 /// Black on orange, for badges and copy-mode selection.
+const HIGHLIGHT_FG: VtColor = VtColor::Black;
+const HIGHLIGHT_BG: VtColor = VtColor::Rgb(255, 140, 0);
+
 fn highlighted(c: char) -> Cell {
     Cell {
         c,
         style: CellStyle {
-            fg: Some(VtColor::Black),
-            bg: Some(VtColor::Rgb(255, 140, 0)),
+            fg: Some(HIGHLIGHT_FG),
+            bg: Some(HIGHLIGHT_BG),
             ..CellStyle::default()
         },
         combining: None,

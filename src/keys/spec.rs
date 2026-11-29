@@ -1,4 +1,4 @@
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use super::{KeyCode, KeyEvent, KeyModifiers};
 
 /// A key with modifiers, parsed from tmux notation (`C-b`, `M-x`, `S-Tab`, `F5`, `h`, `H`, `Space`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -22,7 +22,7 @@ impl KeySpec {
         Ok(Self { code, mods })
     }
 
-    /// True when a crossterm event is this key (SHIFT is ignored for printable chars, case is significant).
+    /// True when a key event is this key (SHIFT is ignored for printable chars, case is significant).
     pub fn matches(&self, ev: &KeyEvent) -> bool {
         normalize(self.code, self.mods) == normalize(ev.code, ev.modifiers)
     }

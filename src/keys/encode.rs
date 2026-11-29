@@ -1,9 +1,7 @@
-use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-
 use super::csi::{ESC, cursor_key, function_key, letter_key, modifier_param, tilde_key};
 use super::kitty::{kitty_key, reported_event};
 use super::spec::{KeySpec, normalize};
-use super::{KeyPolicy, TermModes};
+use super::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers, KeyPolicy, TermModes};
 use crate::config::ExtendedKeys;
 
 const CR: u8 = b'\r';
@@ -17,7 +15,7 @@ impl KeySpec {
     }
 }
 
-/// xterm encoding of a crossterm key event, honouring the pane's input modes and the key policy.
+/// xterm encoding of a key event, honouring the pane's input modes and the key policy.
 pub fn encode_key(ev: &KeyEvent, modes: &TermModes, policy: KeyPolicy) -> Vec<u8> {
     encode_parts(ev.code, ev.modifiers, ev.kind, modes, policy)
 }
@@ -85,7 +83,6 @@ fn encode_parts(
         KeyCode::PageUp => tilde_key(5, keyed, event),
         KeyCode::PageDown => tilde_key(6, keyed, event),
         KeyCode::F(n) => function_key(n, keyed, event),
-        _ => Vec::new(),
     }
 }
 

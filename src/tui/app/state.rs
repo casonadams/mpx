@@ -9,6 +9,7 @@ use crate::client::Client;
 use crate::config::Config;
 use crate::layout::geometry::Rect;
 use crate::protocol::{ClientInfo, NodeInfo, StreamEvent};
+use crate::session_log::SessionLog;
 use crate::tui::canvas::Canvas;
 use crate::tui::command::Command;
 use crate::tui::copy::CopyState;
@@ -128,6 +129,8 @@ pub struct App {
     pub attachment: Attachment,
     /// `source-file` runs in progress, nested; bounded so a file that sources itself stops.
     pub source_depth: usize,
+    /// The session's log, for slow steps and recoveries; `None` once it could not be written.
+    pub log: Option<SessionLog>,
 }
 
 /// Frame pacing state (see `drew` and `prepare_frame`).
@@ -276,6 +279,8 @@ pub struct AppOptions {
     pub attach: AttachOpts,
     /// The name this client is listed under; the terminal's device path when `None`.
     pub client_name: Option<String>,
+    /// The session log that slow steps and recoveries are appended to; none when `None`.
+    pub log: Option<PathBuf>,
 }
 
 /// How a client attaches: `exclusive` detaches the session's other clients (`attach -d`), `hangup`
@@ -374,6 +379,7 @@ impl App {
                 reported_activity: None,
             },
             source_depth: 0,
+            log: opts.log.map(SessionLog::new),
         }
     }
 }

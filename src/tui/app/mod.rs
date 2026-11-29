@@ -3,15 +3,18 @@
 mod daemon;
 mod input;
 mod layout;
+mod log;
 mod pacing;
 mod run;
+mod signals;
 mod state;
 
 pub use input::latest_of_run;
+pub use log::{ExitReason, LOG_TARGET, attach_summary};
 pub use pacing::{
     FRAME_BUDGET, FRAMES_PER_BUDGET, TYPING_FRAMES, TYPING_WINDOW, needs_redraw, next_frame,
 };
-pub use run::{run_tui, sync_mouse_capture};
+pub use run::run_tui;
 pub use state::{
     App, AppOptions, AttachOpts, Attachment, Chrome, Clipboard, ClockSource, Flow, FramePacing,
     HostTerm, Interaction, Launch, Mode, StatusHits, StreamRx, Subscription, YankState,

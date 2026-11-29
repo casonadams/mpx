@@ -8,7 +8,7 @@ pub mod text_view;
 pub mod tree_view;
 pub mod widgets;
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crate::keys::{KeyCode, KeyEvent};
 use std::io::{self, Write};
 use std::path::Path;
 

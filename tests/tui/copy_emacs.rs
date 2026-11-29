@@ -1,5 +1,5 @@
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use mpx::config::ModeKeys;
+use mpx::keys::{KeyCode, KeyEvent, KeyModifiers};
 use mpx::tui::copy::{CopyOutcome, CopyState, SearchDirection, SelectionKind, apply_key};
 use mpx::vt::grid::Grid;
 

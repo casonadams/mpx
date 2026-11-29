@@ -11,7 +11,7 @@ pub use crate::style::color::{
     Palette, color_to_rgb, dim_color, from_terminal_palette, inactive_color, parse_color,
 };
 pub use clipboard::{copy_to_clipboard, read_clipboard};
-pub use colors::{HostColors, PaneColors, vt_to_crossterm};
+pub use colors::{HostColors, PaneColors};
 pub use divider::DividerStyle;
 pub use hud::hud_rect;
 pub use pane::{RenderPaneContext, apply_active_style};

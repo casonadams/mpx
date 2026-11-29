@@ -1,12 +1,8 @@
 use std::io::{self, Write};
 
-use crossterm::{
-    cursor::{Hide, MoveTo, Show},
-    queue,
-};
-
 use super::Compositor;
 use crate::layout::geometry::Rect;
+use crate::tui::ansi;
 use crate::vt::CursorShape;
 
 impl Compositor {
@@ -30,8 +26,7 @@ impl Compositor {
         shape: Option<CursorShape>,
     ) -> io::Result<()> {
         let Some(shape) = shape else {
-            queue!(w, Hide)?;
-            return Ok(());
+            return w.write_all(ansi::HIDE_CURSOR);
         };
 
         let cx = (pane_rect.x as usize + cursor_x)
@@ -41,9 +36,8 @@ impl Compositor {
             .min((pane_rect.y + pane_rect.height).saturating_sub(1) as usize)
             as u16;
 
-        queue!(w, MoveTo(cx, cy))?;
+        ansi::move_to(w, cx, cy)?;
         w.write_all(shape.sequence().as_bytes())?;
-        queue!(w, Show)?;
-        Ok(())
+        w.write_all(ansi::SHOW_CURSOR)
     }
 }

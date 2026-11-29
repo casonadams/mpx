@@ -1,6 +1,10 @@
 //! Gap-free pane output: each screen tracks the byte offset it has absorbed, and every event is
 //! checked against that offset. Missing bytes are fetched from the daemon's log.
 
+use std::time::Instant;
+
+use tracing::Level;
+
 use super::app::App;
 use super::panes::{has_scrollback, load_pane};
 use crate::protocol::StreamEvent;
@@ -207,12 +211,15 @@ impl App {
         let Some(since) = self.expected.get(name).copied() else {
             return;
         };
+        let started = Instant::now();
         if let Ok((data, next)) = self.client.logs(name, None, false, Some(since)).await {
             if let Some(vt) = self.vt.get_mut(name) {
                 vt.feed(data.as_bytes());
                 let _ = vt.take_passthroughs();
             }
             self.expected.insert(name.to_string(), next);
+            let what = format!("tui catching up pane {name} on {} bytes", data.len());
+            self.log_if_slow(&what, started.elapsed());
         }
     }
 
@@ -220,7 +227,13 @@ impl App {
     /// had some.
     async fn resync_pane(&mut self, name: &str) {
         let history = self.vt.get(name).map_or(0, |vt| vt.grid().history_limit);
+        let started = Instant::now();
         self.reload_pane(name, history).await;
+        let message = format!(
+            "rebuilt pane {name} from its full log ({history} lines of scrollback) in {}ms",
+            started.elapsed().as_millis()
+        );
+        self.log_event(Level::INFO, &message);
     }
 
     async fn reload_pane(&mut self, name: &str, history: usize) {
@@ -238,8 +251,11 @@ impl App {
         if self.vt.get(name).is_some_and(has_scrollback) || self.adopt_warm(name).await {
             return;
         }
+        let started = Instant::now();
         self.reload_pane(name, self.config.session.scrollback_lines)
             .await;
+        let what = format!("tui building pane {name}'s scrollback");
+        self.log_if_slow(&what, started.elapsed());
     }
 
     /// Ends `name`'s frozen copy-mode view: its scrollback is dropped now and the output that
@@ -265,15 +281,22 @@ impl App {
     /// Copy-mode views stay as entered and catch up when left; hidden panes keep their offset and
     /// catch up when they come into view.
     async fn catch_up_after_lag(&mut self) {
+        let started = Instant::now();
         let live: Vec<String> = self
             .shown_screens()
             .into_iter()
             .filter(|name| !self.in_copy_mode(name))
             .collect();
+        let panes = live.len();
         for name in live {
             self.bring_up_to_date(&name).await;
         }
         self.apply_bindings().await;
+        let message = format!(
+            "missed output (lagged): caught up {panes} panes in {}ms",
+            started.elapsed().as_millis()
+        );
+        self.log_event(Level::INFO, &message);
     }
 
     /// Panes with a screen the TUI keeps up to date.

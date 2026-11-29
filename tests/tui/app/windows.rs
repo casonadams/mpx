@@ -1,6 +1,6 @@
 //! Prefix bindings that split, open, rename, kill, move and resize panes and windows.
 //! Panes spawn `ECHO` (never the user's shell) through config bindings.
-use crossterm::event::KeyCode;
+use mpx::keys::KeyCode;
 
 use mpx::config::Config;
 use mpx::tui::app::{AttachOpts, Flow, Mode};
@@ -407,7 +407,7 @@ async fn panes_split_or_focused_from_outside_are_laid_out_without_waiting_for_a_
 
 #[tokio::test]
 async fn dragging_a_border_with_the_mouse_resizes_the_panes_beside_it() {
-    use crossterm::event::{MouseButton, MouseEventKind};
+    use mpx::keys::{MouseButton, MouseEventKind};
     let mut h = start().await;
     split(&mut h.probe, MAIN, "side", Direction::Horizontal).await;
     h.frame().await;

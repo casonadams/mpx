@@ -1,10 +1,26 @@
 use std::time::{Duration, Instant};
 
 use mpx::node::pacing::{
-    Inflight, PACE_HIGH, PACE_STUCK_MS, PANE_INFLIGHT, Pacing, RELAY_QUEUE, holds, pane_full,
-    poll_delay,
+    Inflight, PACE_HIGH, PACE_STUCK_MS, PANE_INFLIGHT, Pacing, RELAY_QUEUE, hold_worth_logging,
+    holds, pane_full, poll_delay,
 };
 use mpx::node::sink::Step;
+
+#[test]
+fn slow_holds_are_logged_at_most_once_a_second() {
+    for (since, now, logged, worth) in [
+        (10_000, 10_100, 0, false),
+        (10_000, 10_250, 0, true),
+        (10_000, 10_250, 9_500, false),
+        (10_000, 10_250, 9_250, true),
+    ] {
+        assert_eq!(
+            hold_worth_logging(since, now, logged),
+            worth,
+            "held {since}..{now}, last logged {logged}"
+        );
+    }
+}
 
 #[test]
 fn a_terminal_holds_readers_only_while_behind_and_progressing() {

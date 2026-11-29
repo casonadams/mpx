@@ -2,7 +2,7 @@
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crate::keys::{KeyCode, KeyEvent};
 
 use crate::clients::{self, ClientRow, DEFAULT_CLIENT_FORMAT};
 use crate::format;

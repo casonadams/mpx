@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
+use mpx::keys::{Event, KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 use tempfile::TempDir;
 
 use mpx::client::{Client, LayoutTuple};
@@ -103,6 +103,7 @@ pub async fn open_app(
         size: Some(size),
         attach,
         client_name,
+        log: None,
     };
     let (mut app, rx) = App::open(&sandbox.endpoint(session), session, opts)
         .await

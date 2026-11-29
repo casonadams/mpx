@@ -1,5 +1,5 @@
 //! Keyboard, paste and focus input, routed by the current mode.
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crate::keys::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::app::{App, Flow, Mode};
 use super::command::{self, COMMAND_NAMES, Command, PaneCommand};

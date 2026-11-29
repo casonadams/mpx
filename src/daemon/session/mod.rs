@@ -24,6 +24,7 @@ mod windows;
 pub(super) use answer::reply;
 pub(super) use subscribers::{Filter, Subscriber, Subscription};
 
+use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -47,6 +48,7 @@ use crate::node::pane::{self, Notifier, PaneHandle, PaneNotice};
 use crate::node::sink::{Sink, Step};
 use crate::node::sleep_until_opt;
 use crate::protocol::{ChannelOp, PaneId, Request, Response, SpawnOpts, StreamEvent};
+use crate::stall::{debug_head, warn_if_slow};
 use crate::store::{ScrollbackStore, SnapshotStore};
 use crate::tui::command::Command;
 
@@ -214,6 +216,34 @@ enum Next {
     Closed,
 }
 
+impl Next {
+    /// What the session is about to do, for the slow-step log: a request's kind, never its data.
+    fn label(&self) -> Cow<'static, str> {
+        let msg = match self {
+            Next::Msg(msg) => msg,
+            Next::Save => return "session snapshot save".into(),
+            Next::FlushScrollback => return "session scrollback flush".into(),
+            Next::Silence => return "session silence check".into(),
+            Next::Clients => return "session client check".into(),
+            Next::Closed => return "session close".into(),
+        };
+        match msg {
+            SessionMsg::Req { req, .. } => format!("session request {}", debug_head(req)).into(),
+            SessionMsg::Lookup { .. } => "session pane lookup".into(),
+            SessionMsg::Kill { .. } => "session kill".into(),
+            SessionMsg::KillWindow { .. } => "session kill-window".into(),
+            SessionMsg::Shutdown { .. } => "session shutdown".into(),
+            SessionMsg::Hook(_) => "session hook message".into(),
+            SessionMsg::Subscribe { .. } => "session subscribe".into(),
+            SessionMsg::SubscribeNode { .. } => "session pane subscribe".into(),
+            SessionMsg::IdemBegin { .. }
+            | SessionMsg::IdemFinish { .. }
+            | SessionMsg::IdemAbandon { .. } => "session idempotency".into(),
+            SessionMsg::Notice(_) => "session pane notice".into(),
+        }
+    }
+}
+
 struct Session {
     session: String,
     endpoint: String,
@@ -320,6 +350,8 @@ pub(super) async fn run(boot: Boot, mut rx: mpsc::UnboundedReceiver<SessionMsg>)
     scrollback_flush.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         let next = next_event(&session, &mut rx, &mut client_check, &mut scrollback_flush).await;
+        let what = next.label();
+        let started = Instant::now();
         match next {
             Next::Msg(msg) => session.handle(msg).await,
             Next::Save => {
@@ -331,6 +363,7 @@ pub(super) async fn run(boot: Boot, mut rx: mpsc::UnboundedReceiver<SessionMsg>)
             Next::Clients => session.check_clients(),
             Next::Closed => break,
         }
+        warn_if_slow(&what, started.elapsed());
     }
 }
 

@@ -2,7 +2,7 @@
 //! commands, agents, sessions/panes, and help.
 use std::io::{self, Write};
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crate::keys::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::layout::Rect;
 use crate::tui::command::{Command, PaletteTab, PaneCommand, SessionCommand, WindowCommand};

@@ -10,7 +10,7 @@ struct Geometry {
 
 /// Every laid-out pane as (name, geometry, focused), at the terminal's screen size (or 80x24).
 fn layout(f: &Fixture) -> Vec<(String, Geometry, bool)> {
-    let (w, h) = crossterm::terminal::size().unwrap_or((80, 24));
+    let (w, h) = mpx::tui::terminal::size();
     f.query(|mut c| async move {
         let (rects, _, _) = c.layout(w, h).await.expect("layout");
         rects
@@ -236,7 +236,7 @@ fn new_window_and_split_pass_dash_c_to_the_command_not_to_mpx() {
 }
 
 fn layout_tabs(f: &Fixture) -> Vec<mpx::layout::WindowTab> {
-    let (w, h) = crossterm::terminal::size().unwrap_or((80, 24));
+    let (w, h) = mpx::tui::terminal::size();
     f.query(|mut c| async move { c.layout(w, h).await.expect("layout").2 })
 }
 

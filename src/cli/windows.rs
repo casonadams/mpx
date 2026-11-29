@@ -3,7 +3,7 @@ use clap::Subcommand;
 use super::Commands;
 use super::panes::{
     command_and_args, current_layout, daemon_call, daemon_result, keyed_call, keyed_client,
-    keyed_on_target, pid_label, resolve_name, resolve_optional, spawn_opts, terminal_size,
+    keyed_on_target, pid_label, resolve_name, resolve_optional, spawn_opts,
 };
 use super::resolve::Resolved;
 use super::sessions::ensure_client;
@@ -825,7 +825,7 @@ async fn resize_to(
     width: Option<u16>,
     height: Option<u16>,
 ) -> Result<(), String> {
-    let viewport = terminal_size();
+    let viewport = crate::tui::terminal::size();
     let (panes, dividers, _) = current_layout(client).await?;
     let mut direct = (None, None);
     let mut moved = false;
@@ -866,7 +866,12 @@ async fn resize(r: &Resolved, req: ResizeRequest) -> Result<i32, String> {
         .ok_or_else(|| "resize-pane needs -L, -R, -U, -D, or -x/-y".to_string())?;
     daemon_result(
         client
-            .resize_split(&name, side, req.amount.unwrap_or(1), terminal_size())
+            .resize_split(
+                &name,
+                side,
+                req.amount.unwrap_or(1),
+                crate::tui::terminal::size(),
+            )
             .await,
         "resize-pane",
     )?;

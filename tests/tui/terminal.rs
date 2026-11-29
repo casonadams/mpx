@@ -1,7 +1,101 @@
-use mpx::tui::terminal::{
-    attach_query, enter_sequence, leave_sequence, margins_reply, osc_color_reply, palette_reply,
-    parse_color_spec, report_from,
+use crossterm::event as host;
+use mpx::keys::{
+    Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
+use mpx::tui::terminal::{
+    attach_query, enter_sequence, forward_events, from_host, leave_sequence, margins_reply,
+    osc_color_reply, palette_reply, parse_color_spec, report_from,
+};
+
+#[test]
+fn host_keys_arrive_with_their_modifiers_and_kind() {
+    let mut key = host::KeyEvent::new(
+        host::KeyCode::Char('a'),
+        host::KeyModifiers::CONTROL | host::KeyModifiers::ALT | host::KeyModifiers::SUPER,
+    );
+    key.kind = host::KeyEventKind::Release;
+    assert_eq!(
+        from_host(host::Event::Key(key)),
+        Some(Event::Key(KeyEvent::new_with_kind(
+            KeyCode::Char('a'),
+            KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER,
+            KeyEventKind::Release,
+        )))
+    );
+    let f5 = host::KeyEvent::new(host::KeyCode::F(5), host::KeyModifiers::SHIFT);
+    assert_eq!(
+        from_host(host::Event::Key(f5)),
+        Some(Event::Key(KeyEvent::new(
+            KeyCode::F(5),
+            KeyModifiers::SHIFT
+        )))
+    );
+}
+
+#[tokio::test]
+async fn forwarded_input_is_stamped_skips_unused_keys_and_ends_when_the_reader_fails() {
+    let before = std::time::Instant::now();
+    let mut queued = vec![
+        Ok(host::Event::FocusGained),
+        Ok(host::Event::Key(host::KeyEvent::new(
+            host::KeyCode::CapsLock,
+            host::KeyModifiers::NONE,
+        ))),
+        Ok(host::Event::Resize(80, 24)),
+        Err(std::io::Error::other("terminal gone")),
+    ]
+    .into_iter();
+    let mut rx = forward_events(move || queued.next().expect("read past the failure"));
+    let mut got = Vec::new();
+    while let Ok(Some(received)) =
+        tokio::time::timeout(std::time::Duration::from_secs(1), rx.recv()).await
+    {
+        assert!(received.at >= before, "stamped when read");
+        got.push(received.event);
+    }
+    assert_eq!(got, [Event::FocusGained, Event::Resize(80, 24)]);
+}
+
+#[test]
+fn host_keys_mpx_has_no_use_for_are_dropped() {
+    for code in [
+        host::KeyCode::CapsLock,
+        host::KeyCode::Null,
+        host::KeyCode::Media(host::MediaKeyCode::Play),
+        host::KeyCode::Modifier(host::ModifierKeyCode::LeftShift),
+    ] {
+        let key = host::KeyEvent::new(code, host::KeyModifiers::NONE);
+        assert_eq!(from_host(host::Event::Key(key)), None, "{code:?}");
+    }
+}
+
+#[test]
+fn host_mouse_paste_focus_and_resize_events_carry_over() {
+    let drag = host::MouseEvent {
+        kind: host::MouseEventKind::Drag(host::MouseButton::Middle),
+        column: 3,
+        row: 7,
+        modifiers: host::KeyModifiers::SHIFT,
+    };
+    assert_eq!(
+        from_host(host::Event::Mouse(drag)),
+        Some(Event::Mouse(MouseEvent {
+            kind: MouseEventKind::Drag(MouseButton::Middle),
+            column: 3,
+            row: 7,
+            modifiers: KeyModifiers::SHIFT,
+        }))
+    );
+    let cases = [
+        (host::Event::Paste("hi".into()), Event::Paste("hi".into())),
+        (host::Event::FocusGained, Event::FocusGained),
+        (host::Event::FocusLost, Event::FocusLost),
+        (host::Event::Resize(100, 40), Event::Resize(100, 40)),
+    ];
+    for (theirs, ours) in cases {
+        assert_eq!(from_host(theirs), Some(ours));
+    }
+}
 
 #[test]
 fn a_terminal_reporting_mode_69_supports_margins() {

@@ -1,5 +1,5 @@
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use mpx::config::ModeKeys;
+use mpx::keys::{KeyCode, KeyEvent, KeyModifiers};
 use mpx::tui::copy::{
     CopyOutcome, CopyState, SearchDirection, SelectionKind, SelectionRow, WHEEL_STEP,
     apply_key as apply_key_in, char_selection_text, find_next_match, line_matches,

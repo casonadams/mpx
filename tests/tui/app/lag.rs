@@ -1,7 +1,8 @@
 //! After the daemon reports the app lagged (its queue overflowed and events were dropped), each
 //! shown pane catches up on what it missed.
-use crossterm::event::KeyCode;
+use mpx::keys::KeyCode;
 use mpx::protocol::StreamEvent;
+use mpx::session_log::SessionLog;
 
 use super::support::{Harness, MAIN, wait_for};
 
@@ -20,6 +21,43 @@ fn screen(h: &Harness) -> String {
         .get(MAIN)
         .map(|vt| vt.snapshot())
         .unwrap_or_default()
+}
+
+/// An idle app whose session log is `path`, its first frame drawn.
+async fn logging_to(path: std::path::PathBuf) -> Harness {
+    let mut h = Harness::idle().await;
+    h.app.log = Some(SessionLog::new(path));
+    h.frame().await;
+    h
+}
+
+#[tokio::test]
+async fn a_lag_is_recorded_in_the_session_log() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = logging_to(dir.path().join("daemon.log")).await;
+    lose_then_lag(&mut h, "LOGGED\r").await;
+    let logged = std::fs::read_to_string(dir.path().join("daemon.log")).unwrap();
+    assert!(
+        logged.contains("INFO mpx::tui: missed output (lagged): caught up 1 panes in"),
+        "{logged}"
+    );
+}
+
+#[tokio::test]
+async fn a_session_log_that_cannot_be_written_is_reported_once_and_given_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = logging_to(dir.path().join("gone").join("daemon.log")).await;
+    lose_then_lag(&mut h, "ONE\r").await;
+    lose_then_lag(&mut h, "TWO\r").await;
+    assert!(h.app.log.is_none());
+    let reports = h
+        .app
+        .chrome
+        .message_log
+        .iter()
+        .filter(|m| m.starts_with("session log:"))
+        .count();
+    assert_eq!(reports, 1, "{:?}", h.app.chrome.message_log);
 }
 
 #[tokio::test]

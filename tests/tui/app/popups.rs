@@ -1,6 +1,6 @@
 //! display-popup and display-menu: a popup's pty lifecycle, `-E`, key routing, and a menu's
 //! selection and the commands it runs.
-use crossterm::event::KeyCode;
+use mpx::keys::KeyCode;
 
 use mpx::config::Config;
 use mpx::tui::app::Mode;

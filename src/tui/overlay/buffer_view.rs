@@ -2,7 +2,7 @@
 //! `list-buffers` uses `buffer_summary` for its lines.
 use std::io::{self, Write};
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crate::keys::{KeyCode, KeyEvent};
 
 use crate::format::{DEFAULT_BUFFER_FORMAT, buffer_vars, expand};
 use crate::layout::Rect;

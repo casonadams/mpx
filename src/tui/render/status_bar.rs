@@ -1,10 +1,9 @@
 use std::io::{self, Write};
 
-use crossterm::{cursor::MoveTo, queue};
-
 use super::Compositor;
 use crate::format::WindowFlags;
 use crate::layout::{WindowTab, geometry::Rect};
+use crate::tui::ansi::{self, Layer};
 use crate::vt::Color as VtColor;
 
 /// Inputs for the bottom status row.
@@ -131,7 +130,7 @@ impl Compositor {
     ) -> io::Result<()> {
         let line: String = text.chars().take(width as usize).collect();
         let pad = (width as usize).saturating_sub(line.chars().count());
-        queue!(w, MoveTo(0, y))?;
+        ansi::move_to(w, 0, y)?;
         write_status_run(
             w,
             style,
@@ -139,7 +138,7 @@ impl Compositor {
             VtColor::Black,
             &format!("{line}{}", " ".repeat(pad)),
         )?;
-        write!(w, "\x1b[0m")
+        w.write_all(ansi::RESET)
     }
 }
 
@@ -153,7 +152,7 @@ pub fn draw_status_segments<W: Write>(
     fg: Option<VtColor>,
 ) -> io::Result<()> {
     let (bg, fg) = (bg.unwrap_or(VtColor::Green), fg.unwrap_or(VtColor::Black));
-    queue!(w, MoveTo(0, y))?;
+    ansi::move_to(w, 0, y)?;
     let mut i = 0;
     while i < segs.len() {
         let style = &segs[i].style;
@@ -166,7 +165,7 @@ pub fn draw_status_segments<W: Write>(
         write_status_run(w, style, fg, bg, &text)?;
         i = end;
     }
-    write!(w, "\x1b[0m")
+    w.write_all(ansi::RESET)
 }
 
 fn write_status_run<W: Write>(
@@ -178,44 +177,20 @@ fn write_status_run<W: Write>(
 ) -> io::Result<()> {
     let (fg, bg) = (style.fg.unwrap_or(fg), style.bg.unwrap_or(bg));
     let (fg, bg) = if style.reverse { (bg, fg) } else { (fg, bg) };
-    write!(w, "\x1b[0")?;
-    write_vt_color(w, fg, 30)?;
-    write_vt_color(w, bg, 40)?;
-    write!(w, "m")?;
-    if style.bold {
-        write!(w, "\x1b[1m")?;
+    w.write_all(b"\x1b[0;")?;
+    ansi::write_color_param(w, fg, Layer::Foreground)?;
+    w.write_all(b";")?;
+    ansi::write_color_param(w, bg, Layer::Background)?;
+    w.write_all(b"m")?;
+    for (on, sequence) in [
+        (style.bold, ansi::BOLD),
+        (style.dim, ansi::DIM),
+        (style.underscore, ansi::UNDERLINE),
+        (style.italics, ansi::ITALIC),
+    ] {
+        if on {
+            w.write_all(sequence)?;
+        }
     }
-    if style.dim {
-        write!(w, "\x1b[2m")?;
-    }
-    if style.underscore {
-        write!(w, "\x1b[4m")?;
-    }
-    if style.italics {
-        write!(w, "\x1b[3m")?;
-    }
-    write!(w, "{text}")
-}
-
-fn write_vt_color<W: Write>(out: &mut W, color: VtColor, base: u8) -> io::Result<()> {
-    match color {
-        VtColor::Indexed(i) => write!(out, ";{};5;{i}", base + 8),
-        VtColor::Rgb(r, g, b) => write!(out, ";{};2;{r};{g};{b}", base + 8),
-        VtColor::Black => write!(out, ";{base}"),
-        VtColor::Red => write!(out, ";{}", base + 1),
-        VtColor::Green => write!(out, ";{}", base + 2),
-        VtColor::Yellow => write!(out, ";{}", base + 3),
-        VtColor::Blue => write!(out, ";{}", base + 4),
-        VtColor::Magenta => write!(out, ";{}", base + 5),
-        VtColor::Cyan => write!(out, ";{}", base + 6),
-        VtColor::White => write!(out, ";{}", base + 7),
-        VtColor::BrightBlack => write!(out, ";{}", base + 60),
-        VtColor::BrightRed => write!(out, ";{}", base + 61),
-        VtColor::BrightGreen => write!(out, ";{}", base + 62),
-        VtColor::BrightYellow => write!(out, ";{}", base + 63),
-        VtColor::BrightBlue => write!(out, ";{}", base + 64),
-        VtColor::BrightMagenta => write!(out, ";{}", base + 65),
-        VtColor::BrightCyan => write!(out, ";{}", base + 66),
-        VtColor::BrightWhite => write!(out, ";{}", base + 67),
-    }
+    w.write_all(text.as_bytes())
 }

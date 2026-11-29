@@ -2,7 +2,7 @@
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
-use crossterm::event::KeyEvent;
+use crate::keys::KeyEvent;
 
 use super::command::{Command, parse_in};
 use super::copy::CopyAction;

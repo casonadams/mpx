@@ -1,5 +1,5 @@
-use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use mpx::config::ExtendedKeys;
+use mpx::keys::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use mpx::keys::{KeyPolicy, TermModes, encode_key};
 
 const NONE: KeyModifiers = KeyModifiers::NONE;

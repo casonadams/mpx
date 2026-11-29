@@ -2,7 +2,7 @@
 //! across frames, and after each frame every visible pane's region must match that pane's own
 //! screen. This catches stale cells when frames are drawn incrementally, including the vim-style
 //! sequences that broke rendering before (scroll regions, insert/delete line, alternate screen).
-use crossterm::event::KeyCode;
+use mpx::keys::KeyCode;
 
 use mpx::config::WindowSize;
 use mpx::config::{Config, WindowOptions};

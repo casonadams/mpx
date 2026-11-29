@@ -1,6 +1,5 @@
-use crossterm::event::{KeyCode, KeyEventKind, KeyModifiers};
-
 use super::csi::param_field;
+use super::{KeyCode, KeyEventKind, KeyModifiers};
 
 /// Kitty keyboard protocol flags, as the program sets them.
 const KITTY_DISAMBIGUATE: u8 = 0b1;

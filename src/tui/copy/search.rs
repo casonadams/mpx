@@ -1,5 +1,5 @@
 //! Search: the keys of the open search prompt, running a search, and finding matches.
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crate::keys::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::tui::prompt::PromptState;
 use crate::vt::grid::{Cell, Grid};
