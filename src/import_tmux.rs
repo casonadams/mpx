@@ -546,37 +546,51 @@ fn mpx_command(words: &[String]) -> Result<(String, Vec<String>), String> {
         let Some(segment_name) = segment.first() else {
             return Err(format!("command '{name}': missing command after ';'"));
         };
-        let takes_cwd = matches!(
-            segment_name.as_str(),
-            "split-window" | "split" | "sp" | "vsplit" | "vs" | "new-window" | "new" | "tabnew"
-        );
-        let mut iter = segment.iter();
-        while let Some(word) = iter.next() {
-            if takes_cwd && word == "-c" {
-                let Some(dir) = iter.next() else {
-                    return Err(format!("command '{segment_name}': -c needs a value"));
-                };
-                if dir == "#{pane_current_path}" {
-                    dropped.push(
-                        "-c '#{pane_current_path}' dropped: mpx starts new panes in the active pane's directory"
-                            .to_string(),
-                    );
-                } else if dir.contains("#{") {
-                    return Err(format!(
-                        "command '{segment_name}': -c '{dir}' format is not supported"
-                    ));
-                } else {
-                    kept.push(word.clone());
-                    kept.push(dir.clone());
-                }
-            } else {
-                kept.push(word.clone());
-            }
-        }
+        append_command_segment(segment_name, segment, &mut kept, &mut dropped)?;
     }
     let line = crate::cmdline::join_words(&kept);
     parse_command(&line).map_err(|e| format!("command '{name}' not supported ({e})"))?;
     Ok((line, dropped))
+}
+
+fn append_command_segment(
+    name: &str,
+    segment: &[String],
+    kept: &mut Vec<String>,
+    dropped: &mut Vec<String>,
+) -> Result<(), String> {
+    if !matches!(
+        name,
+        "split-window" | "split" | "sp" | "vsplit" | "vs" | "new-window" | "new" | "tabnew"
+    ) {
+        kept.extend_from_slice(segment);
+        return Ok(());
+    }
+
+    let mut words = segment.iter();
+    while let Some(word) = words.next() {
+        if word != "-c" {
+            kept.push(word.clone());
+            continue;
+        }
+        let dir = words
+            .next()
+            .ok_or_else(|| format!("command '{name}': -c needs a value"))?;
+        if dir == "#{pane_current_path}" {
+            dropped.push(
+                "-c '#{pane_current_path}' dropped: mpx starts new panes in the active pane's directory"
+                    .to_string(),
+            );
+        } else if dir.contains("#{") {
+            return Err(format!(
+                "command '{name}': -c '{dir}' format is not supported"
+            ));
+        } else {
+            kept.push(word.clone());
+            kept.push(dir.clone());
+        }
+    }
+    Ok(())
 }
 
 /// tmux-style options: bundled switches (`-nr`), options taking a value (`-T root`), then operands.

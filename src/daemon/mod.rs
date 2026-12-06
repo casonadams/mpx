@@ -371,32 +371,39 @@ pub async fn handle_client<S: AsyncStream>(state: Arc<DaemonState>, stream: S) {
             }
         };
 
-        match req {
-            subscribe @ Request::Subscribe { .. } => {
-                subscribe_node(&state, &mut framed, subscribe).await;
-                break;
-            }
-            req => {
-                let shutdown = matches!(req, Request::Shutdown);
-                let waits = matches!(req, Request::Script(ScriptRequest::WaitFor { .. }));
-                let resp = if waits {
-                    match wait_while_connected(&state, &mut framed, req).await {
-                        Some(resp) => resp,
-                        None => break,
-                    }
-                } else {
-                    dispatch::dispatch(&state, req).await
-                };
-                if !send_message(&mut framed, &DaemonMessage::Response(resp)).await {
-                    break;
-                }
-                if shutdown {
-                    state.request_shutdown();
-                    break;
-                }
-            }
+        if !handle_request(&state, &mut framed, req).await {
+            break;
         }
     }
+}
+
+async fn handle_request<S: AsyncStream>(
+    state: &Arc<DaemonState>,
+    framed: &mut Framed<S, LinesCodec>,
+    req: Request,
+) -> bool {
+    if matches!(req, Request::Subscribe { .. }) {
+        subscribe_node(state, framed, req).await;
+        return false;
+    }
+
+    let shutdown = matches!(req, Request::Shutdown);
+    let response = match req {
+        Request::Script(ScriptRequest::WaitFor { .. }) => {
+            wait_while_connected(state, framed, req).await
+        }
+        req => Some(dispatch::dispatch(state, req).await),
+    };
+    let Some(response) = response else {
+        return false;
+    };
+    if !send_message(framed, &DaemonMessage::Response(response)).await {
+        return false;
+    }
+    if shutdown {
+        state.request_shutdown();
+    }
+    !shutdown
 }
 
 /// Most clients one daemon serves at once; further connections wait in the socket backlog.
