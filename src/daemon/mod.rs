@@ -296,6 +296,7 @@ async fn subscribe_node<S: AsyncStream>(
     let session_wide = Filter::subscriber(active_window, layout);
     let names_pane = name.is_some() || since.is_some();
     let terminal = !names_pane && active_window;
+    let interactive = terminal && client.is_some();
     let backlog = terminal.then(|| state.pacing.track(now_ms()));
     let (sink, rx) = Sink::channel(backlog.clone());
     let registered = match (name, since) {
@@ -322,7 +323,10 @@ async fn subscribe_node<S: AsyncStream>(
     if attached {
         state.event("client-attached");
     }
-    stream_events(framed, registered, rx, backlog, binary).await;
+    {
+        let _terminal = (interactive && attached).then(|| state.pacing.attach_terminal());
+        stream_events(framed, registered, rx, backlog, binary).await;
+    }
     if attached {
         state.event("client-detached");
     }

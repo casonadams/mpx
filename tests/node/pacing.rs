@@ -54,6 +54,32 @@ fn pacing_follows_live_backlogs_and_forgets_dropped_ones() {
 }
 
 #[test]
+fn interactive_pacing_tracks_the_last_terminal_not_anonymous_streams() {
+    let pacing = Pacing::default();
+    let _anonymous_stream = pacing.track(1_000);
+    let initially = pacing.has_terminal();
+    let after_one_detaches = {
+        let _remaining = pacing.attach_terminal();
+        drop(pacing.attach_terminal());
+        pacing.has_terminal()
+    };
+    let after_last_detaches = pacing.has_terminal();
+    let after_reattach = {
+        let _terminal = pacing.attach_terminal();
+        pacing.has_terminal()
+    };
+    assert_eq!(
+        [
+            initially,
+            after_one_detaches,
+            after_last_detaches,
+            after_reattach
+        ],
+        [false, true, false, true],
+    );
+}
+
+#[test]
 fn a_backlog_that_fills_after_a_quiet_spell_is_waited_for_from_then() {
     let pacing = Pacing::default();
     let backlog = pacing.track(1_000);

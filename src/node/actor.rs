@@ -1,5 +1,5 @@
 //! The pane actor: sole owner of a pane's process handle, output, screen, subscribers
-//! and waiters. It never awaits, so it cannot block on a slow reader or on its session.
+//! and waiters. Message handlers run synchronously without waiting on readers or the session.
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -8,7 +8,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::Instant;
 
 use super::input_gate::InputGate;
-use super::pacing::Inflight;
+use super::pacing::{Inflight, Pacing};
 use super::pane::{
     InputBuild, LogQuery, Notifier, PaneCtx, PaneMsg, PaneNotice, Reply, SavedScrollback, TermView,
     render_logs,
@@ -25,6 +25,8 @@ use crate::stall::{is_slow, warn_if_slow};
 use crate::vt::VtScreen;
 use crate::vt::capture::{CaptureSpec, capture_pane_text};
 use crate::vt::keyframe::keyframe;
+
+const ATTACHED_OUTPUT_BUDGET: usize = 2 * 1024;
 
 /// Saving rewrites the whole saved tail, so output must grow it by this fraction (1 in N) before a
 /// save is due: a pane that prints steadily is not rewritten in full on every flush.
@@ -134,6 +136,7 @@ pub struct PaneActor {
     notify: Notifier,
     /// Whether session-wide subscribers exist; output is relayed to the session only then.
     relay: Arc<AtomicBool>,
+    pacing: Arc<Pacing>,
     subs: Vec<Sink>,
     waiters: Vec<Waiter>,
     kill_waiters: Vec<Reply<()>>,
@@ -183,6 +186,7 @@ impl PaneActor {
             exit: None,
             notify: ctx.notify,
             relay: ctx.relay,
+            pacing: ctx.pacing,
             subs: Vec::new(),
             waiters: Vec::new(),
             kill_waiters: Vec::new(),
@@ -190,22 +194,40 @@ impl PaneActor {
     }
 
     pub(super) async fn run(mut self, mut rx: UnboundedReceiver<PaneMsg>) {
+        let mut output_bytes = 0;
         loop {
+            let mut yield_for_output = false;
             let wake = self.next_wake();
             tokio::select! {
                 msg = rx.recv() => match msg {
                     Some(msg) => {
                         let kind = msg.kind();
+                        let attached = self.pacing.has_terminal();
+                        if !attached {
+                            output_bytes = 0;
+                        } else if let PaneMsg::Output(bytes) = &msg {
+                            output_bytes += bytes.len();
+                        }
                         let started = Instant::now();
                         self.handle(msg);
                         let took = started.elapsed();
                         if is_slow(took) {
                             warn_if_slow(&format!("pane {} {kind}", self.name), took);
                         }
+                        if attached {
+                            let queued = !rx.is_empty();
+                            yield_for_output = queued && output_bytes >= ATTACHED_OUTPUT_BUDGET;
+                            if yield_for_output || !queued {
+                                output_bytes = 0;
+                            }
+                        }
                     }
                     None => break,
                 },
                 () = sleep_until_opt(wake) => self.on_timer(Instant::now()),
+            }
+            if yield_for_output {
+                tokio::task::yield_now().await;
             }
         }
     }

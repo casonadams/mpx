@@ -153,6 +153,7 @@ impl Drop for CloseOnDrop {
 #[derive(Debug, Default)]
 pub struct Pacing {
     backlogs: Mutex<Vec<Weak<Backlog>>>,
+    attached_terminals: AtomicUsize,
     relay: Backlog,
     relay_feed: Mutex<Feed>,
     /// When a slow hold was last logged: a flood to a slow terminal holds readers over and over.
@@ -169,7 +170,25 @@ pub fn hold_worth_logging(since_ms: u64, now_ms: u64, logged_ms: u64) -> bool {
         && now_ms.saturating_sub(logged_ms) >= HOLD_LOG_EVERY_MS
 }
 
+#[must_use]
+pub struct TerminalAttachment<'a>(&'a Pacing);
+
+impl Drop for TerminalAttachment<'_> {
+    fn drop(&mut self) {
+        self.0.attached_terminals.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 impl Pacing {
+    pub fn attach_terminal(&self) -> TerminalAttachment<'_> {
+        self.attached_terminals.fetch_add(1, Ordering::Relaxed);
+        TerminalAttachment(self)
+    }
+
+    pub fn has_terminal(&self) -> bool {
+        self.attached_terminals.load(Ordering::Relaxed) != 0
+    }
+
     /// Starts tracking a terminal's backlog; it stops counting once the returned handle is dropped.
     pub fn track(&self, now_ms: u64) -> Arc<Backlog> {
         let backlog = Arc::new(Backlog::default());
