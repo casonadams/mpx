@@ -11,13 +11,12 @@ if [ -x "$llvm/clang" ]; then
   export CC_wasm32_unknown_unknown="${CC_wasm32_unknown_unknown:-$llvm/clang}"
   export AR_wasm32_unknown_unknown="${AR_wasm32_unknown_unknown:-$llvm/llvm-ar}"
 fi
-nsh package --target web --out ../target/site
-site=../target/site/mpx
-cp docs.html favicon.svg "$site/"
-touch "$site/.nojekyll"
+site=../target/pages/mpx
+cargo run --locked --quiet --bin site -- "$site"
+nsh package --target web --out "$site/demo"
 '''
 
 [tasks.www-serve]
 description = "Package and serve the website at http://127.0.0.1:4173/mpx/"
 depends = ["www"]
-run = "python3 -m http.server 4173 --bind 127.0.0.1 --directory target/site"
+run = "python3 -m http.server 4173 --bind 127.0.0.1 --directory target/pages"

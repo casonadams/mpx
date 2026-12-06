@@ -126,11 +126,11 @@ fallback = ["nvim", "-c", "silent! source Session.vim"]
 - **[Keyboard Shortcuts](docs/KEYBINDINGS.md)**: Prefix bindings, `:` command prompt with vim aliases, and Vi copy mode.
 - **[Configuration](docs/CONFIG.md)**: Prefix, key bindings, `remain_on_exit`, and `[[resume]]` rules.
 - **[Installation Guide](docs/INSTALL.md)**: Package managers, static archives, and cross-platform builds.
-- **[Interactive Website](https://casonadams.github.io/mpx/)**: Online visual demo and live documentation.
+- **[Website](https://casonadams.github.io/mpx/)**: Project overview, installation guidance, documentation links, and an optional interactive demo.
 
-To preview the website, install the `wasm32-unknown-unknown` Rust target and
-wasm-capable `clang` and `llvm-ar`, then run `mise run www-serve` and open
-<http://127.0.0.1:4173/mpx/>.
+To preview the website, run `mise run www-serve` and open
+<http://127.0.0.1:4173/mpx/>. The optional terminal demo requires the
+`wasm32-unknown-unknown` Rust target and wasm-capable `clang` and `llvm-ar`.
 
 ---
 

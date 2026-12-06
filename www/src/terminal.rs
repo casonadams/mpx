@@ -1,7 +1,7 @@
 use nsh_base::{button, theme};
 use nsh_core::prelude::*;
 
-use crate::{MONO, card, heading};
+use crate::MONO;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Example {
@@ -31,43 +31,22 @@ impl Example {
 
 pub(super) fn demo() -> impl IntoElement {
     let selected = signal(Example::Panes);
-    card()
-        .flex_1()
-        .min_w(px(260.0))
+    view()
+        .p_4()
         .gap_3()
-        .child(heading("Quick start", 2))
+        .child(
+            text("Quick start")
+                .text_xl()
+                .font_weight(FontWeight::BOLD)
+                .role(AccessibilityRole::Header)
+                .accessibility_level(1)
+                .text_color(move || theme().foreground),
+        )
         .child(
             view().flex_row().flex_wrap().gap_2().children(
                 [Example::Panes, Example::Tasks]
                     .into_iter()
-                    .map(move |example| {
-                        let active = move || selected.get() == example;
-                        button()
-                            .on_press(move || selected.set(example))
-                            .selected(active)
-                            .border_1()
-                            .border_color(move || theme().border)
-                            .rounded_md()
-                            .px_3()
-                            .py_2()
-                            .bg(move || {
-                                if active() {
-                                    theme().primary
-                                } else {
-                                    theme().muted
-                                }
-                            })
-                            .focus_visible(|s| {
-                                s.outline(px(2.0)).outline_color(move || theme().ring)
-                            })
-                            .child(text(example.label()).text_sm().text_color(move || {
-                                if active() {
-                                    theme().primary_foreground
-                                } else {
-                                    theme().foreground
-                                }
-                            }))
-                    }),
+                    .map(move |example| example_button(example, selected)),
             ),
         )
         .child(
@@ -83,4 +62,31 @@ pub(super) fn demo() -> impl IntoElement {
                         .text_color(rgb(0xb5ebc7)),
                 ),
         )
+}
+
+fn example_button(example: Example, selected: Signal<Example>) -> impl IntoElement {
+    let active = move || selected.get() == example;
+    button()
+        .on_press(move || selected.set(example))
+        .selected(active)
+        .border_1()
+        .border_color(move || theme().border)
+        .rounded_md()
+        .px_3()
+        .py_2()
+        .bg(move || {
+            if active() {
+                theme().primary
+            } else {
+                theme().muted
+            }
+        })
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring))
+        .child(text(example.label()).text_sm().text_color(move || {
+            if active() {
+                theme().primary_foreground
+            } else {
+                theme().foreground
+            }
+        }))
 }

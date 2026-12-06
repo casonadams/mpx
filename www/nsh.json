@@ -1,5 +1,5 @@
 {
-  "name": "mpx",
+  "name": "terminal",
   "id": "io.github.casonadams.mpx",
   "version": "1.0.0",
   "build": 1,
@@ -9,6 +9,6 @@
   "icon": "icon.png",
   "theme": "theme.json",
   "appearance": "system",
-  "window": { "title": "mpx - a local terminal multiplexer" },
-  "web": { "base": "/mpx/" }
+  "window": { "title": "mpx interactive quick start" },
+  "web": { "base": "/mpx/demo/terminal/" }
 }
