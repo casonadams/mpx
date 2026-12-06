@@ -1,0 +1,15 @@
+[package]
+name = "mpx-www"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[workspace]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+nsh-base = { version = "=0.8.1", default-features = false }
+nsh-core = "=0.8.1"

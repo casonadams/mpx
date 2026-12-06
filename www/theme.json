@@ -1,0 +1,27 @@
+{
+  "name": "mpx",
+  "cssVars": {
+    "light": {
+      "background": "#f4f6f1",
+      "foreground": "#16251e",
+      "card": "#ffffff",
+      "primary": "#156044",
+      "primary-foreground": "#ffffff",
+      "muted": "#e8eee6",
+      "muted-foreground": "#4c5f55",
+      "border": "#c7d4ca",
+      "ring": "#156044"
+    },
+    "dark": {
+      "background": "#101915",
+      "foreground": "#edf5ee",
+      "card": "#17221d",
+      "primary": "#97e2b1",
+      "primary-foreground": "#102319",
+      "muted": "#203028",
+      "muted-foreground": "#adbfb2",
+      "border": "#365045",
+      "ring": "#97e2b1"
+    }
+  }
+}

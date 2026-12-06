@@ -1,0 +1,23 @@
+[tools]
+"github:longbridge/nsh" = "0.8.1"
+
+[tasks.www]
+description = "Package the mpx website for GitHub Pages"
+dir = "www"
+run = '''
+set -eu
+llvm=/opt/homebrew/opt/llvm/bin
+if [ -x "$llvm/clang" ]; then
+  export CC_wasm32_unknown_unknown="${CC_wasm32_unknown_unknown:-$llvm/clang}"
+  export AR_wasm32_unknown_unknown="${AR_wasm32_unknown_unknown:-$llvm/llvm-ar}"
+fi
+nsh package --target web --out ../target/site
+site=../target/site/mpx
+cp docs.html favicon.svg "$site/"
+touch "$site/.nojekyll"
+'''
+
+[tasks.www-serve]
+description = "Package and serve the website at http://127.0.0.1:4173/mpx/"
+depends = ["www"]
+run = "python3 -m http.server 4173 --bind 127.0.0.1 --directory target/site"

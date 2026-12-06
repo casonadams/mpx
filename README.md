@@ -128,6 +128,10 @@ fallback = ["nvim", "-c", "silent! source Session.vim"]
 - **[Installation Guide](docs/INSTALL.md)**: Package managers, static archives, and cross-platform builds.
 - **[Interactive Website](https://casonadams.github.io/mpx/)**: Online visual demo and live documentation.
 
+To preview the website, install the `wasm32-unknown-unknown` Rust target and
+wasm-capable `clang` and `llvm-ar`, then run `mise run www-serve` and open
+<http://127.0.0.1:4173/mpx/>.
+
 ---
 
 ## License

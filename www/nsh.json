@@ -1,0 +1,14 @@
+{
+  "name": "mpx",
+  "id": "io.github.casonadams.mpx",
+  "version": "1.0.0",
+  "build": 1,
+  "nsh": ">=0.8.1, <0.9",
+  "rust": ".",
+  "root": "App",
+  "icon": "icon.png",
+  "theme": "theme.json",
+  "appearance": "system",
+  "window": { "title": "mpx - a local terminal multiplexer" },
+  "web": { "base": "/mpx/" }
+}

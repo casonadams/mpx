@@ -1,262 +1,56 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Documentation — mpx Terminal Multiplexer</title>
-  <meta name="description" content="Comprehensive documentation, configuration guide, and command reference for the mpx terminal multiplexer.">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Installation, keyboard shortcuts, configuration, and CLI reference for mpx.">
+  <title>Documentation | mpx</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="stylesheet" href="css/style.css?v=2">
+  <style>
+    :root { color-scheme: light dark; font: 1rem/1.6 system-ui, sans-serif; }
+    body { max-width: 48rem; margin: 0 auto; padding: 1.5rem; color: light-dark(#16251e, #edf5ee); background: light-dark(#f4f6f1, #101915); }
+    nav { display: flex; flex-wrap: wrap; gap: 1rem; padding-block-end: 1rem; border-bottom: 1px solid light-dark(#c7d4ca, #365045); }
+    a { color: light-dark(#156044, #97e2b1); text-underline-offset: .2em; }
+    h1, h2 { line-height: 1.2; }
+    h1 { margin-block: 2rem .5rem; }
+    section { padding: 1rem 0; border-bottom: 1px solid light-dark(#c7d4ca, #365045); }
+    section :last-child { margin-block-end: 0; }
+  </style>
 </head>
 <body>
-
-  <header class="header">
-    <div class="nav-container">
-      <a href="./" class="brand">
-        <svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <rect width="32" height="32" rx="6" fill="#0d1117"/>
-          <rect x="2" y="2" width="28" height="28" rx="4" stroke="#3fb950" stroke-width="1.5"/>
-          <path d="M6 10 L11 16 L6 22" stroke="#58a6ff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-          <line x1="14" y1="22" x2="24" y2="22" stroke="#3fb950" stroke-width="2.5" stroke-linecap="round"/>
-          <line x1="18" y1="6" x2="18" y2="16" stroke="#d29922" stroke-width="1.5" stroke-dasharray="2 2"/>
-        </svg>
-        mpx
-      </a>
-
-      <nav>
-        <ul class="nav-links">
-          <li><a href="./" class="nav-link">Home</a></li>
-          <li><a href="#shortcuts" class="nav-link">Shortcuts</a></li>
-          <li><a href="#config" class="nav-link">Configuration</a></li>
-          <li><a href="#restore" class="nav-link">Session Restore</a></li>
-          <li><a href="#cli" class="nav-link">CLI Reference</a></li>
-          <li><a href="https://github.com/casonadams/mpx" target="_blank" class="btn btn-secondary">GitHub</a></li>
-        </ul>
-      </nav>
-    </div>
+  <header>
+    <nav aria-label="Main">
+      <a href="./">mpx home</a>
+      <a href="https://github.com/casonadams/mpx">GitHub</a>
+    </nav>
   </header>
-
-  <main class="container docs-content">
-    <h1>mpx Documentation</h1>
-    <p class="lead" style="color: var(--text-muted);">
-      An ultra-performant, zero-overhead terminal multiplexer engineered in Rust: tmux key bindings, crash-resilient with automatic session recovery, zero-flicker rendering, and a sleek fuzzy command palette.
-    </p>
-
-    <div class="telemetry-banner" style="margin: 0 0 2rem 0;">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-      <div>
-        <strong>100% Offline &amp; Zero Telemetry Guarantee</strong><br>
-        <code>mpx</code> contains zero analytics, tracking, or network calls. All IPC is strictly local via Unix sockets or Windows Named Pipes.
-      </div>
-    </div>
-
-    <section id="shortcuts">
-      <h2>Keyboard Shortcuts &amp; Navigation</h2>
-      <p>
-        By default, all multiplexer shortcuts are triggered via the prefix <strong><code>Ctrl-b</code></strong> (configurable via <code>prefix</code> in <code>config.toml</code>).
-        If you pause after the prefix, a shortcut popup automatically lists common actions after <code>which_key_delay_ms</code> (300ms by default, <code>0</code> = instant).
-      </p>
-
-      <h3>Core Navigation</h3>
-      <div class="table-container">
-        <table>
-          <thead>
-            <tr><th>Shortcut</th><th>Action</th><th>Description</th></tr>
-          </thead>
-          <tbody>
-            <tr><td><code>Ctrl-Space</code></td><td>Command Palette</td><td>Instant fuzzy search across sessions, windows, panes, commands, and key bindings (no prefix required)</td></tr>
-            <tr><td><code>Prefix &lt;</code> / <code>Prefix &gt;</code></td><td>display-menu</td><td>Window and pane menus: arrows or j/k move, Enter or an item's key runs it, q or Esc closes. Popups from <code>display-popup</code> run a command in a box over the panes.</td></tr>
-            <tr><td><code>Prefix + c</code></td><td>New Window</td><td>Create a new window tab in current directory</td></tr>
-            <tr><td><code>Prefix + %</code> / <code>|</code></td><td>Split Vertical</td><td>Split active pane side by side</td></tr>
-            <tr><td><code>Prefix + "</code> / <code>-</code></td><td>Split Horizontal</td><td>Split active pane top / bottom</td></tr>
-            <tr><td><code>Prefix + h j k l</code></td><td>Focus Directional</td><td>Move focus left, down, up, or right to the adjoining pane you used most recently; wraps at the window's edge</td></tr>
-            <tr><td><code>Prefix + z</code></td><td>Toggle Zoom</td><td>Zoom active pane to fill 100% of terminal, or unzoom</td></tr>
-            <tr><td><code>Prefix + x</code></td><td>Kill Pane</td><td>Close active pane (prompts for confirmation); focus returns to the pane you used last</td></tr>
-            <tr><td><code>Prefix + &amp;</code></td><td>Kill Window</td><td>Close active window tab and all child panes</td></tr>
-            <tr><td><code>Prefix + [</code></td><td>Copy Mode</td><td>Enter 100k-line Vi scrollback mode with visual selection and regex search</td></tr>
-            <tr><td><code>Prefix + s</code></td><td>Choose Session</td><td>Interactive session and pane chooser</td></tr>
-            <tr><td><code>Prefix + w</code></td><td>Choose Window</td><td>Interactive window and pane chooser</td></tr>
-            <tr><td><code>Prefix + $</code></td><td>Rename Session</td><td>Rename the current session</td></tr>
-            <tr><td><code>Prefix + ,</code></td><td>Rename Window</td><td>Rename the active window tab</td></tr>
-            <tr><td><code>Prefix + ( )</code></td><td>Switch Session</td><td>Previous / next session</td></tr>
-            <tr><td><code>Prefix + :</code></td><td>Command Prompt</td><td>tmux commands with vim aliases (<code>:vsplit</code>, <code>:tabnew</code>, <code>:q</code>)</td></tr>
-            <tr><td><code>Prefix + ?</code></td><td>Key List</td><td>Searchable list of every binding</td></tr>
-          </tbody>
-        </table>
-      </div>
-
-      <h3>Mouse Mode</h3>
-      <ul>
-        <li><strong>Left Click</strong>: Focus clicked pane immediately.</li>
-        <li><strong>Drag a Border</strong>: Resize the panes on either side of it.</li>
-        <li><strong>Left Drag</strong>: Select text from the press point; release copies it to clipboard and leaves copy mode.</li>
-        <li><strong>Scroll Wheel</strong>: Enter copy mode and scroll through the history of the pane under the pointer, without moving focus.</li>
-        <li><strong>Middle Click</strong>: Focus the clicked pane and paste the top paste buffer into it.</li>
-        <li><strong>Right Click a Pane</strong>: Menu of pane commands: split, swap, kill, respawn, mark, zoom, disable or enable input, break out.</li>
-        <li><strong>Right Click a Window Tab</strong>: Menu of window commands: rename, kill, respawn, new window.</li>
-        <li><strong>Right Click the Session Name</strong>: Menu of session commands: next and previous session, new window, choose tree, detach.</li>
-        <li><strong>Right Click a Split Border</strong>: Menu of layouts: even, main, tiled, spread out.</li>
-      </ul>
+  <main>
+    <h1>mpx documentation</h1>
+    <p>The project references live with the source, so commands, settings, and key bindings can be updated together.</p>
+    <section id="install">
+      <h2>Installation</h2>
+      <p><a href="https://github.com/casonadams/mpx/blob/main/docs/INSTALL.md">Installation guide</a> for macOS, Linux, and Windows.</p>
     </section>
-
-    <hr>
-
+    <section id="shortcuts">
+      <h2>Keyboard shortcuts</h2>
+      <p><a href="https://github.com/casonadams/mpx/blob/main/docs/KEYBINDINGS.md">Key bindings and mouse controls</a>, including copy mode and the command palette.</p>
+    </section>
     <section id="config">
       <h2>Configuration</h2>
-      <p>
-        <code>mpx</code> reads its configuration from <code>~/.config/mpx/config.toml</code> (or <code>$XDG_CONFIG_HOME/mpx/config.toml</code>).
-        All configuration options are strictly validated.
-      </p>
-
-      <h3>Example <code>config.toml</code></h3>
-      <pre><code>prefix = "C-b"          # Leader key: C-a, C-Space, M-b, etc.
-remain_on_exit = false  # Keep panes open after child process terminates (or "failed")
-history_limit = 64      # Number of dead panes kept in log history
-scrollback_lines = 100000  # Scrollback lines per pane (tmux history-limit)
-allow_passthrough = true # Forward DCS tmux and OSC 52 clipboard sequences (or "all")
-restore = true          # Recreate layout, pane output and processes across restarts
-logging = false         # Write the session log (daemon.log); off by default
-which_key_delay_ms = 300  # HUD popup delay (0 = instant)
-display_panes_time_ms = 1000  # display-panes numbers stay up this long (0 = until a key)
-
-[style]
-border_active = "bright-green"
-border_inactive = "bright-black"
-border_marked = "bright-magenta"
-border_style = "single"
-status_bg = "dark-green"
-status_fg = "black"
-
-[bind]
-"M-h" = "select-pane -L"
-"$" = "command-prompt -F -I \"#S\" \"rename-session -- '%%'\""
-
-# Process resumption rules for crash &amp; reboot recovery
-[[resume]]
-name = "claude"
-detect = ["claude"]
-resume = ["claude", "--resume", "{id}"]
-fallback = ["claude", "--continue"]
-env_id = "CLAUDE_SESSION_ID"
-
-[[resume]]
-name = "omp"
-detect = ["omp"]
-resume = ["omp", "--restore", "{id}"]
-fallback = ["omp", "--continue"]
-env_id = "OMP_SESSION_ID"
-
-[[resume]]
-name = "nvim"
-detect = ["nvim"]
-fallback = ["nvim", "-c", "silent! source Session.vim"]</code></pre>
-
-      <h3>Configuration Reference</h3>
-      <div class="table-container">
-        <table>
-          <thead>
-            <tr><th>Option</th><th>Type</th><th>Default</th><th>Scope</th><th>Description</th></tr>
-          </thead>
-          <tbody>
-            <tr><td><code>prefix</code></td><td>string</td><td><code>"C-b"</code></td><td>TUI</td><td>Prefix key in tmux notation. Press twice to send literal prefix key to pane.</td></tr>
-            <tr><td><code>remain_on_exit</code></td><td><code>true</code>, <code>false</code> or <code>"failed"</code></td><td><code>false</code></td><td>Daemon</td><td>Keep panes open after their child process terminates; <code>"failed"</code> keeps only panes that exited non-zero.</td></tr>
-            <tr><td><code>history_limit</code></td><td>integer</td><td><code>64</code></td><td>Daemon</td><td>Number of dead/removed panes retained in log buffer for CLI queries.</td></tr>
-            <tr><td><code>allow_passthrough</code></td><td><code>true</code>, <code>false</code> or <code>"all"</code></td><td><code>true</code></td><td>TUI</td><td>Terminal passthrough sequences (DCS tmux passthrough, OSC 4/10/11/12/52) from the active pane (<code>true</code>), from every pane shown (<code>"all"</code>), or none (<code>false</code>).</td></tr>
-            <tr><td><code>scrollback_lines</code></td><td>integer</td><td><code>100000</code></td><td>Daemon</td><td>Lines of scrollback per pane for captures and copy mode, for panes started afterwards (tmux <code>history-limit</code>). The pane's output log grows past 2 MB to hold them, up to 64 MB.</td></tr>
-            <tr><td><code>automatic_rename</code></td><td>bool</td><td><code>true</code></td><td>Daemon</td><td>Name windows after their foreground process; <code>false</code> keeps the creation name.</td></tr>
-            <tr><td><code>monitor_activity</code></td><td>bool</td><td><code>true</code></td><td>Daemon</td><td>Flag background windows that print output.</td></tr>
-            <tr><td><code>monitor_bell</code></td><td>bool</td><td><code>true</code></td><td>Daemon</td><td>Flag background windows that ring the bell.</td></tr>
-            <tr><td><code>monitor_silence</code></td><td>integer (seconds)</td><td><code>0</code></td><td>Daemon</td><td>Flag a background window once it has printed nothing for this many seconds; <code>0</code> is off.</td></tr>
-            <tr><td><code>renumber_windows</code></td><td>bool</td><td><code>true</code></td><td>Daemon</td><td>Closing a window renumbers the windows after it. <code>false</code> keeps each window's number and leaves a gap; <code>move-window -r</code> renumbers them.</td></tr>
-            <tr><td><code>default_terminal</code></td><td>string</td><td><code>"xterm-256color"</code></td><td>Daemon</td><td><code>TERM</code> for panes started afterwards.</td></tr>
-            <tr><td><code>default_shell</code></td><td>string</td><td>unset (<code>$SHELL</code>)</td><td>Daemon</td><td>Program run by a pane started without a command; an absolute path.</td></tr>
-            <tr><td><code>default_command</code></td><td>string</td><td>unset</td><td>Daemon</td><td>Command run through the default shell by a pane started without a command.</td></tr>
-            <tr><td><code>restore</code></td><td>bool</td><td><code>true</code></td><td>Daemon</td><td>Automatically restore saved session layout, show each terminal pane's saved output, and resume registered processes on startup. While on, each pane's newest output (up to 2 MB) is saved to the state directory every few seconds; <code>false</code> stops that and deletes it.</td></tr>
-            <tr><td><code>which_key_delay_ms</code></td><td>integer</td><td><code>300</code></td><td>TUI</td><td>Milliseconds to wait after prefix before showing shortcut HUD popup (0 = instant).</td></tr>
-            <tr><td><code>display_panes_time_ms</code></td><td>integer</td><td><code>1000</code></td><td>TUI</td><td>Milliseconds the display-panes numbers stay up (0 = until a key is pressed).</td></tr>
-            <tr><td><code>base_index</code></td><td>integer</td><td><code>0</code></td><td>TUI</td><td>Number of the first window (tmux <code>base-index</code>): tabs, Prefix digits and <code>#{window_index}</code>.</td></tr>
-            <tr><td><code>pane_base_index</code></td><td>integer</td><td><code>0</code></td><td>TUI</td><td>Number of the first pane as <code>#{pane_index}</code> shows it (tmux <code>pane-base-index</code>).</td></tr>
-            <tr><td><code>mouse</code></td><td>bool</td><td><code>true</code></td><td>TUI</td><td><code>false</code> turns mouse reporting off and ignores mouse events.</td></tr>
-            <tr><td><code>status</code></td><td>bool</td><td><code>true</code></td><td>TUI</td><td>Show the status line; <code>false</code> gives its row to the panes.</td></tr>
-            <tr><td><code>status_lines</code></td><td>integer <code>1</code> to <code>5</code></td><td><code>1</code></td><td>TUI</td><td>Rows the status line takes (tmux <code>status 2</code> to <code>5</code>). Rows after the first show <code>status_format</code>.</td></tr>
-            <tr><td><code>status_format</code></td><td>list of strings (tmux format)</td><td>empty</td><td>TUI</td><td><code>status_format[N]</code> is drawn on status row N. A non-empty entry 0 replaces the main status line.</td></tr>
-            <tr><td><code>status_position</code></td><td><code>"top"</code> or <code>"bottom"</code></td><td><code>"bottom"</code></td><td>TUI</td><td>Row of the status line.</td></tr>
-            <tr><td><code>status_interval</code></td><td>integer (seconds)</td><td><code>1</code></td><td>TUI</td><td>Seconds between timed status redraws; <code>0</code> redraws only on events.</td></tr>
-            <tr><td><code>status_left</code>, <code>status_right</code></td><td>string (tmux format)</td><td><code>"[#{session_name}] "</code>, <code>"#{?pane_in_mode,[copy] ,}\"#{=21:pane_title}\" %H:%M %d-%b-%y"</code></td><td>TUI</td><td>The left and right sides of the status line. Supports <code>#[fg=...]</code> styles and strftime. The defaults are tmux's, plus a <code>[copy]</code> badge in copy mode.</td></tr>
-            <tr><td><code>status_left_length</code>, <code>status_right_length</code></td><td>integer</td><td><code>10</code>, <code>40</code></td><td>TUI</td><td>Widest a status side may be.</td></tr>
-            <tr><td><code>window_status_format</code>, <code>window_status_current_format</code>, <code>window_status_separator</code></td><td>string</td><td><code>"#I:#W#{window_flags}"</code>, same, <code>" "</code></td><td>TUI</td><td>Window tab formats and the text between tabs.</td></tr>
-            <tr><td><code>status_justify</code></td><td><code>"left"</code>, <code>"centre"</code> or <code>"right"</code></td><td><code>"left"</code></td><td>TUI</td><td>Where the window list sits between the two sides.</td></tr>
-            <tr><td><code>display_time_ms</code></td><td>integer</td><td><code>3000</code></td><td>TUI</td><td>Milliseconds a status message stays up (tmux <code>display-time</code>).</td></tr>
-            <tr><td><code>mode_keys</code></td><td><code>"vi"</code> or <code>"emacs"</code></td><td><code>"vi"</code></td><td>TUI</td><td>Copy-mode key table (tmux <code>mode-keys</code>).</td></tr>
-            <tr><td><code>set_clipboard</code></td><td>bool</td><td><code>true</code></td><td>TUI</td><td><code>false</code> keeps copy-mode yanks off the system clipboard.</td></tr>
-            <tr><td><code>synchronize_panes</code></td><td>bool</td><td><code>false</code></td><td>TUI</td><td>Windows created afterwards start with <code>synchronize-panes</code> on: typed input reaches every pane of the window. <code>set-option -w synchronize-panes</code> changes a window.</td></tr>
-            <tr><td><code>[style]</code> <code>status_style</code>, <code>message_style</code>, <code>message_command_style</code>, <code>pane_border_style</code>, <code>pane_active_border_style</code>, <code>window_status_style</code>, <code>window_status_current_style</code>, <code>window_status_activity_style</code>, <code>window_status_bell_style</code>, <code>window_status_last_style</code></td><td>tmux style string</td><td>empty (no change)</td><td>TUI</td><td>tmux style strings (<code>fg=</code>, <code>bg=</code>, <code>bold</code>, <code>dim</code>, <code>underscore</code>, <code>italics</code>, <code>reverse</code>, <code>default</code>, <code>none</code>). A value that is not a valid style fails the file to load.</td></tr>
-            <tr><td><code>wrap_search</code></td><td>bool</td><td><code>true</code></td><td>TUI</td><td><code>false</code> stops copy-mode searches at their first or last match (tmux <code>wrap-search</code>).</td></tr>
-            <tr><td><code>focus_events</code></td><td>bool</td><td><code>false</code></td><td>TUI</td><td>Forward the outer terminal's focus in and out to the active pane when it asked for focus reports (tmux <code>focus-events</code>). Moving focus between panes always reports to panes that asked.</td></tr>
-            <tr><td><code>extended_keys</code></td><td><code>"off"</code>, <code>"on"</code> or <code>"always"</code></td><td><code>"off"</code></td><td>TUI</td><td>Modified keys as CSI u or modifyOtherKeys sequences (tmux <code>extended-keys</code>). Kitty flags 1, 2, 4, 8 and 16 a pane sets shape its encoding; mpx pushes only flag 1 to the outer terminal and drops release events, so no pane receives a release. Sixel and kitty graphics are not supported.</td></tr>
-            <tr><td><code>xterm_keys</code></td><td>bool</td><td><code>true</code></td><td>TUI</td><td>Function and cursor keys keep their modifiers (tmux <code>xterm-keys</code>).</td></tr>
-            <tr><td><code>set_titles</code>, <code>set_titles_string</code></td><td>bool, format</td><td><code>false</code>, <code>"#S:#I:#W - \"#T\""</code></td><td>TUI</td><td>Outer terminal title from a format (tmux <code>set-titles</code>, <code>set-titles-string</code>).</td></tr>
-            <tr><td><code>bell_action</code></td><td><code>"none"</code>, <code>"any"</code>, <code>"current"</code> or <code>"other"</code></td><td><code>"any"</code></td><td>TUI</td><td>Which windows' bells ring the outer terminal (tmux <code>bell-action</code>).</td></tr>
-            <tr><td><code>visual_bell</code>, <code>visual_activity</code></td><td>bool</td><td><code>false</code>, <code>false</code></td><td>TUI</td><td>Show bells and window activity on the status row instead of ringing (tmux <code>visual-bell</code>, <code>visual-activity</code>).</td></tr>
-            <tr><td><code>resume</code></td><td>array of tables</td><td>defaults</td><td>Daemon</td><td>Rules for resuming processes across restarts (repeat <code>[[resume]]</code>).</td></tr>
-          </tbody>
-        </table>
-      </div>
+      <p><a href="https://github.com/casonadams/mpx/blob/main/docs/CONFIG.md">Configuration reference</a> for <code>config.toml</code>, including key bindings and resume rules.</p>
     </section>
-
-    <hr>
-
     <section id="restore">
-      <h2>Session Restore</h2>
-      <p>The daemon snapshots each session's layout as it changes. Every time a session starts, it brings back the windows, splits, working directories and each terminal pane's recent output, and tools resume their sessions through configured <code>[[resume]]</code> rules, whether the last run ended in a crash, a reboot, or <code>mpx kill-server</code>. Start with <code>mpx --no-restore</code> for a brand new state.</p>
+      <h2>Session restore</h2>
+      <p><a href="https://github.com/casonadams/mpx/blob/main/docs/CLI.md#session-restore">Session recovery and process resumption</a> after a crash, reboot, or daemon restart.</p>
     </section>
-
-    <hr>
-
     <section id="cli">
-      <h2>CLI Command Reference</h2>
-      <pre><code>mpx                              # Start or attach to default session
-mpx ls                           # List sessions (tmux ls)
-mpx list-panes                   # List panes with ids (%N) and status
-mpx rename-session -t 0 dev      # Rename session (tmux rename-session)
-mpx run --pty -- htop            # Run interactive command in PTY
-mpx split -h -d -- htop          # Split side by side without focus (tmux flags)
-mpx logs --plain --tail 50 &lt;name&gt; # Rendered scrollback
-mpx send-keys -t %1 C-c          # tmux key names
-mpx attach -r                   # Read-only: keys and paste stay out of the panes
-mpx attach -d                    # Detach the session's other clients first
-mpx attach -x                    # As -d, and SIGHUP their parent shells (Unix)
-mpx list-clients                 # Attached clients across sessions (tmux list-clients)
-mpx detach-client -t CLIENT      # Detach one client (-a: the others of its session)
-mpx refresh-client -C 120x40     # Redraw a client, giving it a size (tmux refresh-client)
-mpx switch-client -t SESSION     # Switch a client to another session (-l, -n, -p)
-mpx link-window --source 0 -t 3  # Show window 0 at index 3 as well (-a, -b, -k, -d)
-mpx unlink-window -t 3           # Remove one index (the last needs -k)
-mpx resize-window -x 100 -y 30   # Give a window its own size (-A, -a, -L/-R/-U/-D)
-mpx new-session -t GROUP         # Refused: each session owns its panes in its own daemon
-mpx paste -t %1 --submit "text"  # Bracketed paste + Enter
-mpx capture-pane -p -S - -t %1   # Scrollback and screen as text
-mpx set-buffer -b notes "text"   # Paste buffers, shared by the CLI and the TUI
-mpx paste-buffer -b notes -t %1  # Paste a buffer into a pane
-mpx setenv API_URL http://x      # Environment for panes started afterwards
-mpx wait &lt;name&gt; --match 'done' --timeout 60
-mpx restore                      # Restore workspace from last snapshot
-mpx import-tmux [FILE]           # Print a config.toml fragment converted from tmux.conf (writes nothing)
-mpx run-shell -b 'touch /tmp/x'  # Run a shell command in the session (-b: do not wait)
-mpx if-shell -F '#{pane_active}' 'split-window -h' # Run the command the condition chooses
-mpx wait-for -S ready           # Signal a channel (wait-for ready waits for it)
-mpx set-hook -a after-new-window 'run-shell ...' # Hooks: set, -u removes, -R runs now
-mpx show-hooks                  # List every hook command
-mpx kill-server                  # Stop the session daemon</code></pre>
+      <h2>CLI reference</h2>
+      <p><a href="https://github.com/casonadams/mpx/blob/main/docs/CLI.md">Commands, automation, and tmux compatibility</a>, including which commands and options differ from tmux.</p>
+    </section>
+    <section id="architecture">
+      <h2>Architecture</h2>
+      <p><a href="https://github.com/casonadams/mpx/blob/main/docs/ARCHITECTURE.md">How mpx manages panes and streams</a>, including its daemon protocol and recovery model.</p>
     </section>
   </main>
-
-  <footer class="footer">
-    <div class="container">
-      <p>mpx is open source software licensed under Apache-2.0.</p>
-      <p>Built by <a href="https://github.com/casonadams" target="_blank">Cason Adams</a> · <a href="https://github.com/casonadams/mpx" target="_blank">GitHub Repository</a></p>
-    </div>
-  </footer>
-
 </body>
 </html>

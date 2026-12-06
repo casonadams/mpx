@@ -1,4 +1,6 @@
 /target
+/www/target/
+/www/.nsh/
 /.rho/
 .ripwire*
 **/*.rs.bk
