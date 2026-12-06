@@ -4,7 +4,7 @@ use super::model::{Command, JoinOpts, PaneCommand};
 use super::opts::{Operands, Spec, TARGET, direction_flag, with_opts};
 use crate::protocol::LayoutPreset;
 
-const SPLIT: Spec = Spec::until_operand(&["-h", "-d", "-Z"], &["-c"]);
+pub(super) const SPLIT: Spec = Spec::until_operand(&["-h", "-d", "-Z"], &["-c"]);
 const SELECT_PANE: Spec = Spec::flags(
     &["-L", "-R", "-U", "-D", "-m", "-M", "-Z", "-d", "-e"],
     &["-t"],

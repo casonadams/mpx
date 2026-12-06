@@ -111,37 +111,53 @@ impl Opts {
     }
 }
 
-pub(super) fn parse_opts(name: &str, args: &[String], spec: Spec) -> Result<Opts, String> {
-    let mut o = Opts::default();
-    let mut i = 0;
-    while i < args.len() {
-        let a = args[i].as_str();
-        i += 1;
-        if a == "--" {
-            o.rest.extend_from_slice(&args[i..]);
-            break;
-        }
-        if !is_flag(a) {
-            o.rest.push(a.to_string());
-            if spec.stop_at_arg {
-                o.rest.extend_from_slice(&args[i..]);
-                break;
+enum Arg<'a> {
+    Tail(&'a [String]),
+    Operand(&'a String),
+    Value(&'a str, Option<&'a String>),
+    Switch(&'a str),
+}
+
+impl Spec {
+    fn next_arg<'a>(self, args: &mut &'a [String]) -> Option<Arg<'a>> {
+        let words = *args;
+        let (word, rest) = words.split_first()?;
+        *args = rest;
+        let tail = if word == "--" {
+            rest
+        } else if word.len() <= 1 || !word.starts_with('-') {
+            if !self.stop_at_arg {
+                return Some(Arg::Operand(word));
             }
-        } else if spec.values.contains(&a) {
-            let v = args
-                .get(i)
-                .ok_or_else(|| format!("{name}: {a} needs a value"))?;
-            i += 1;
-            o.values.push((a.to_string(), v.clone()));
+            words
+        } else if self.values.contains(&word.as_str()) {
+            let value = rest.split_first().map(|(value, remaining)| {
+                *args = remaining;
+                value
+            });
+            return Some(Arg::Value(word, value));
         } else {
-            take_switches(name, a, spec.bools, &mut o.flags)?;
+            return Some(Arg::Switch(word));
+        };
+        *args = &[];
+        Some(Arg::Tail(tail))
+    }
+}
+
+pub(super) fn parse_opts(name: &str, mut args: &[String], spec: Spec) -> Result<Opts, String> {
+    let mut o = Opts::default();
+    while let Some(arg) = spec.next_arg(&mut args) {
+        match arg {
+            Arg::Tail(rest) => o.rest.extend_from_slice(rest),
+            Arg::Operand(word) => o.rest.push(word.clone()),
+            Arg::Value(flag, value) => {
+                let value = value.ok_or_else(|| format!("{name}: {flag} needs a value"))?;
+                o.values.push((flag.to_string(), value.clone()));
+            }
+            Arg::Switch(flag) => take_switches(name, flag, spec.bools, &mut o.flags)?,
         }
     }
     Ok(o)
-}
-
-fn is_flag(a: &str) -> bool {
-    a.len() > 1 && a.starts_with('-')
 }
 
 /// `--long` is one switch; `-abc` is three short switches.
@@ -162,6 +178,22 @@ fn take_switches(name: &str, a: &str, bools: &[&str], out: &mut Vec<String>) -> 
         out.push(flag);
     }
     Ok(())
+}
+
+pub(super) fn value_arg_indices<'a>(
+    mut args: &'a [String],
+    spec: Spec,
+    option: &'static str,
+) -> impl Iterator<Item = usize> + 'a {
+    let len = args.len();
+    std::iter::from_fn(move || {
+        while let Some(arg) = spec.next_arg(&mut args) {
+            if matches!(arg, Arg::Value(flag, Some(_)) if flag == option) {
+                return Some(len - args.len() - 1);
+            }
+        }
+        None
+    })
 }
 
 /// The side named by the one of `-L`, `-R`, `-U`, `-D` that is set.

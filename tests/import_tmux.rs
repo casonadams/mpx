@@ -1,6 +1,7 @@
 //! `mpx import-tmux` conversion of a tmux config.
 use mpx::config::{BorderStyle, Config, Justify, StatusPosition};
 use mpx::import_tmux::{Converted, convert};
+use mpx::tui::command::{Command, PaneCommand, WindowCommand, parse};
 use mpx::tui::keymap;
 
 const SAMPLE: &str = r##"# mpx-style tmux.conf used by the import tests
@@ -274,11 +275,7 @@ fn quoted_words_survive_into_mpx_command_lines() {
 #[test]
 fn quote_characters_in_keys_are_escaped_for_toml() {
     let c = convert("bind '\"' split-window\n");
-    let config = parsed(&c);
-    assert_eq!(
-        config.bind.get("\"").map(String::as_str),
-        Some("split-window")
-    );
+    assert_eq!(parsed(&c).bind["\""], "split-window");
     assert!(c.toml.contains("\"\\\"\" = \"split-window\""), "{}", c.toml);
 }
 
@@ -303,15 +300,6 @@ fn other_key_tables_are_skipped_with_a_note() {
     let c = convert("bind -T copy-mode-vi v send-keys -X begin-selection\n");
     assert!(parsed(&c).bind.is_empty());
     assert!(has_note(&c, 1), "{:?}", c.notes);
-}
-
-#[test]
-fn invalid_prefix_and_colours_keep_defaults_and_are_noted() {
-    let c = convert("set -g prefix2 C-a\nset -g status-style bg=notacolour\n");
-    let config = parsed(&c);
-    assert_eq!(config.prefix, Config::default().prefix);
-    assert_eq!(config.style.status_bg, Config::default().style.status_bg);
-    assert!(has_note(&c, 1) && has_note(&c, 2), "{:?}", c.notes);
 }
 
 #[test]
@@ -466,14 +454,29 @@ fn window_and_status_options_map_to_their_config_keys() {
 }
 
 #[test]
-fn invalid_window_and_status_values_are_noted_and_skipped() {
-    let c = convert(
-        "set -g base-index one\nset -g display-time -1\nset -g status-position middle\nset -g status-justify up\nset -g set-clipboard maybe\n",
-    );
-    let config = parsed(&c);
-    assert_eq!(config.base_index, Config::default().base_index);
-    assert_eq!(config.display_time_ms, Config::default().display_time_ms);
-    assert!((1..=5).all(|line| has_note(&c, line)), "{:?}", c.notes);
+fn unsupported_options_keep_their_defaults_and_report_source_lines() {
+    let lines = [
+        "set -g prefix2 C-a",
+        "set -g status-style bg=notacolour",
+        "set -g base-index one",
+        "set -g display-time -1",
+        "set -g status-position middle",
+        "set -g status-justify up",
+        "set -g set-clipboard maybe",
+    ];
+    let c = convert(&lines.join("\n"));
+    let actual = parsed(&c);
+    let defaults = Config::default();
+    for (index, line) in lines.iter().enumerate() {
+        assert!(has_note(&c, index + 1), "no note for {line}: {:?}", c.notes);
+    }
+    assert_eq!(actual.prefix, defaults.prefix);
+    assert_eq!(actual.style.status_bg, defaults.style.status_bg);
+    assert_eq!(actual.base_index, defaults.base_index);
+    assert_eq!(actual.display_time_ms, defaults.display_time_ms);
+    assert_eq!(actual.status_position, defaults.status_position);
+    assert_eq!(actual.status_justify, defaults.status_justify);
+    assert_eq!(actual.set_clipboard, defaults.set_clipboard);
 }
 
 #[test]
@@ -484,12 +487,44 @@ fn status_format_indexes_past_the_tmux_status_rows_are_refused() {
 }
 
 #[test]
-fn every_command_of_a_chain_loses_the_pane_directory_format() {
-    let c = convert("bind x select-pane -t 1 \\; split-window -c '#{pane_current_path}' -h\n");
-    let config = parsed(&c);
-    assert_eq!(
-        config.bind.get("x").map(String::as_str),
-        Some("select-pane -t 1 ; split-window -h")
+fn child_command_arguments_are_not_treated_as_tmux_options() {
+    let c = convert(
+        "bind x new-window -n -c python -c 'print(\"#{pane_current_path}\")'\n\
+         bind y select-pane -t 1 \\; split-window -c '#{pane_current_path}' -h -- python -c '#{pane_current_path}'\n\
+         bind z new-window -c '#{pane_current_path}' -n child\n",
     );
-    assert!(has_note(&c, 1), "{:?}", c.notes);
+    let config = parsed(&c);
+    let Command::Window(WindowCommand::NewWindow { cwd, argv, name }) =
+        parse(&config.bind["x"]).unwrap()
+    else {
+        panic!("expected new-window");
+    };
+    assert_eq!(cwd, None);
+    assert_eq!(name.as_deref(), Some("-c"));
+    assert_eq!(argv, ["python", "-c", "print(\"#{pane_current_path}\")"]);
+
+    let Command::Sequence(chain) = parse(&config.bind["y"]).unwrap() else {
+        panic!("expected a command chain");
+    };
+    let [
+        Command::Pane(PaneCommand::SelectPane { target, .. }),
+        Command::Pane(PaneCommand::SplitWindow {
+            cwd,
+            argv,
+            side_by_side,
+            ..
+        }),
+    ] = chain.as_slice()
+    else {
+        panic!("expected select-pane followed by split-window");
+    };
+    assert_eq!(target, "1");
+    assert!(*side_by_side);
+    assert!(cwd.is_none());
+    assert_eq!(argv, &["python", "-c", "#{pane_current_path}"]);
+    assert_eq!(config.bind["z"], "new-window -n child");
+    assert_eq!(c.notes.len(), 2, "{:?}", c.notes);
+    for line in [2, 3] {
+        assert!(has_note(&c, line), "{:?}", c.notes);
+    }
 }

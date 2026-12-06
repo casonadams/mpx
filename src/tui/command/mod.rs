@@ -23,6 +23,19 @@ pub use model::{
 pub use window::window_target;
 pub use words::split_words;
 
+pub(crate) fn cwd_option_value_indices<'a>(
+    name: &str,
+    args: &'a [String],
+) -> impl Iterator<Item = usize> + 'a {
+    let spec = match name {
+        "split-window" | "split" | "sp" | "vsplit" | "vs" => Some(pane::SPLIT),
+        "new-window" | "new" | "tabnew" => Some(window::NEW_WINDOW),
+        _ => None,
+    };
+    spec.into_iter()
+        .flat_map(move |spec| opts::value_arg_indices(args, spec, "-c"))
+}
+
 use std::collections::BTreeMap;
 use words::expand_alias;
 

@@ -5,7 +5,7 @@ use super::opts::{Operands, Opts, Spec, TARGET, direction_flag, with_opts};
 use crate::layout::LinkPlace;
 use crate::protocol::{LinkOpts, ResizeOpts, UnlinkOpts, WindowFit, WindowResize};
 
-const NEW_WINDOW: Spec = Spec::until_operand(&[], &["-n", "-c"]);
+pub(super) const NEW_WINDOW: Spec = Spec::until_operand(&[], &["-n", "-c"]);
 const ROTATE: Spec = Spec::flags(&["-D", "-U", "-Z"], &[]);
 const MOVE_WINDOW: Spec = Spec::flags(&["-r"], &["-t"]);
 const SWAP_WINDOW: Spec = Spec::flags(&[], &["-s", "-t"]);

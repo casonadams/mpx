@@ -543,10 +543,11 @@ fn mpx_command(words: &[String]) -> Result<(String, Vec<String>), String> {
         if index > 0 {
             kept.push(";".to_string());
         }
-        let Some(segment_name) = segment.first() else {
+        let Some((segment_name, args)) = segment.split_first() else {
             return Err(format!("command '{name}': missing command after ';'"));
         };
-        append_command_segment(segment_name, segment, &mut kept, &mut dropped)?;
+        kept.push(segment_name.clone());
+        append_command_segment(segment_name, args, &mut kept, &mut dropped)?;
     }
     let line = crate::cmdline::join_words(&kept);
     parse_command(&line).map_err(|e| format!("command '{name}' not supported ({e})"))?;
@@ -555,28 +556,16 @@ fn mpx_command(words: &[String]) -> Result<(String, Vec<String>), String> {
 
 fn append_command_segment(
     name: &str,
-    segment: &[String],
+    args: &[String],
     kept: &mut Vec<String>,
     dropped: &mut Vec<String>,
 ) -> Result<(), String> {
-    if !matches!(
-        name,
-        "split-window" | "split" | "sp" | "vsplit" | "vs" | "new-window" | "new" | "tabnew"
-    ) {
-        kept.extend_from_slice(segment);
-        return Ok(());
-    }
-
-    let mut words = segment.iter();
-    while let Some(word) = words.next() {
-        if word != "-c" {
-            kept.push(word.clone());
-            continue;
-        }
-        let dir = words
-            .next()
-            .ok_or_else(|| format!("command '{name}': -c needs a value"))?;
+    let mut start = 0;
+    for value in crate::tui::command::cwd_option_value_indices(name, args) {
+        let dir = &args[value];
         if dir == "#{pane_current_path}" {
+            kept.extend_from_slice(&args[start..value - 1]);
+            start = value + 1;
             dropped.push(
                 "-c '#{pane_current_path}' dropped: mpx starts new panes in the active pane's directory"
                     .to_string(),
@@ -585,11 +574,9 @@ fn append_command_segment(
             return Err(format!(
                 "command '{name}': -c '{dir}' format is not supported"
             ));
-        } else {
-            kept.push(word.clone());
-            kept.push(dir.clone());
         }
     }
+    kept.extend_from_slice(&args[start..]);
     Ok(())
 }
 
