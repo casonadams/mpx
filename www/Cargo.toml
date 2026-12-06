@@ -9,7 +9,3 @@ publish = false
 
 [lints.rust]
 unsafe_code = "forbid"
-
-[dependencies]
-nsh-base = { version = "=0.8.1", default-features = false }
-nsh-core = "=0.8.1"

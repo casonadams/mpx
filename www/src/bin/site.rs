@@ -12,7 +12,6 @@ fn main() -> io::Result<()> {
     })?;
     let site = Path::new(&destination);
     fs::create_dir_all(site.join("css"))?;
-    fs::create_dir_all(site.join("demo"))?;
     fs::write(site.join(".nojekyll"), "")?;
     fs::write(
         site.join("css/site.css"),
@@ -22,7 +21,6 @@ fn main() -> io::Result<()> {
     for (file, page, body) in [
         ("index.html", Page::Home, home()),
         ("docs.html", Page::Docs, docs()),
-        ("demo/index.html", Page::Demo, demo().to_owned()),
     ] {
         fs::write(site.join(file), render(page, &body))?;
     }
@@ -33,7 +31,6 @@ fn main() -> io::Result<()> {
 enum Page {
     Home,
     Docs,
-    Demo,
 }
 
 impl Page {
@@ -41,7 +38,6 @@ impl Page {
         match self {
             Self::Home => "mpx | Terminal multiplexer",
             Self::Docs => "Documentation | mpx",
-            Self::Demo => "Interactive demo | mpx",
         }
     }
 
@@ -51,29 +47,22 @@ impl Page {
             Self::Docs => {
                 "Installation, keyboard shortcuts, configuration, and CLI reference for mpx."
             }
-            Self::Demo => "Try the mpx quick start for terminal panes and background tasks.",
         }
     }
 }
 
 fn render(page: Page, body: &str) -> String {
-    let base = if page == Page::Demo { "../" } else { "./" };
     let mut navigation = String::new();
     for (entry, label, route) in [
         (Page::Home, "Home", ""),
         (Page::Docs, "Documentation", "docs.html"),
-        (Page::Demo, "Demo", "demo/"),
     ] {
         let current = if entry == page {
             r#" aria-current="page""#
         } else {
             ""
         };
-        write!(
-            navigation,
-            r#"<a href="{base}{route}"{current}>{label}</a>"#
-        )
-        .unwrap();
+        write!(navigation, r#"<a href="./{route}"{current}>{label}</a>"#).unwrap();
     }
     format!(
         r#"<!doctype html>
@@ -83,12 +72,12 @@ fn render(page: Page, body: &str) -> String {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="{description}">
   <title>{title}</title>
-  <link rel="icon" type="image/svg+xml" href="{base}favicon.svg?v=2">
-  <link rel="stylesheet" href="{base}css/site.css?v=2">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg?v=2">
+  <link rel="stylesheet" href="./css/site.css?v=3">
 </head>
 <body>
   <header class="site-header">
-    <a class="brand" href="{base}"><img src="{base}favicon.svg?v=2" alt="">mpx</a>
+    <a class="brand" href="./"><img src="./favicon.svg?v=2" alt="">mpx</a>
     <nav aria-label="Main navigation">{navigation}<a href="{GITHUB}">GitHub</a></nav>
   </header>
   <main>{body}</main>
@@ -111,7 +100,6 @@ fn home() -> String {
       <div class="actions">
         <a class="button primary" href="#install">Install mpx</a>
         <a class="button" href="docs.html">Read the docs</a>
-        <a class="button" href="demo/">Try the interactive demo</a>
       </div>
     </section>
     <section id="features" class="section">
@@ -184,12 +172,4 @@ fn docs() -> String {
     }
     body.push_str("</div>");
     body
-}
-
-fn demo() -> &'static str {
-    r#"<p class="eyebrow">QUICK START</p>
-<h1>Try mpx</h1>
-<p class="lede">Switch between a tmux-style pane session and a batch of background-task commands.</p>
-<noscript><p>The interactive terminal requires JavaScript. Read the <a href="../docs.html">documentation</a> for commands and key bindings.</p></noscript>
-<iframe class="terminal-frame" src="terminal/" title="mpx interactive quick start" loading="lazy"></iframe>"#
 }

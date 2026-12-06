@@ -1,19 +1,11 @@
-[tools]
-"github:longbridge/nsh" = "0.8.1"
-
 [tasks.www]
 description = "Package the mpx website for GitHub Pages"
 dir = "www"
 run = '''
 set -eu
-llvm=/opt/homebrew/opt/llvm/bin
-if [ -x "$llvm/clang" ]; then
-  export CC_wasm32_unknown_unknown="${CC_wasm32_unknown_unknown:-$llvm/clang}"
-  export AR_wasm32_unknown_unknown="${AR_wasm32_unknown_unknown:-$llvm/llvm-ar}"
-fi
 site=../target/pages/mpx
+rm -rf -- "$site"
 cargo run --locked --quiet --bin site -- "$site"
-nsh package --target web --out "$site/demo"
 '''
 
 [tasks.www-serve]
