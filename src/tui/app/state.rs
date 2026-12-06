@@ -21,7 +21,7 @@ use crate::tui::overlay::Overlay;
 use crate::tui::panes::{BorderGrab, LayoutCache, PaneRect};
 use crate::tui::popup::PopupState;
 use crate::tui::prompt::PromptRun;
-use crate::tui::render::{HostColors, copy_to_clipboard};
+use crate::tui::render::{HostColors, PaneColors, copy_to_clipboard};
 use crate::tui::status::{local_utc_offset, time_of_day};
 use crate::tui::statusline::{self, Rows, Target};
 use crate::tui::warm::Warm;
@@ -106,6 +106,7 @@ pub struct App {
     pub sub: Subscription,
     /// What the terminal currently shows, so frames send only changed cells.
     pub canvas: Canvas,
+    pub(crate) painted_pane_colors: Option<PaneColors>,
     /// Commands that wait on the daemon report back here (see `job`).
     pub jobs: mpsc::UnboundedSender<Job>,
     pub job_rx: UnboundedReceiver<Job>,
@@ -353,6 +354,7 @@ impl App {
                 task: None,
             },
             canvas: Canvas::default(),
+            painted_pane_colors: None,
             jobs,
             job_rx,
             outer: OuterTerminal::default(),

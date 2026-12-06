@@ -37,7 +37,7 @@ impl Grid {
     pub fn hidden_screen_lines(&self) -> impl Iterator<Item = (&[Cell], bool)> {
         self.hidden_lines
             .iter()
-            .map(Vec::as_slice)
+            .map(|row| row.as_slice())
             .zip(self.hidden_wrapped.iter().copied())
     }
 
@@ -67,7 +67,7 @@ impl Grid {
 
     /// The visible rows, top to bottom.
     pub fn screen_lines(&self) -> impl DoubleEndedIterator<Item = &[Cell]> {
-        self.lines.iter().map(Vec::as_slice)
+        self.lines.iter().map(|row| row.as_slice())
     }
 
     pub fn get_cell(&self, x: usize, y: usize) -> Option<&Cell> {
@@ -134,7 +134,7 @@ impl Grid {
         let mut out = String::with_capacity(self.rows * (self.cols + 1));
         for line in &self.lines {
             let start = out.len();
-            for cell in line {
+            for cell in line.iter() {
                 cell.push_text(&mut out);
             }
             out.truncate(start + out[start..].trim_end().len());

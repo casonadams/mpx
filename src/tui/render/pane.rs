@@ -65,6 +65,15 @@ impl Compositor {
         w: &mut W,
         ctx: RenderPaneContext<'_>,
     ) -> io::Result<()> {
+        Self::draw_pane_rows(canvas, w, ctx, false)
+    }
+
+    pub(crate) fn draw_pane_rows<W: Write>(
+        canvas: &mut Canvas,
+        w: &mut W,
+        ctx: RenderPaneContext<'_>,
+        cache_rows: bool,
+    ) -> io::Result<()> {
         let badge_chars = ctx.badge.map(|b| b.chars().collect::<Vec<char>>());
         let badge_info = badge_chars.as_ref().and_then(|chars| {
             if (ctx.rect.width as usize) > chars.len() + 1 {
@@ -74,15 +83,23 @@ impl Compositor {
                 None
             }
         });
-        let mut cells = Vec::with_capacity(ctx.rect.width as usize);
+        let mut cells = Vec::new();
         for row in 0..ctx.rect.height as usize {
+            let area = Rect::new(ctx.rect.x, ctx.rect.y + row as u16, ctx.rect.width, 1);
+            let stamp = cache_rows.then(|| ctx.grid.row_stamp(row)).flatten();
+            if stamp.is_some_and(|stamp| canvas.has_pane_row(area, stamp, ctx.dimmed)) {
+                continue;
+            }
             let abs_row = ctx.grid.abs_line(row, ctx.scroll_offset);
             cells.clear();
             cells.extend(
                 (0..ctx.rect.width as usize)
                     .map(|col| cell_content(col, row, abs_row, &ctx, badge_info)),
             );
-            canvas.put_row(w, ctx.rect.x, ctx.rect.y + row as u16, &cells)?;
+            canvas.put_row(w, area.x, area.y, &cells)?;
+            if let Some(stamp) = stamp {
+                canvas.remember_pane_row(area, stamp, ctx.dimmed);
+            }
         }
         Ok(())
     }

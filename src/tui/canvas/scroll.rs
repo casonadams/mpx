@@ -51,6 +51,16 @@ impl Canvas {
         self.style = None;
         self.cursor = None;
         self.shift(region, lines);
+        let spans = &mut self.pane_rows[region.y as usize..(region.y + region.height) as usize];
+        if !full {
+            spans.iter_mut().for_each(Vec::clear);
+        } else if lines > 0 {
+            spans.rotate_left(n);
+            spans.iter_mut().rev().take(n).for_each(Vec::clear);
+        } else {
+            spans.rotate_right(n);
+            spans.iter_mut().take(n).for_each(Vec::clear);
+        }
         Ok(true)
     }
 

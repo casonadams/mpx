@@ -8,6 +8,8 @@ mod scroll;
 mod tabs;
 
 use std::collections::VecDeque;
+use std::ops::{Deref, DerefMut};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub use cell::{Cell, CellStyle, Color, Underline, WIDE_SPACER, char_width};
 pub use history::HistoryRow;
@@ -88,12 +90,39 @@ pub enum ShellMark {
     Output,
 }
 
+// A paint stamp follows the cells through scrolling and expires on mutable access.
+#[derive(Debug, Clone, Default)]
+struct ScreenRow {
+    cells: Vec<Cell>,
+    stamp: u64,
+}
+
+impl From<Vec<Cell>> for ScreenRow {
+    fn from(cells: Vec<Cell>) -> Self {
+        Self { cells, stamp: 0 }
+    }
+}
+
+impl Deref for ScreenRow {
+    type Target = Vec<Cell>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.cells
+    }
+}
+
+impl DerefMut for ScreenRow {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.stamp = 0;
+        &mut self.cells
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Grid {
     pub cols: usize,
     pub rows: usize,
-    /// One vector of `cols` cells per screen row, so scrolling moves rows instead of cells.
-    lines: Vec<Vec<Cell>>,
+    lines: Vec<ScreenRow>,
     /// Per screen row: the row wrapped at the right margin, so its text continues on the next row.
     wrapped: Vec<bool>,
     pub cursor: Cursor,
@@ -122,7 +151,7 @@ pub struct Grid {
     /// The alternate screen is shown: its rows never move to or from history on a resize.
     alternate_screen: bool,
     /// The rows of the screen that is not shown (primary while the alternate is up, and back).
-    hidden_lines: Vec<Vec<Cell>>,
+    hidden_lines: Vec<ScreenRow>,
     hidden_wrapped: Vec<bool>,
     /// DECAWM (mode 7): printing past the right margin wraps to the next row.
     pub autowrap: bool,
@@ -141,7 +170,7 @@ impl Grid {
         Self {
             cols,
             rows,
-            lines: vec![vec![Cell::default(); cols]; rows],
+            lines: vec![vec![Cell::default(); cols].into(); rows],
             wrapped: vec![false; rows],
             cursor: Cursor::default(),
             saved_cursor: None,
@@ -161,13 +190,29 @@ impl Grid {
             scrolled: None,
             scroll_mixed: false,
             alternate_screen: false,
-            hidden_lines: vec![vec![Cell::default(); cols]; rows],
+            hidden_lines: vec![vec![Cell::default(); cols].into(); rows],
             hidden_wrapped: vec![false; rows],
             autowrap: true,
             origin_mode: false,
             insert_mode: false,
             tab_stops: default_tab_stops(cols),
         }
+    }
+
+    pub(crate) fn stamp_rows(&mut self) {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        for row in &mut self.lines {
+            if row.stamp == 0 {
+                row.stamp = NEXT.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    }
+
+    pub(crate) fn row_stamp(&self, y: usize) -> Option<u64> {
+        self.lines
+            .get(y)
+            .map(|row| row.stamp)
+            .filter(|&stamp| stamp != 0)
     }
 
     /// The screen as it is after a terminal reset (RIS) at the same size. Scrollback stays, with

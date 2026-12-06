@@ -148,6 +148,10 @@ pub(super) fn draw_panes<W: Write>(app: &mut App, out: &mut W) -> io::Result<()>
     panes.sort_by_key(|(_, rect, _)| (rect.x, rect.y));
     let crowd = (app.panes.len(), app.zoomed(), app.config.style.dim_inactive);
     let colors = PaneColors::new(&app.config.style, app.host.colors);
+    if app.painted_pane_colors != Some(colors) {
+        app.canvas.clear_pane_rows();
+        app.painted_pane_colors = Some(colors);
+    }
     for pane in &panes {
         if app.sync_held(&pane.0) {
             continue;
@@ -174,7 +178,15 @@ pub(super) fn draw_panes<W: Write>(app: &mut App, out: &mut W) -> io::Result<()>
             );
             app.canvas.scroll(out, region, hint.lines)?;
         }
-        Compositor::draw_pane_content(
+        let cache_rows = view.scroll_offset == 0
+            && view.selection.is_none()
+            && view.badge.is_none()
+            && usize::from(rect.width) <= vt.grid().cols
+            && usize::from(rect.height) <= vt.grid().rows;
+        if cache_rows {
+            vt.grid_mut().stamp_rows();
+        }
+        Compositor::draw_pane_rows(
             &mut app.canvas,
             out,
             RenderPaneContext::from_config(
@@ -186,6 +198,7 @@ pub(super) fn draw_panes<W: Write>(app: &mut App, out: &mut W) -> io::Result<()>
                 view.badge.as_deref(),
                 view.dimmed,
             ),
+            cache_rows,
         )?;
     }
     Ok(())

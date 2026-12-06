@@ -10,6 +10,14 @@ mod sgr;
 use sgr::write_link;
 pub use sgr::write_sgr;
 
+#[derive(Debug, PartialEq, Eq)]
+struct PaintedRow {
+    x: u16,
+    width: u16,
+    stamp: u64,
+    dimmed: bool,
+}
+
 /// Shadow of the layout area. `None` marks a cell whose on-screen content is unknown (never drawn,
 /// or hidden under an overlay), which forces the next frame to paint it.
 #[derive(Debug, Default)]
@@ -17,6 +25,7 @@ pub struct Canvas {
     width: u16,
     height: u16,
     front: Vec<Option<Cell>>,
+    pane_rows: Vec<Vec<PaintedRow>>,
     occluded: Vec<Rect>,
     cursor: Option<(u16, u16)>,
     style: Option<CellStyle>,
@@ -40,11 +49,13 @@ impl Canvas {
             self.width = width;
             self.height = height;
             self.front = vec![None; width as usize * height as usize];
+            self.pane_rows = (0..height).map(|_| Vec::new()).collect();
             self.status.clear();
         }
         let occluded: Vec<Rect> = occluded.into_iter().collect();
         if occluded != self.occluded {
             self.status.clear();
+            self.clear_pane_rows();
         }
         self.occluded = occluded;
         for r in &self.occluded {
@@ -62,6 +73,35 @@ impl Canvas {
     pub fn invalidate(&mut self) {
         self.front.fill(None);
         self.status.clear();
+        self.clear_pane_rows();
+    }
+
+    pub(crate) fn clear_pane_rows(&mut self) {
+        self.pane_rows.iter_mut().for_each(Vec::clear);
+    }
+
+    pub(crate) fn has_pane_row(&self, row: Rect, stamp: u64, dimmed: bool) -> bool {
+        self.pane_rows.get(row.y as usize).is_some_and(|spans| {
+            spans.contains(&PaintedRow {
+                x: row.x,
+                width: row.width,
+                stamp,
+                dimmed,
+            })
+        })
+    }
+
+    pub(crate) fn remember_pane_row(&mut self, row: Rect, stamp: u64, dimmed: bool) {
+        if row.y < self.height && row.x + row.width <= self.width && !self.covers(row) {
+            let spans = &mut self.pane_rows[row.y as usize];
+            spans.retain(|span| span.x + span.width <= row.x || span.x >= row.x + row.width);
+            spans.push(PaintedRow {
+                x: row.x,
+                width: row.width,
+                stamp,
+                dimmed,
+            });
+        }
     }
 
     /// Whether the terminal supports left/right scroll margins (DECLRMM), so regions narrower than
@@ -83,6 +123,7 @@ impl Canvas {
         if self.front[i] == Some(cell) {
             return Ok(());
         }
+        self.pane_rows[y as usize].retain(|span| x < span.x || x - span.x >= span.width);
         if self.cursor != Some((x, y)) && !self.bridge(out, x, y)? {
             write!(out, "\x1b[{};{}H", y + 1, x + 1)?;
         }
@@ -166,6 +207,7 @@ impl Canvas {
         cells: &[Cell],
     ) -> io::Result<()> {
         write!(out, "\x1b[{};{}H", y + 1, x + 1)?;
+        self.pane_rows[y as usize].clear();
         // A terminal whose width table disagrees draws the row short: its span is erased first, so
         // the columns left over are blank, not the old glyphs.
         self.end_link(out)?;
@@ -200,6 +242,7 @@ impl Canvas {
         if wraps && y + 1 < self.height {
             let below = self.index(0, y + 1);
             self.front[below..below + self.width as usize].fill(None);
+            self.pane_rows[y as usize + 1].clear();
         }
         self.cursor = None;
         let row_end = self.index(0, y) + self.width as usize;

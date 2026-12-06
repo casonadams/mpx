@@ -1,6 +1,6 @@
-use super::Grid;
 use super::cell::Cell;
 use super::edit::heal;
+use super::{Grid, ScreenRow};
 
 impl Grid {
     /// Resizes the screen. Rows are where the content moves: see `grow_rows` and `shrink_rows`.
@@ -21,7 +21,7 @@ impl Grid {
             line.resize(new_cols, Cell::default());
             heal(line, new_cols);
         }
-        self.hidden_lines.resize(new_rows, Vec::new());
+        self.hidden_lines.resize_with(new_rows, ScreenRow::default);
         self.hidden_wrapped.resize(new_rows, false);
         for line in self.hidden_lines.iter_mut().filter(|line| line.is_empty()) {
             line.resize(new_cols, Cell::default());
@@ -61,16 +61,16 @@ impl Grid {
         let pad_bottom = added - pulled - pad_top;
 
         let start = self.history.len() - pulled;
-        let (pulled_lines, pulled_wrapped): (Vec<Vec<Cell>>, Vec<bool>) = self
+        let (pulled_lines, pulled_wrapped): (Vec<ScreenRow>, Vec<bool>) = self
             .history
             .drain(start..)
-            .map(|row| (row.to_cells(self.cols), row.wrapped))
+            .map(|row| (row.to_cells(self.cols).into(), row.wrapped))
             .unzip();
 
-        let mut lines: Vec<Vec<Cell>> = std::iter::repeat_with(Vec::new).take(pad_top).collect();
+        let mut lines: Vec<ScreenRow> = (0..pad_top).map(|_| ScreenRow::default()).collect();
         lines.extend(pulled_lines);
         lines.append(&mut self.lines);
-        lines.extend(std::iter::repeat_with(Vec::new).take(pad_bottom));
+        lines.resize_with(lines.len() + pad_bottom, ScreenRow::default);
         self.lines = lines;
 
         let mut wrapped = vec![false; pad_top];

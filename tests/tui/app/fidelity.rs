@@ -154,6 +154,13 @@ async fn frames_keep_the_terminal_identical_to_the_panes() {
 
     split(&mut h.probe, MAIN, "side", Direction::Horizontal).await;
     check(&mut h, "after split").await;
+    h.emit(MAIN, "\x1b[4;3HLEFT-CACHED", "LEFT-CACHED").await;
+    check(&mut h, "one dirty row in the left pane").await;
+    h.emit("side", "\x1b[4;3HRIGHT-CACHED", "RIGHT-CACHED")
+        .await;
+    check(&mut h, "the same terminal row changes in the right pane").await;
+    h.emit(MAIN, "\x1b[4;3H\x1b[6PEDIT-DONE", "EDIT-DONE").await;
+    check(&mut h, "a character edit preserves the neighboring pane").await;
     let side = format!("{}SIDE-DONE", numbered_lines("side", 35));
     h.emit("side", &side, "SIDE-DONE").await;
     check(&mut h, "unfocused pane scrolls").await;
