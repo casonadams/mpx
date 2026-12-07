@@ -1,6 +1,7 @@
 //! The attached TUI: its state, the daemon traffic it applies, input handling and the event loop.
 
 mod daemon;
+mod direct;
 mod input;
 mod layout;
 mod log;

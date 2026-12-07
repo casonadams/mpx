@@ -2,11 +2,15 @@
 //! agent state, subscribers and waiters. Blocking PTY reads and child waits run on threads that
 //! only forward messages to the actor.
 pub mod actor;
+#[cfg(unix)]
+pub(crate) mod direct_render;
 pub mod input_gate;
 pub mod pacing;
 pub mod pane;
 pub mod process;
 pub mod pty;
+#[cfg(unix)]
+pub(crate) mod render_terminal;
 pub mod sink;
 pub mod task;
 pub mod waits;

@@ -82,7 +82,7 @@ pub fn parent_pid() -> Option<u32> {
 }
 
 #[cfg(unix)]
-fn tty_path(fd: i32) -> Option<String> {
+pub(crate) fn tty_path(fd: i32) -> Option<String> {
     let mut buf = [0u8; 256];
     // SAFETY: `buf` is valid for writes of `buf.len()` bytes.
     let rc = unsafe { libc::ttyname_r(fd, buf.as_mut_ptr().cast(), buf.len()) };

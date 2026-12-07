@@ -153,6 +153,8 @@ pub enum PaneMsg {
         rows: u16,
         reply: Reply<Result<(), String>>,
     },
+    #[cfg(unix)]
+    DirectRender(Box<super::direct_render::DirectRender>, Reply<bool>),
     Kill {
         reply: Reply<()>,
     },
@@ -172,6 +174,8 @@ impl PaneMsg {
     /// What the message asks of the pane, for the slow-step log.
     pub fn kind(&self) -> &'static str {
         match self {
+            #[cfg(unix)]
+            PaneMsg::DirectRender(..) => "attach terminal renderer",
             PaneMsg::Output(_) => "parsing output",
             PaneMsg::Exited(_) => "handling its exit",
             PaneMsg::Info { .. } => "info",
@@ -258,6 +262,15 @@ impl PaneHandle {
 
     async fn ask<T>(&self, make: impl FnOnce(Reply<T>) -> PaneMsg) -> Result<T, String> {
         ask_actor(&self.tx, GONE, make).await
+    }
+
+    #[cfg(unix)]
+    pub(crate) async fn direct_render(
+        &self,
+        renderer: super::direct_render::DirectRender,
+    ) -> Result<bool, String> {
+        self.ask(|reply| PaneMsg::DirectRender(Box::new(renderer), reply))
+            .await
     }
 
     pub async fn info(&self, full: bool) -> Result<NodeInfo, String> {

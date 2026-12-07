@@ -34,6 +34,13 @@ pub fn overlay_next(action: OverlayAction) -> OverlayNext {
 }
 
 impl App {
+    pub(in crate::tui) fn directly_forwarded_key(&self, key: &KeyEvent) -> bool {
+        matches!(self.mode, Mode::Normal)
+            && !self.keymap.is_prefix(key)
+            && self.keymap.lookup(Table::Root, key).is_none()
+            && !self.repeating()
+    }
+
     pub async fn normal_key(&mut self, key: KeyEvent) -> Flow {
         if self.keymap.is_prefix(&key) {
             self.enter_prefix();

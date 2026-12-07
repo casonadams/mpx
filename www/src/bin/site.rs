@@ -165,7 +165,7 @@ fn docs() -> String {
             "architecture",
             "Architecture",
             "ARCHITECTURE.md",
-            "How the daemon manages panes, streams, and recovery.",
+            "How the daemon manages panes, streams, recovery, and opt-in local rendering.",
         ),
     ] {
         write!(body, r#"<section class="card" id="{anchor}"><h2><a href="{SOURCE}/{file}">{title}</a></h2><p>{summary}</p></section>"#).unwrap();

@@ -58,6 +58,26 @@ impl<'a> RenderPaneContext<'a> {
     }
 }
 
+pub(crate) struct RowBatch {
+    next: usize,
+    limit: usize,
+    cells: Vec<Cell>,
+}
+
+impl RowBatch {
+    pub(crate) fn new(limit: usize) -> Self {
+        Self {
+            next: 0,
+            limit,
+            cells: Vec::new(),
+        }
+    }
+}
+
+fn pane_row(rect: Rect, row: usize) -> Rect {
+    Rect::new(rect.x, rect.y + row as u16, rect.width, 1)
+}
+
 impl Compositor {
     /// Draws a pane's cells (with selection, scroll offset and badge) into its rect on `canvas`.
     pub fn draw_pane_content<W: Write>(
@@ -74,6 +94,34 @@ impl Compositor {
         ctx: RenderPaneContext<'_>,
         cache_rows: bool,
     ) -> io::Result<()> {
+        Self::draw_pane_batch(canvas, w, &ctx, cache_rows, &mut RowBatch::new(usize::MAX))
+            .map(|_| ())
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn repaint_at_least(
+        canvas: &Canvas,
+        ctx: &RenderPaneContext<'_>,
+        cells: usize,
+    ) -> bool {
+        let threshold = cells.div_ceil(usize::from(ctx.rect.width));
+        (0..usize::from(ctx.rect.height))
+            .filter(|&row| {
+                !ctx.grid.row_stamp(row).is_some_and(|stamp| {
+                    canvas.has_pane_row(pane_row(ctx.rect, row), stamp, ctx.dimmed)
+                })
+            })
+            .nth(threshold - 1)
+            .is_some()
+    }
+
+    pub(crate) fn draw_pane_batch<W: Write>(
+        canvas: &mut Canvas,
+        w: &mut W,
+        ctx: &RenderPaneContext<'_>,
+        cache_rows: bool,
+        batch: &mut RowBatch,
+    ) -> io::Result<bool> {
         let badge_chars = ctx.badge.map(|b| b.chars().collect::<Vec<char>>());
         let badge_info = badge_chars.as_ref().and_then(|chars| {
             if (ctx.rect.width as usize) > chars.len() + 1 {
@@ -83,25 +131,30 @@ impl Compositor {
                 None
             }
         });
-        let mut cells = Vec::new();
-        for row in 0..ctx.rect.height as usize {
-            let area = Rect::new(ctx.rect.x, ctx.rect.y + row as u16, ctx.rect.width, 1);
+        let mut left = batch.limit;
+        for row in batch.next..ctx.rect.height as usize {
+            let area = pane_row(ctx.rect, row);
             let stamp = cache_rows.then(|| ctx.grid.row_stamp(row)).flatten();
             if stamp.is_some_and(|stamp| canvas.has_pane_row(area, stamp, ctx.dimmed)) {
                 continue;
             }
+            if left == 0 {
+                batch.next = row;
+                return Ok(false);
+            }
+            left -= 1;
             let abs_row = ctx.grid.abs_line(row, ctx.scroll_offset);
-            cells.clear();
-            cells.extend(
+            batch.cells.clear();
+            batch.cells.extend(
                 (0..ctx.rect.width as usize)
-                    .map(|col| cell_content(col, row, abs_row, &ctx, badge_info)),
+                    .map(|col| cell_content(col, row, abs_row, ctx, badge_info)),
             );
-            canvas.put_row(w, area.x, area.y, &cells)?;
+            canvas.put_row(w, area.x, area.y, &batch.cells)?;
             if let Some(stamp) = stamp {
                 canvas.remember_pane_row(area, stamp, ctx.dimmed);
             }
         }
-        Ok(())
+        Ok(true)
     }
 
     pub fn draw_copy_mode_badge<W: Write>(

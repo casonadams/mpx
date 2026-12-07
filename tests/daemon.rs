@@ -5,6 +5,8 @@ mod daemon {
     mod clients;
     mod config_policy;
     mod cursor;
+    #[cfg(unix)]
+    mod direct_render;
     mod env;
     mod environment;
     mod exit_drain;

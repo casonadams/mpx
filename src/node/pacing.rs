@@ -57,6 +57,11 @@ impl Inflight {
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1));
     }
 
+    #[cfg(unix)]
+    pub(super) fn pending(&self) -> usize {
+        self.0.load(Ordering::Relaxed)
+    }
+
     pub fn full(&self) -> bool {
         pane_full(self.0.load(Ordering::Relaxed))
     }

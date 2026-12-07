@@ -90,3 +90,5 @@ State that outlives the daemon lives in the state directory (`$XDG_STATE_HOME/mp
 - **Command Palette (`Ctrl-Space`)**: instant fuzzy search across Commands, Sessions & Windows, and Keybindings.
 - **Popups and menus**: `display-popup` runs a command on its own pty in a box over the panes; `display-menu` opens window and pane menus on `Prefix <` and `Prefix >`.
 - **Outer terminal**: focus events, titles (`set-titles`) and bells (`bell-action`, `visual-bell`) follow their options (see [CONFIG.md](CONFIG.md)); hyperlinks (OSC 8), underline styles and synchronized output pass through.
+
+`MPX_DAEMON_RENDER=1 mpx attach` opts into local Unix rendering for full-width live PTY panes. The daemon paints from its authoritative pane screen, and yields during expensive unfocused repaints so foreground output can run. The TUI keeps consuming pane events for input modes, alerts, passthrough, and fallback. The daemon owns terminal writes only while the rendering connection holds a lease. Layout changes, interactive modes, and layouts or styles the fast path does not support return control to the TUI. No setting on the daemon is required.

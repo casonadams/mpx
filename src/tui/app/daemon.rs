@@ -96,18 +96,12 @@ impl App {
         first: Option<(u64, StreamEvent)>,
         rx: &mut StreamRx,
     ) -> Flow {
-        let Some(first) = first else {
+        self.on_stream_batch(collect_stream(first, rx).await).await
+    }
+
+    pub(super) async fn on_stream_batch(&mut self, mut batch: Vec<(u64, StreamEvent)>) -> Flow {
+        if batch.is_empty() {
             return Flow::Continue;
-        };
-        let mut batch = vec![first];
-        drain_into(rx, &mut batch);
-        // The rest of a burst (a pager page arrives in several reads) is often already on its way:
-        // yielding lets it land in this frame instead of a later one, at no timer cost.
-        for _ in 0..BURST_YIELDS {
-            tokio::task::yield_now().await;
-            if !drain_into(rx, &mut batch) {
-                break;
-            }
         }
         batch.retain(|(generation, _)| *generation == self.sub.generation);
         let (runs, detached) = take_control_events(&mut batch);
@@ -190,6 +184,25 @@ impl App {
         }
         self.after_input().await;
     }
+}
+
+pub(super) async fn collect_stream(
+    first: Option<(u64, StreamEvent)>,
+    rx: &mut StreamRx,
+) -> Vec<(u64, StreamEvent)> {
+    let Some(first) = first else {
+        return Vec::new();
+    };
+    let mut batch = vec![first];
+    drain_into(rx, &mut batch);
+    // A pager page often arrives in several reads; yield to draw the burst in one frame.
+    for _ in 0..BURST_YIELDS {
+        tokio::task::yield_now().await;
+        if !drain_into(rx, &mut batch) {
+            break;
+        }
+    }
+    batch
 }
 
 /// Creates a shell window when the session has no running pane.

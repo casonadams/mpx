@@ -3,6 +3,8 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tracing::Level;
 
+use super::daemon::collect_stream;
+use super::direct::DirectDisplay;
 use super::input::latest_of_run;
 use super::log::{ExitReason, LOG_TARGET, attach_summary};
 use super::pacing::needs_redraw;
@@ -30,6 +32,7 @@ pub async fn run_tui(endpoint: &str, session: &str, opts: AppOptions) -> Result<
             break reason;
         }
     };
+    tui.pause_direct().await.map_err(|e| e.to_string())?;
     tui.app
         .log_event(reason.level(), &format!("client exit: {reason}"));
     Ok(())
@@ -108,6 +111,7 @@ struct Tui {
     keys: Input,
     stream: StreamRx,
     app: App,
+    direct: DirectDisplay,
     guard: TerminalGuard,
     mouse_captured: bool,
     redraw: bool,
@@ -143,6 +147,7 @@ impl Tui {
             },
             stream,
             app,
+            direct: DirectDisplay::new(),
             guard,
             mouse_captured: true,
             redraw: true,
@@ -177,8 +182,22 @@ impl Tui {
         }
         let what = wake.label();
         let started = self.begin(what);
-        let flow = self.handle(wake).await;
+        let owned = self.direct.active();
+        let flow = if owned {
+            match self.handle_direct(wake).await {
+                Ok(flow) => flow,
+                Err(reason) => return Some(reason),
+            }
+        } else {
+            self.handle(wake).await
+        };
         self.end(what, started);
+        if self.direct.active() {
+            self.app.pacing.frame_due = None;
+            self.redraw = false;
+            return (flow == Flow::Quit).then_some(ExitReason::Left);
+        }
+        let reclaimed = owned;
         let started = self.begin("tui writing terminal modes");
         self.sync_outer();
         let suspended = self.suspend_if_requested();
@@ -196,7 +215,9 @@ impl Tui {
         self.redraw = needs_redraw(output, forwarded, self.app.pacing.frame_due, Instant::now())
             || suspended
             || self.app.outer.bell_pending;
+        self.redraw |= reclaimed;
         if ticked
+            && !reclaimed
             && self.app.live_message().is_none()
             && self.app.pacing.frame_due.is_none()
             && !statusline::status_due(
@@ -213,6 +234,7 @@ impl Tui {
     /// Draws the next frame, sending only what changed. Fails when nothing is left to show or
     /// the terminal can no longer be written to.
     async fn draw(&mut self) -> Result<(), ExitReason> {
+        self.pause_direct().await?;
         let started = self.begin("tui preparing a frame");
         if !self.app.prepare_frame().await && !self.app.switch_after_destroy().await {
             self.end_quietly();
@@ -242,7 +264,11 @@ impl Tui {
             started,
         );
         self.app.drew(Instant::now());
-        sent.map_err(ExitReason::TerminalGone)
+        sent.map_err(ExitReason::TerminalGone)?;
+        self.direct
+            .start(&self.app)
+            .await
+            .map_err(ExitReason::TerminalGone)
     }
 
     /// `what` starts now: the watchdog reports it if it runs on.
@@ -327,6 +353,50 @@ impl Tui {
                 Flow::Continue
             }
         }
+    }
+
+    async fn handle_direct(&mut self, wake: Wake) -> Result<Flow, ExitReason> {
+        if matches!(&wake, Wake::Input(Event::Key(key), _) if self.app.directly_forwarded_key(key))
+        {
+            let flow = self.handle(wake).await;
+            if self.app.live_message().is_some() {
+                self.pause_direct().await?;
+            }
+            return Ok(flow);
+        }
+        let Wake::Stream(item) = wake else {
+            self.pause_direct().await?;
+            return Ok(self.handle(wake).await);
+        };
+        let batch = collect_stream(item, &mut self.stream).await;
+        if batch
+            .iter()
+            .any(|(_, event)| !matches!(event, StreamEvent::Output { .. }))
+        {
+            self.pause_direct().await?;
+        }
+        let flow = self.app.on_stream_batch(batch).await;
+        if self.app.outer.bell_pending
+            || !self.app.passthroughs.is_empty()
+            || self.app.live_message().is_some()
+        {
+            self.pause_direct().await?;
+        }
+        flush_passthroughs(&mut self.out, &mut self.app.passthroughs);
+        Ok(flow)
+    }
+
+    async fn pause_direct(&mut self) -> Result<(), ExitReason> {
+        if self
+            .direct
+            .stop(&mut self.out)
+            .await
+            .map_err(ExitReason::TerminalGone)?
+        {
+            self.app.canvas.invalidate();
+            self.last_cursor.clear();
+        }
+        Ok(())
     }
 
     /// Gives the terminal to the shell when `suspend-client` asked for it; returns whether it did.

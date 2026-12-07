@@ -133,9 +133,11 @@ impl Session {
             Request::Session(req) => self.session_request(req).await,
             Request::Script(req) => self.script_request(req).await,
             Request::Client(req) => self.client_request(req),
-            Request::Shutdown | Request::Idempotent { .. } | Request::Subscribe { .. } => {
-                connection_only()
-            }
+            Request::Shutdown
+            | Request::Idempotent { .. }
+            | Request::Subscribe { .. }
+            | Request::DirectRender(_)
+            | Request::StopDirectRender => connection_only(),
         }
     }
 

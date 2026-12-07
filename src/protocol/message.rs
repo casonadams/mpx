@@ -9,6 +9,13 @@ use super::session::{ClientInfo, ClientRequest, ScriptRequest, SessionInfo, Sess
 use super::window::WindowRequest;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DirectRenderTarget {
+    pub tty: std::path::PathBuf,
+    pub size: (u16, u16),
+    pub panes: Vec<(String, Rect, bool)>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "method", content = "params")]
 pub enum Request {
     Ping,
@@ -55,6 +62,8 @@ pub enum Request {
     Session(SessionRequest),
     Script(ScriptRequest),
     Client(ClientRequest),
+    DirectRender(DirectRenderTarget),
+    StopDirectRender,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

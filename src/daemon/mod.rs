@@ -1,5 +1,7 @@
 pub mod channels;
 mod clients;
+#[cfg(unix)]
+mod direct_render;
 mod dispatch;
 pub mod hooks;
 pub mod idempotency;
@@ -37,6 +39,8 @@ pub struct DaemonState {
     /// Shared with the session's pane readers: attached terminals' backlogs pace their output.
     pacing: Arc<Pacing>,
     shutdown: watch::Sender<bool>,
+    #[cfg(unix)]
+    render_terminal: Semaphore,
 }
 
 impl DaemonState {
@@ -67,6 +71,8 @@ impl DaemonState {
             tx,
             pacing,
             shutdown,
+            #[cfg(unix)]
+            render_terminal: Semaphore::new(1),
         })
     }
 
@@ -386,6 +392,11 @@ async fn handle_request<S: AsyncStream>(
     framed: &mut Framed<S, LinesCodec>,
     req: Request,
 ) -> bool {
+    #[cfg(unix)]
+    if let Request::DirectRender(target) = req {
+        direct_render::serve(state, framed, target).await;
+        return false;
+    }
     if matches!(req, Request::Subscribe { .. }) {
         subscribe_node(state, framed, req).await;
         return false;

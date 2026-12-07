@@ -86,6 +86,8 @@ Several terminals can attach to one session. `Prefix D` (`choose-client`) lists 
 
 The window is laid out for the clients the `window_size` option names: `latest` (the default) follows the most recently active client, `smallest` lays it out so every client sees all of it, `largest` for the biggest client, and `manual` uses `default_size`. `mpx resize-window -x 100 -y 30` gives a window a size of its own, which overrides that for the window until it is resized again. `mpx link-window` shows a window at a second index of the same session, and `mpx unlink-window` removes one index; the panes are shared. Linking a window of another session, and session groups (`new-session -t`), are refused: each session owns its panes in its own daemon, so windows cannot be shared between sessions.
 
+On macOS and Linux, try `MPX_DAEMON_RENDER=1 mpx attach` to render full-width terminal panes in the daemon. Other layouts and interactive overlays use the regular renderer. Leave the variable unset to use client rendering throughout.
+
 ---
 
 ## Survives Crashes and Reboots (`mpx restore`)

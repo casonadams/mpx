@@ -7,6 +7,8 @@ use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::Instant;
 
+#[cfg(unix)]
+use super::direct_render::DirectRender;
 use super::input_gate::InputGate;
 use super::pacing::{Inflight, Pacing};
 use super::pane::{
@@ -117,6 +119,8 @@ pub struct PaneActor {
     /// Scrollback lines a plain capture keeps (tmux `history-limit`).
     scrollback: usize,
     screen: VtScreen,
+    #[cfg(unix)]
+    direct: Option<Box<DirectRender>>,
     utf8: Utf8Stream,
     last_output_ms: u64,
     /// Size the retained output was last replayed from before a resize that changed the grid size.
@@ -175,6 +179,8 @@ impl PaneActor {
             ring,
             scrollback: spec.scrollback,
             screen,
+            #[cfg(unix)]
+            direct: None,
             utf8: Utf8Stream::default(),
             last_output_ms: started_ms,
             replay: None,
@@ -198,6 +204,11 @@ impl PaneActor {
         loop {
             let mut yield_for_output = false;
             let wake = self.next_wake();
+            #[cfg(unix)]
+            let wake = wake
+                .into_iter()
+                .chain(self.direct.as_deref().and_then(DirectRender::wake_at))
+                .min();
             tokio::select! {
                 msg = rx.recv() => match msg {
                     Some(msg) => {
@@ -225,7 +236,23 @@ impl PaneActor {
                     None => break,
                 },
                 () = sleep_until_opt(wake) => self.on_timer(Instant::now()),
+                ready = async {
+                    #[cfg(unix)]
+                    return DirectRender::ready(self.direct.as_deref()).await;
+                    #[cfg(not(unix))]
+                    std::future::pending::<std::io::Result<()>>().await
+                } => {
+                    #[cfg(unix)]
+                    {
+                        let result = ready.and_then(|turn| self.direct.as_mut().unwrap().resume(&mut self.screen, turn));
+                        self.check_direct(result);
+                    }
+                    #[cfg(not(unix))]
+                    let _ = ready;
+                },
             }
+            #[cfg(unix)]
+            self.flush_direct().await;
             if yield_for_output {
                 tokio::task::yield_now().await;
             }
@@ -282,6 +309,15 @@ impl PaneActor {
             PaneMsg::Resize { cols, rows, reply } => {
                 let _ = reply.send(self.resize(cols, rows));
             }
+            #[cfg(unix)]
+            PaneMsg::DirectRender(renderer, reply) => {
+                let accepted = self.exit.is_none() && renderer.fits(&self.screen);
+                if accepted && !reply.is_closed() {
+                    self.direct = Some(renderer);
+                    self.render_direct(0);
+                }
+                let _ = reply.send(accepted);
+            }
             PaneMsg::Kill { reply } => self.kill(reply),
             PaneMsg::Wait {
                 cond,
@@ -297,6 +333,10 @@ impl PaneActor {
 
     fn on_output(&mut self, bytes: &[u8]) {
         self.screen.feed(bytes);
+        #[cfg(unix)]
+        if self.direct.is_some() {
+            self.render_direct(self.inflight.pending().saturating_sub(1));
+        }
         for reply in self.screen.take_responses() {
             self.write_raw(&reply);
         }
@@ -311,6 +351,45 @@ impl PaneActor {
             waiter.feed(bytes);
         }
         self.check_waiters();
+    }
+
+    #[cfg(unix)]
+    fn render_direct(&mut self, queued: usize) {
+        if let Some(renderer) = self.direct.as_mut() {
+            let result = renderer.change(&mut self.screen, queued);
+            self.check_direct(result);
+        }
+    }
+
+    #[cfg(unix)]
+    async fn flush_direct(&mut self) {
+        if let Some(renderer) = self.direct.as_mut() {
+            let result = if renderer.wake_at().is_some_and(|at| at <= Instant::now()) {
+                renderer.flush(&mut self.screen)
+            } else {
+                Ok(())
+            };
+            let result = match result {
+                Err(err) => Err(err),
+                Ok(()) => renderer.paint_unfocused(&mut self.screen).await,
+            };
+            self.check_direct(result);
+        }
+    }
+
+    #[cfg(unix)]
+    fn stop_direct(&mut self) {
+        if let Some(renderer) = self.direct.take() {
+            renderer.revoke();
+        }
+    }
+
+    #[cfg(unix)]
+    fn check_direct(&mut self, result: std::io::Result<()>) {
+        if let Err(err) = result {
+            tracing::debug!(%err, pane = %self.name, "Stopped direct terminal rendering");
+            self.stop_direct();
+        }
     }
 
     /// Decodes the chunk, logs the bytes of the characters it completes and emits their text. A
@@ -336,6 +415,8 @@ impl PaneActor {
         if self.exit.is_some() {
             return;
         }
+        #[cfg(unix)]
+        self.stop_direct();
         self.exit = Some(code);
         self.process = None;
         self.terminal = None;
@@ -392,6 +473,8 @@ impl PaneActor {
         let from = (grid.cols, grid.rows);
         let to = (cols as usize, rows as usize);
         if from != to {
+            #[cfg(unix)]
+            self.stop_direct();
             if !self.screen.resize_in_place(to) {
                 // Rebuilt from the newest `RING_CAPACITY` bytes of the retained output: the lines
                 // reflow, or a grow pulls rows back from scrollback the live screen does not keep.
