@@ -14,6 +14,7 @@ pub use clipboard::{copy_to_clipboard, read_clipboard};
 pub use colors::{HostColors, PaneColors};
 pub use divider::DividerStyle;
 pub use hud::hud_rect;
+#[cfg(unix)]
 pub(crate) use pane::RowBatch;
 pub use pane::{RenderPaneContext, apply_active_style};
 pub use selection::SelectionRange;
