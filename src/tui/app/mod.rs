@@ -5,6 +5,7 @@ mod direct;
 mod input;
 mod layout;
 mod log;
+mod output;
 mod pacing;
 mod run;
 mod signals;

@@ -1,4 +1,4 @@
-use std::io::{BufWriter, Write, stdout};
+use std::io::Write;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tracing::Level;
@@ -7,6 +7,7 @@ use super::daemon::collect_stream;
 use super::direct::DirectDisplay;
 use super::input::latest_of_run;
 use super::log::{ExitReason, LOG_TARGET, attach_summary};
+use super::output::Output;
 use super::pacing::needs_redraw;
 use super::signals::StopSignals;
 use super::state::{App, AppOptions, Flow, StreamRx};
@@ -32,7 +33,12 @@ pub async fn run_tui(endpoint: &str, session: &str, opts: AppOptions) -> Result<
             break reason;
         }
     };
-    tui.pause_direct().await.map_err(|e| e.to_string())?;
+    let stopped = tui.pause_direct().await;
+    if let Err(err) = tui.out.restore(&tui.guard).await {
+        tui.app
+            .log_event(Level::WARN, &format!("restoring terminal: {err}"));
+    }
+    stopped.map_err(|err| err.to_string())?;
     tui.app
         .log_event(reason.level(), &format!("client exit: {reason}"));
     Ok(())
@@ -43,6 +49,7 @@ enum Wake {
     /// A terminal event and when the reader took it from the terminal.
     Input(Event, Instant),
     Stream(Option<(u64, StreamEvent)>),
+    Writable,
     Tick,
     /// A delayed element is due: pane output's frame, the shortcut popup, or a sidebar switch.
     Due,
@@ -61,6 +68,7 @@ impl Wake {
             Wake::Input(Event::Mouse(_), _) => "tui handling a mouse event",
             Wake::Input(..) => "tui handling a terminal event",
             Wake::Stream(_) => "tui handling pane output",
+            Wake::Writable => "tui draining terminal output",
             Wake::Tick => "tui tick",
             Wake::Due => "tui deadline",
             Wake::Job(_) => "tui handling a command result",
@@ -103,7 +111,7 @@ impl Input {
 struct Tui {
     // Fields drop in declaration order: the output flushes before the terminal guard restores
     // the screen, so `guard` stays last.
-    out: BufWriter<std::io::Stdout>,
+    out: Output,
     body: Vec<u8>,
     cursor: Vec<u8>,
     last_cursor: Vec<u8>,
@@ -125,9 +133,14 @@ impl Tui {
     /// Enters the terminal and attaches the app to the session.
     async fn attach(endpoint: &str, session: &str, opts: AppOptions) -> Result<Self, String> {
         let signals = StopSignals::install().map_err(|e| format!("signal handlers: {e}"))?;
-        let guard = TerminalGuard::enter().map_err(|e| format!("Failed to enter raw mode: {e}"))?;
+        let out = Output::open().map_err(|err| format!("terminal output: {err}"))?;
+        let mut guard =
+            TerminalGuard::enter().map_err(|e| format!("Failed to enter raw mode: {e}"))?;
         let report = query_terminal(opts.config.style.dim_inactive);
         let (mut app, stream) = App::open(endpoint, session, opts).await?;
+        if out.nonblocking() {
+            guard.defer_restore();
+        }
         let watchdog = app
             .log
             .clone()
@@ -136,7 +149,7 @@ impl Tui {
         app.host.colors = HostColors::from_report(&report);
         app.host.original = app.host.colors;
         let mut tui = Self {
-            out: BufWriter::with_capacity(64 * 1024, stdout()),
+            out,
             body: Vec::with_capacity(64 * 1024),
             cursor: Vec::new(),
             last_cursor: Vec::new(),
@@ -162,10 +175,15 @@ impl Tui {
     /// One pass of the event loop: draw if due, wait for a wake-up, handle it. Returns why the
     /// loop should end, once it should.
     async fn step(&mut self) -> Option<ExitReason> {
+        let redraw_pending = self.redraw && self.out.pending();
         if self.redraw
+            && !self.out.pending()
             && let Err(reason) = self.draw().await
         {
             return Some(reason);
+        }
+        if let Some(err) = self.out.take_error() {
+            return Some(ExitReason::TerminalGone(err));
         }
         if !self.announced {
             self.announce();
@@ -174,6 +192,11 @@ impl Tui {
             Ok(wake) => wake,
             Err(reason) => return Some(reason),
         };
+        if matches!(wake, Wake::Writable)
+            && let Err(err) = self.out.flush()
+        {
+            return Some(ExitReason::TerminalGone(err));
+        }
         let output = matches!(wake, Wake::Stream(_) | Wake::Popup(_));
         let ticked = matches!(wake, Wake::Tick);
         if let Wake::Input(_, read_at) = &wake {
@@ -200,7 +223,7 @@ impl Tui {
         let reclaimed = owned;
         let started = self.begin("tui writing terminal modes");
         self.sync_outer();
-        let suspended = self.suspend_if_requested();
+        let suspended = self.suspend_if_requested().await;
         sync_mouse_capture(
             &mut self.out,
             self.app.config.mouse,
@@ -210,6 +233,9 @@ impl Tui {
             self.end_quietly();
         } else {
             self.end("tui writing terminal modes", started);
+        }
+        if let Some(err) = self.out.take_error() {
+            return Some(ExitReason::TerminalGone(err));
         }
         let forwarded = std::mem::take(&mut self.app.pacing.forwarded);
         self.redraw = needs_redraw(output, forwarded, self.app.pacing.frame_due, Instant::now())
@@ -228,6 +254,7 @@ impl Tui {
         {
             self.redraw = false;
         }
+        self.redraw |= redraw_pending;
         (flow == Flow::Quit).then_some(ExitReason::Left)
     }
 
@@ -265,6 +292,9 @@ impl Tui {
         );
         self.app.drew(Instant::now());
         sent.map_err(ExitReason::TerminalGone)?;
+        if self.out.pending() {
+            return Ok(());
+        }
         self.direct
             .start(&self.app)
             .await
@@ -320,13 +350,15 @@ impl Tui {
         ]
         .into_iter()
         .flatten()
-        .min();
+        .min()
+        .filter(|_| !self.out.pending());
         tokio::select! {
             Some(event) = next_event(&mut self.app.mode) => Ok(Wake::Popup(event)),
             received = self.keys.recv() => received
                 .map(|r| Wake::Input(r.event, r.at))
                 .ok_or(ExitReason::InputClosed),
             item = self.stream.recv() => Ok(Wake::Stream(item)),
+            result = self.out.writable() => result.map(|()| Wake::Writable).map_err(ExitReason::TerminalGone),
             _ = self.tick.tick() => Ok(Wake::Tick),
             _ = sleep_until_opt(due.map(tokio::time::Instant::from_std)) => Ok(Wake::Due),
             Some(job) = self.app.job_rx.recv() => Ok(Wake::Job(job)),
@@ -346,6 +378,7 @@ impl Tui {
                 self.app.on_popup(event);
                 Flow::Continue
             }
+            Wake::Writable => Flow::Continue,
             Wake::Tick => self.app.on_tick().await,
             Wake::Job(job) => self.app.finish_job(job).await,
             Wake::Due => {
@@ -400,11 +433,19 @@ impl Tui {
     }
 
     /// Gives the terminal to the shell when `suspend-client` asked for it; returns whether it did.
-    fn suspend_if_requested(&mut self) -> bool {
+    async fn suspend_if_requested(&mut self) -> bool {
+        if self.out.pending() {
+            return false;
+        }
         let suspended = std::mem::take(&mut self.app.chrome.suspend_requested);
         if suspended {
             let _ = self.out.flush();
-            if let Err(e) = self.guard.suspend() {
+            let result = if self.out.nonblocking() {
+                self.guard.suspend_background().await
+            } else {
+                self.guard.suspend()
+            };
+            if let Err(e) = result {
                 self.app.say(format!("suspend-client: {e}"));
             }
             self.app.canvas.invalidate();

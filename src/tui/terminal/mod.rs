@@ -2,6 +2,8 @@
 //! attach, and its input. The only module that talks to crossterm.
 mod input;
 mod query;
+#[cfg(unix)]
+mod writer;
 
 use crossterm::{
     cursor::{Hide, Show},
@@ -22,6 +24,8 @@ pub use query::{
     TerminalReport, attach_query, margins_reply, osc_color_reply, palette_reply, parse_color_spec,
     query_terminal, report_from,
 };
+#[cfg(unix)]
+pub use writer::TerminalWriter;
 
 /// Focus reporting on (DEC 1004) and off: sent only when `focus-events` asks for it.
 const FOCUS_ON: &[u8] = b"\x1b[?1004h";
@@ -73,6 +77,7 @@ pub struct TerminalGuard {
     focus: bool,
     keys: bool,
     titled: bool,
+    restore_stdout: bool,
 }
 
 impl TerminalGuard {
@@ -85,6 +90,7 @@ impl TerminalGuard {
             focus: false,
             keys: false,
             titled: false,
+            restore_stdout: true,
         })
     }
 
@@ -111,12 +117,38 @@ impl TerminalGuard {
         write!(out, "\x1b]2;{title}\x1b\\")
     }
 
+    pub(in crate::tui) fn defer_restore(&mut self) {
+        self.restore_stdout = false;
+    }
+
+    pub(in crate::tui) fn leave_on(&self, out: &mut impl Write) -> io::Result<()> {
+        if self.keys {
+            out.write_all(KEYBOARD_POP)?;
+        }
+        out.write_all(&leave_sequence())?;
+        if self.titled {
+            out.write_all(TITLE_POP)?;
+        }
+        out.flush()
+    }
+
     /// Stops the process as Ctrl-Z does: the shell gets its screen and cooked mode back, and the
     /// TUI takes the terminal again once the shell continues the process (SIGCONT).
     pub fn suspend(&self) -> io::Result<()> {
+        Self::suspend_with(self.focus, self.keys)
+    }
+
+    pub(in crate::tui) async fn suspend_background(&self) -> io::Result<()> {
+        let (focus, keys) = (self.focus, self.keys);
+        tokio::task::spawn_blocking(move || Self::suspend_with(focus, keys))
+            .await
+            .map_err(io::Error::other)?
+    }
+
+    fn suspend_with(focus: bool, keys: bool) -> io::Result<()> {
         let mut out = stdout();
         out.write_all(&leave_sequence())?;
-        if self.keys {
+        if keys {
             out.write_all(KEYBOARD_POP)?;
         }
         out.flush()?;
@@ -124,10 +156,10 @@ impl TerminalGuard {
         stop_process();
         enable_raw_mode()?;
         out.write_all(&enter_sequence())?;
-        if self.focus {
+        if focus {
             out.write_all(FOCUS_ON)?;
         }
-        if self.keys {
+        if keys {
             out.write_all(KEYBOARD_PUSH)?;
         }
         out.flush()
@@ -136,15 +168,9 @@ impl TerminalGuard {
 
 impl Drop for TerminalGuard {
     fn drop(&mut self) {
-        let mut out = stdout();
-        if self.keys {
-            let _ = out.write_all(KEYBOARD_POP);
+        if self.restore_stdout {
+            let _ = self.leave_on(&mut stdout());
         }
-        let _ = out.write_all(&leave_sequence());
-        if self.titled {
-            let _ = out.write_all(TITLE_POP);
-        }
-        let _ = out.flush();
         let _ = disable_raw_mode();
     }
 }

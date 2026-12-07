@@ -7,6 +7,80 @@ use mpx::tui::terminal::{
     osc_color_reply, palette_reply, parse_color_spec, report_from,
 };
 
+#[cfg(unix)]
+mod writer {
+    use std::fs::File;
+    use std::io::{ErrorKind, Write};
+    use std::os::fd::OwnedFd;
+    use std::os::unix::net::UnixStream;
+    use std::time::Duration;
+
+    use mpx::tui::terminal::TerminalWriter;
+    use tokio::io::AsyncReadExt;
+
+    fn socket_pair() -> (TerminalWriter, tokio::net::UnixStream) {
+        let (send, receive) = UnixStream::pair().unwrap();
+        send.set_nonblocking(true).unwrap();
+        receive.set_nonblocking(true).unwrap();
+        let writer = TerminalWriter::new(File::from(OwnedFd::from(send))).unwrap();
+        (writer, tokio::net::UnixStream::from_std(receive).unwrap())
+    }
+
+    #[tokio::test]
+    async fn stalled_reader_can_resume_partial_writes_in_order() {
+        let (mut writer, mut reader) = socket_pair();
+        let mut payload: Vec<u8> = (0..1024 * 1024).map(|i| (i % 251) as u8).collect();
+        writer.write_all(&payload).unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(30), writer.drain())
+                .await
+                .is_err()
+        );
+        assert!(
+            writer.pending(),
+            "the paused reader must leave bytes pending"
+        );
+
+        writer.write_all(b"after pause").unwrap();
+        payload.extend_from_slice(b"after pause");
+        let mut actual = vec![0; payload.len()];
+        tokio::time::timeout(Duration::from_secs(1), async {
+            let (sent, read) = tokio::join!(writer.drain(), reader.read_exact(&mut actual));
+            sent.unwrap();
+            read.unwrap();
+        })
+        .await
+        .unwrap();
+        assert_eq!(actual, payload);
+        assert!(!writer.pending());
+    }
+
+    #[tokio::test]
+    async fn oversized_output_is_rejected_before_queueing_any_bytes() {
+        let (mut writer, reader) = socket_pair();
+        let error = writer
+            .write_all(&vec![b'x'; 8 * 1024 * 1024 + 1])
+            .unwrap_err();
+        assert!(error.to_string().contains("pending limit"));
+        assert!(!writer.pending());
+        let mut byte = [0];
+        assert_eq!(
+            reader.try_read(&mut byte).unwrap_err().kind(),
+            ErrorKind::WouldBlock
+        );
+        assert!(writer.flush().is_err());
+    }
+
+    #[tokio::test]
+    async fn a_blocking_descriptor_cannot_be_registered() {
+        let (blocking, _peer) = UnixStream::pair().unwrap();
+        match TerminalWriter::new(File::from(OwnedFd::from(blocking))) {
+            Ok(_) => panic!("accepted a blocking descriptor"),
+            Err(error) => assert_eq!(error.kind(), ErrorKind::InvalidInput),
+        }
+    }
+}
+
 #[test]
 fn host_keys_arrive_with_their_modifiers_and_kind() {
     let mut key = host::KeyEvent::new(
