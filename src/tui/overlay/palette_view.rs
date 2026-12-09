@@ -6,9 +6,10 @@ use crate::keys::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::command::{Command, PaletteTab, PaneCommand, SessionCommand, WindowCommand};
 use crate::layout::Rect;
+use crate::tui::canvas::BoxRows;
 use crate::tui::overlay::nav::{ListState, fuzzy_match, has_ctrl};
 use crate::tui::overlay::tree_view::{TreePane, TreeSession, TreeWindow, load_sessions};
-use crate::tui::overlay::widgets::{self, Span, Tone, fit, put_row};
+use crate::tui::overlay::widgets::{self, Span, Tone, fit, write_span_row};
 use crate::tui::overlay::{HelpEntry, OverlayAction, OverlayCtx};
 use crate::tui::prompt::PromptState;
 
@@ -463,22 +464,65 @@ impl PaletteView {
     }
 
     pub fn render<W: Write>(&self, out: &mut W, area: Rect) -> io::Result<()> {
-        let box_area = Self::box_area(area);
-
-        widgets::draw_panel(out, box_area, "mpx palette", HINTS)?;
-        let body = widgets::inner(box_area);
-        if body.height < 4 || body.width < 10 {
-            return Ok(());
-        }
-
-        self.render_tabs(out, body)?;
-        self.render_search(out, body)?;
-        let divider = "─".repeat(body.width as usize);
-        put_row(out, body, 2, &[Span::dim(divider)], false)?;
-        self.render_items(out, body)
+        let mut cache = BoxRows::default();
+        cache.begin(Self::box_area(area));
+        self.render_cached(out, area, &mut cache)
     }
 
-    fn render_tabs<W: Write>(&self, out: &mut W, body: Rect) -> io::Result<()> {
+    pub(crate) fn render_cached<W: Write>(
+        &self,
+        out: &mut W,
+        area: Rect,
+        cache: &mut BoxRows,
+    ) -> io::Result<()> {
+        let area = Self::box_area(area);
+        let body = widgets::inner(area);
+        let width = usize::from(body.width);
+        let show_items = body.height >= 4 && width >= 10;
+        let tabs = show_items.then(|| self.tab_spans());
+        let search = show_items.then(|| self.search_spans());
+        let divider = show_items.then(|| [Span::dim("─".repeat(width))]);
+        let computed;
+        let items = if !show_items {
+            &[][..]
+        } else if self.cached_items.is_empty() && self.prompt.text().is_empty() {
+            computed = self.compute_items();
+            &computed
+        } else {
+            &self.cached_items
+        };
+        let range = self.list.window(
+            self.list.cursor,
+            items.len(),
+            usize::from(body.height.saturating_sub(3)),
+        );
+        let (label, shortcut) = columns(items);
+        widgets::paint_panel(out, cache, area, "mpx palette", HINTS, |out, row| {
+            let spans = match row {
+                0 => tabs.as_deref().unwrap_or_default(),
+                1 => search.as_ref().map_or(&[][..], |spans| &spans[..]),
+                2 => divider.as_ref().map_or(&[][..], |spans| &spans[..]),
+                3 if show_items && items.is_empty() => {
+                    return write_span_row(
+                        out,
+                        &[Span::dim("  No matching items found")],
+                        false,
+                        width,
+                    );
+                }
+                _ if row - 3 < range.len() => {
+                    let index = range.start + row - 3;
+                    let selected = index == self.list.cursor;
+                    let spans = item_spans(&items[index], selected, (label, shortcut), width);
+                    return write_span_row(out, &spans, selected, width);
+                }
+                _ => &[],
+            };
+            write_span_row(out, spans, false, width)
+        })
+    }
+
+    fn tab_spans(&self) -> Vec<Span> {
         let mut tab_spans = Vec::new();
         for t in [PaletteTab::Commands, PaletteTab::Sessions, PaletteTab::Help] {
             let count_label = match t {
@@ -495,48 +539,16 @@ impl PaletteView {
             }
             tab_spans.push(Span::plain(" "));
         }
-        put_row(out, body, 0, &tab_spans, false)
+        tab_spans
     }
 
-    fn render_search<W: Write>(&self, out: &mut W, body: Rect) -> io::Result<()> {
+    fn search_spans(&self) -> [Span; 3] {
         let search_text = self.prompt.text();
-        let prompt_spans = vec![
+        [
             Span::bold(" > ", Tone::Accent),
             Span::plain(&search_text),
             Span::dim("_"),
-        ];
-        put_row(out, body, 1, &prompt_spans, false)
-    }
-
-    fn render_items<W: Write>(&self, out: &mut W, body: Rect) -> io::Result<()> {
-        let visible_h = body.height.saturating_sub(3) as usize;
-        let computed;
-        let items: &[PaletteItem] = if self.cached_items.is_empty() && self.prompt.text().is_empty()
-        {
-            computed = self.compute_items();
-            &computed
-        } else {
-            &self.cached_items
-        };
-        let range = self.list.window(self.list.cursor, items.len(), visible_h);
-
-        if items.is_empty() {
-            return put_row(
-                out,
-                body,
-                3,
-                &[Span::dim("  No matching items found")],
-                false,
-            );
-        }
-
-        let (label_w, shortcut_w) = columns(items);
-        for (i, item) in items[range.clone()].iter().enumerate() {
-            let selected = (range.start + i) == self.list.cursor;
-            let row_spans = item_spans(item, selected, (label_w, shortcut_w), body.width as usize);
-            put_row(out, body, 3 + i as u16, &row_spans, selected)?;
-        }
-        Ok(())
+        ]
     }
 }
 

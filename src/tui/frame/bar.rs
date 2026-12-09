@@ -15,6 +15,9 @@ pub(super) fn draw_status_row<W: Write>(app: &mut App, out: &mut W) -> io::Resul
     let mut row = Vec::new();
     status_row(app, &mut row)?;
     if app.canvas.status_changed(0, &row) {
+        if !row.is_empty() {
+            app.canvas.box_rows.invalidate_row(app.rows.prompt);
+        }
         out.write_all(&row)?;
     }
     Ok(())
@@ -48,6 +51,7 @@ pub(super) fn draw_status_extra<W: Write>(app: &mut App, out: &mut W) -> io::Res
     }
     for (slot, row) in rows {
         if app.canvas.status_changed(slot, &row) {
+            app.canvas.box_rows.invalidate_row(first + slot as u16);
             out.write_all(&row)?;
         }
     }

@@ -37,8 +37,8 @@ pub(super) fn draw_mode_overlay<W: Write>(app: &mut App, out: &mut W) -> io::Res
     match &app.mode {
         Mode::Panes { .. } => draw_pane_numbers(app, out),
         Mode::Clock { pane } => draw_clock(app, pane, out),
-        Mode::Popup(popup) => popup.render(out),
-        Mode::Menu(menu) => menu.render(out),
+        Mode::Popup(popup) => popup.render(out, &mut app.canvas.box_rows),
+        Mode::Menu(menu) => menu.render(out, &mut app.canvas.box_rows),
         _ => Ok(()),
     }
 }

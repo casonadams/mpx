@@ -3,6 +3,7 @@ use std::io::{self, Write};
 use super::Compositor;
 use crate::layout::geometry::Rect;
 use crate::tui::ansi::paint_runs;
+use crate::tui::canvas::BoxRows;
 use crate::vt::Color;
 
 /// Where the prefix HUD sits: bottom-right above the status row; `None` when the screen is too small.
@@ -95,17 +96,35 @@ fn draw_hud_footer<W: Write>(w: &mut W, x: u16, y: u16, box_w: u16) -> io::Resul
     )
 }
 
+fn draw_hud_line<W: Write>(out: &mut W, area: Rect, row: u16) -> io::Result<()> {
+    let (x, y, width) = (area.x, area.y + row, area.width);
+    match row {
+        0 => draw_hud_header(out, x, y, width),
+        r if r == area.height - 1 => draw_hud_footer(out, x, y, width),
+        r => draw_hud_row(out, (x, y), width, HUD_ITEMS[usize::from(r - 1)]),
+    }
+}
+
 impl Compositor {
     /// Floating popup listing the prefix shortcuts, anchored bottom-right above the status row.
     pub fn draw_shortcut_hud<W: Write>(w: &mut W, screen_w: u16, screen_h: u16) -> io::Result<()> {
         let Some(area) = hud_rect(screen_w, screen_h) else {
             return Ok(());
         };
-        let (box_x, box_y, box_w, box_h) = (area.x, area.y, area.width, area.height);
-        draw_hud_header(w, box_x, box_y, box_w)?;
-        for (i, (key, desc)) in HUD_ITEMS.iter().take((box_h - 2) as usize).enumerate() {
-            draw_hud_row(w, (box_x, box_y + 1 + i as u16), box_w, (key, desc))?;
+        for row in 0..area.height {
+            draw_hud_line(w, area, row)?;
         }
-        draw_hud_footer(w, box_x, box_y + box_h - 1, box_w)
+        Ok(())
+    }
+
+    pub(crate) fn draw_cached_hud<W: Write>(
+        out: &mut W,
+        area: Rect,
+        cache: &mut BoxRows,
+    ) -> io::Result<()> {
+        for row in 0..area.height {
+            cache.paint(out, row, |line| draw_hud_line(line, area, row))?;
+        }
+        Ok(())
     }
 }

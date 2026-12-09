@@ -9,6 +9,7 @@ use std::io::{self, Write};
 use crate::layout::geometry::Rect;
 use crate::tui::app::{App, Mode};
 use crate::tui::copy::CopyState;
+use crate::tui::overlay::Overlay;
 use crate::tui::render::Compositor;
 use crate::vt::CursorShape;
 
@@ -46,6 +47,14 @@ pub fn draw_body<W: Write>(app: &mut App, out: &mut W) -> io::Result<()> {
         covered.push(Rect::new(0, app.rows.prompt, screen_w, 1));
     }
     app.canvas.begin(screen_w, screen_h, covered);
+    app.canvas.box_rows.begin(match &app.mode {
+        Mode::Popup(popup) => popup.rect,
+        Mode::Menu(menu) => menu.rect,
+        Mode::Overlay(overlay @ Overlay::Palette(_)) => {
+            overlay.footprint(overlay_area(screen_w, screen_h))
+        }
+        _ => hud.unwrap_or_default(),
+    });
     blank_uncovered(app, out)?;
     draw_panes(app, out)?;
     if !app.zoomed() && !app.layout.dividers.is_empty() {
@@ -63,11 +72,17 @@ pub fn draw_body<W: Write>(app: &mut App, out: &mut W) -> io::Result<()> {
     draw_status_row(app, out)?;
     draw_status_extra(app, out)?;
     draw_mode_overlay(app, out)?;
-    if hud.is_some() {
-        Compositor::draw_shortcut_hud(out, screen_w, screen_h)?;
+    if let Some(hud) = hud {
+        Compositor::draw_cached_hud(out, hud, &mut app.canvas.box_rows)?;
     }
     if let Mode::Overlay(overlay) = &app.mode {
-        overlay.render(out, overlay_area(screen_w, screen_h))?;
+        let area = overlay_area(screen_w, screen_h);
+        match overlay {
+            Overlay::Palette(palette) => {
+                palette.render_cached(out, area, &mut app.canvas.box_rows)?;
+            }
+            _ => overlay.render(out, area)?,
+        }
     }
     Ok(())
 }

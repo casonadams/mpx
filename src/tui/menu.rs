@@ -3,7 +3,8 @@
 use std::io::{self, Write};
 
 use super::ansi;
-use super::overlay::widgets::{draw_box, inner};
+use super::canvas::BoxRows;
+use super::overlay::widgets::{paint_box, write_fitted};
 use crate::command::{MenuItem, Offset};
 use crate::keys::{KeyCode, KeyEvent, KeyModifiers, KeySpec};
 use crate::layout::geometry::Rect;
@@ -117,35 +118,25 @@ impl MenuState {
     }
 
     /// Draws the box and its items; the selected item is reversed.
-    pub fn render<W: Write>(&self, out: &mut W) -> io::Result<()> {
-        draw_box(out, self.rect, &self.title, "")?;
-        let body = inner(self.rect);
-        let width = body.width as usize;
+    pub(crate) fn render<W: Write>(&self, out: &mut W, cache: &mut BoxRows) -> io::Result<()> {
         let key_width = key_width(&self.items);
-        for (row, item) in self.items.iter().enumerate().take(body.height as usize) {
-            let y = body.y + row as u16;
-            ansi::move_to(out, body.x, y)?;
-            out.write_all(ansi::RESET)?;
+        paint_box(out, cache, self.rect, &self.title, |out, row, width| {
+            let Some(item) = self.items.get(row) else {
+                return write_fitted(out, "", width, ' ');
+            };
             if row == self.selected {
                 out.write_all(ansi::REVERSE)?;
             }
-            let text = if item.name.is_empty() && item.line.is_none() {
-                "─".repeat(width)
-            } else {
-                let name = if item.disabled {
-                    format!("  {}", item.name)
-                } else {
-                    format!(" {}", item.name)
-                };
-                let key = item.key.as_deref().unwrap_or("");
-                let gap = width.saturating_sub(name.chars().count() + key_width + 1);
-                let line = format!("{name}{}{key:>key_width$} ", " ".repeat(gap));
-                line.chars().take(width).collect()
-            };
-            out.write_all(text.as_bytes())?;
-            out.write_all(ansi::RESET)?;
-        }
-        Ok(())
+            if item.name.is_empty() && item.line.is_none() {
+                return write_fitted(out, "", width, '─');
+            }
+            let indent = if item.disabled { "  " } else { " " };
+            let key = item.key.as_deref().unwrap_or("");
+            let gap =
+                width.saturating_sub(indent.len() + item.name.chars().count() + key_width + 1);
+            let line = format!("{indent}{}{:gap$}{key:>key_width$}", item.name, "");
+            write_fitted(out, &line, width, ' ')
+        })
     }
 }
 

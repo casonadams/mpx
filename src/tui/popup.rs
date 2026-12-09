@@ -10,10 +10,9 @@ use portable_pty::{
 };
 use tokio::sync::mpsc;
 
-use super::ansi;
 use super::app::Mode;
-use super::canvas::write_sgr;
-use super::overlay::widgets::{draw_box, inner};
+use super::canvas::{BoxRows, row_cell, write_sgr};
+use super::overlay::widgets::{inner, paint_box, write_fitted};
 use crate::command::PopupOpts;
 use crate::keys::{KeyEvent, KeyPolicy, encode_key};
 use crate::layout::geometry::Rect;
@@ -175,26 +174,24 @@ impl PopupState {
     }
 
     /// Draws the box, its title and the command's screen.
-    pub fn render<W: Write>(&self, out: &mut W) -> io::Result<()> {
-        draw_box(out, self.rect, self.title(), "")?;
-        let area = inner(self.rect);
-        let grid = self.screen.grid();
-        let mut style = None;
-        for y in 0..area.height {
-            ansi::move_to(out, area.x, area.y + y)?;
-            for x in 0..area.width {
-                let cell = grid
-                    .get_cell(x as usize, y as usize)
-                    .copied()
-                    .unwrap_or_default();
-                if style != Some(cell.style) {
+    pub(crate) fn render<W: Write>(&self, out: &mut W, cache: &mut BoxRows) -> io::Result<()> {
+        let mut lines = self.screen.grid().screen_lines();
+        paint_box(out, cache, self.rect, self.title(), |out, _, width| {
+            let cells = lines.next().unwrap_or_default();
+            let cells = &cells[..cells.len().min(width)];
+            let mut style = Default::default();
+            let mut wide_open = false;
+            for x in 0..cells.len() {
+                let cell = row_cell(cells, x, wide_open);
+                wide_open = cell.is_wide();
+                if style != cell.style {
                     write_sgr(out, &cell.style)?;
-                    style = Some(cell.style);
+                    style = cell.style;
                 }
                 cell.write_text(out)?;
             }
-        }
-        out.write_all(ansi::RESET)
+            write_fitted(out, "", width - cells.len(), ' ')
+        })
     }
 }
 

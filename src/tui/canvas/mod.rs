@@ -4,9 +4,11 @@ use std::io::{self, Write};
 use crate::layout::geometry::Rect;
 use crate::vt::{Cell, CellStyle};
 
+mod box_rows;
 mod scroll;
 mod sgr;
 
+pub(crate) use box_rows::BoxRows;
 use sgr::write_link;
 pub use sgr::write_sgr;
 
@@ -30,6 +32,7 @@ pub struct Canvas {
     cursor: Option<(u16, u16)>,
     style: Option<CellStyle>,
     status: Vec<Vec<u8>>,
+    pub(crate) box_rows: BoxRows,
     lr_margins: bool,
 }
 
@@ -51,6 +54,7 @@ impl Canvas {
             self.front = vec![None; width as usize * height as usize];
             self.pane_rows = (0..height).map(|_| Vec::new()).collect();
             self.status.clear();
+            self.box_rows.invalidate();
         }
         let occluded: Vec<Rect> = occluded.into_iter().collect();
         if occluded != self.occluded {
@@ -74,6 +78,7 @@ impl Canvas {
         self.front.fill(None);
         self.status.clear();
         self.clear_pane_rows();
+        self.box_rows.invalidate();
     }
 
     pub(crate) fn clear_pane_rows(&mut self) {
@@ -196,6 +201,13 @@ impl Canvas {
         {
             return Ok(());
         }
+        let box_cols = self.box_rows.columns(y);
+        if !box_cols.is_empty() && x < box_cols.end && box_cols.start < end {
+            let left = usize::from(box_cols.start.saturating_sub(x));
+            let right = usize::from(box_cols.end.min(end) - x);
+            self.put_row(out, x, y, &cells[..left])?;
+            return self.put_row(out, x + right as u16, y, &cells[right..]);
+        }
         self.print_row(out, x, y, cells)
     }
 
@@ -227,6 +239,9 @@ impl Canvas {
             under_chrome |= hidden;
             self.front[start + dx] = (!hidden).then_some(*cell);
         }
+        if x + cells.len() as u16 == self.box_rows.columns(y).start {
+            self.box_rows.invalidate_row(y);
+        }
         // Chrome over the pane area is drawn again after the cells; the status row is not unless
         // it changed, so the row it may share with the pane (status off) is sent again.
         if under_chrome {
@@ -243,6 +258,7 @@ impl Canvas {
             let below = self.index(0, y + 1);
             self.front[below..below + self.width as usize].fill(None);
             self.pane_rows[y as usize + 1].clear();
+            self.box_rows.invalidate_row(y + 1);
         }
         self.cursor = None;
         let row_end = self.index(0, y) + self.width as usize;
@@ -312,7 +328,7 @@ fn digits(n: u16) -> usize {
 /// What column `dx` of a row being printed draws, so every cell takes exactly one column: a wide
 /// character draws only when its right half follows (`wide_open` says the cell before drew one),
 /// and a right half draws nothing after it; either alone, cut by an edge or an overlay, is a blank.
-fn row_cell(cells: &[Cell], dx: usize, wide_open: bool) -> Cell {
+pub(crate) fn row_cell(cells: &[Cell], dx: usize, wide_open: bool) -> Cell {
     let cell = cells[dx];
     let lone = if cell.is_wide_spacer() {
         !wide_open

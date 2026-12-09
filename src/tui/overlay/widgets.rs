@@ -4,8 +4,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::layout::Rect;
 use crate::tui::ansi::{self, Layer};
+use crate::tui::canvas::BoxRows;
 use crate::tui::overlay::nav::ListState;
 use crate::vt::Color;
+use crate::vt::grid::char_width;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
@@ -228,6 +230,65 @@ pub fn draw_box<W: Write>(out: &mut W, area: Rect, title: &str, footer: &str) ->
     }
     Ok(())
 }
+pub(crate) fn paint_box<W: Write>(
+    out: &mut W,
+    cache: &mut BoxRows,
+    area: Rect,
+    title: &str,
+    mut body: impl FnMut(&mut Vec<u8>, usize, usize) -> io::Result<()>,
+) -> io::Result<()> {
+    if area.width < 2 || area.height < 2 {
+        return Ok(());
+    }
+    let width = usize::from(area.width - 2);
+    for row in 0..area.height {
+        cache.paint(out, row, |line| {
+            let y = area.y + row;
+            let (left, right) = match row {
+                0 => ("┌", "┐"),
+                r if r == area.height - 1 => ("└", "┘"),
+                _ => ("│", "│"),
+            };
+            ansi::move_to(line, area.x, y)?;
+            line.write_all(ansi::RESET)?;
+            line.write_all(left.as_bytes())?;
+            ansi::move_to(line, area.x + 1, y)?;
+            match row {
+                0 => write_fitted(line, &rule(title, width, '─'), width, '─')?,
+                r if r == area.height - 1 => write_fitted(line, "", width, '─')?,
+                _ => body(line, usize::from(row - 1), width)?,
+            }
+            ansi::move_to(line, area.x + area.width - 1, y)?;
+            line.write_all(ansi::RESET)?;
+            line.write_all(right.as_bytes())
+        })?;
+    }
+    Ok(())
+}
+
+pub(crate) fn write_fitted<W: Write>(
+    out: &mut W,
+    text: &str,
+    mut width: usize,
+    fill: char,
+) -> io::Result<()> {
+    for ch in text.chars() {
+        let Some(cells) = char_width(ch) else {
+            continue;
+        };
+        if cells > width {
+            break;
+        }
+        write!(out, "{ch}")?;
+        width -= cells;
+    }
+    let mut encoded = [0; 4];
+    let fill = fill.encode_utf8(&mut encoded).as_bytes();
+    for _ in 0..width {
+        out.write_all(fill)?;
+    }
+    Ok(())
+}
 
 fn write_span<W: Write>(out: &mut W, span: &Span, selected: bool, text: &str) -> io::Result<()> {
     out.write_all(ansi::RESET)?;
@@ -255,18 +316,57 @@ pub fn draw_panel<W: Write>(out: &mut W, area: Rect, title: &str, footer: &str) 
     }
     let inner_w = (area.width - 2) as usize;
     let blank = " ".repeat(inner_w);
-    let side = Span::dim("│");
     for row in 1..area.height - 1 {
-        ansi::move_to(out, area.x, area.y + row)?;
-        write_span(out, &side, false, &side.text)?;
-        out.write_all(blank.as_bytes())?;
-        ansi::move_to(out, area.x + area.width - 1, area.y + row)?;
-        write_span(out, &side, false, &side.text)?;
+        panel_sides(out, area, row, |out| out.write_all(blank.as_bytes()))?;
     }
     let title = [Span::bold(title, Tone::Accent)];
     edge(out, area, 0, ("┌", "┐"), &title)?;
     edge(out, area, area.height - 1, ("└", "┘"), &hint_spans(footer))?;
     out.write_all(ansi::RESET)
+}
+
+pub(crate) fn paint_panel<W: Write>(
+    out: &mut W,
+    cache: &mut BoxRows,
+    area: Rect,
+    title: &str,
+    footer: &str,
+    mut body: impl FnMut(&mut Vec<u8>, usize) -> io::Result<()>,
+) -> io::Result<()> {
+    if area.width < 2 || area.height < 2 {
+        return Ok(());
+    }
+    cache.paint(out, 0, |out| {
+        edge(out, area, 0, ("┌", "┐"), &[Span::bold(title, Tone::Accent)])?;
+        out.write_all(ansi::RESET)
+    })?;
+    for row in 1..area.height - 1 {
+        cache.paint(out, row, |out| {
+            panel_sides(out, area, row, |out| body(out, usize::from(row - 1)))?;
+            out.write_all(ansi::RESET)
+        })?;
+    }
+    let last = area.height - 1;
+    cache.paint(out, last, |out| {
+        edge(out, area, last, ("└", "┘"), &hint_spans(footer))?;
+        out.write_all(ansi::RESET)
+    })
+}
+
+fn panel_sides<W: Write>(
+    out: &mut W,
+    area: Rect,
+    row: u16,
+    body: impl FnOnce(&mut W) -> io::Result<()>,
+) -> io::Result<()> {
+    let side = Span::dim("│");
+    let y = area.y + row;
+    ansi::move_to(out, area.x, y)?;
+    write_span(out, &side, false, &side.text)?;
+    ansi::move_to(out, area.x + 1, y)?;
+    body(out)?;
+    ansi::move_to(out, area.x + area.width - 1, y)?;
+    write_span(out, &side, false, &side.text)
 }
 
 /// `key label  key label` rendered with accented keys and dim labels.
@@ -328,9 +428,17 @@ pub fn put_row<W: Write>(
     if row >= area.height || area.width == 0 {
         return Ok(());
     }
-    let width = area.width as usize;
-    let mut used = 0;
     ansi::move_to(out, area.x, area.y + row)?;
+    write_span_row(out, spans, selected, usize::from(area.width))
+}
+
+pub(crate) fn write_span_row<W: Write>(
+    out: &mut W,
+    spans: &[Span],
+    selected: bool,
+    width: usize,
+) -> io::Result<()> {
+    let mut used = 0;
     for span in spans {
         let text: String = span.text.chars().take(width - used).collect();
         used += text.chars().count();
