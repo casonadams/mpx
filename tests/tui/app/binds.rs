@@ -1,8 +1,8 @@
 //! Key bindings set while running (`bind-key`) reach every terminal.
 use mpx::keys::{KeyCode, KeyEvent, KeyModifiers};
 
-use mpx::tui::command::{Command, PaneCommand, WindowCommand};
-use mpx::tui::keymap::Table;
+use mpx::command::Table;
+use mpx::command::{Command, PaneCommand, WindowCommand};
 
 use super::support::{Harness, MAIN};
 

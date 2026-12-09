@@ -5,12 +5,12 @@ use std::time::Duration;
 use tracing::warn;
 
 use super::{Context, Tx, request, run_command, script_req, unavailable};
+use crate::command::{Command, ScriptCommand};
 use crate::daemon::SESSION_GONE;
 use crate::daemon::session::{HookMsg, SessionMsg};
 use crate::daemon::shell;
 use crate::node::pane::ask_actor;
 use crate::protocol::{Request, Response, ScriptRequest};
-use crate::tui::command::{Command, ScriptCommand};
 
 /// The script commands. The commands that list or read scripts are not available in a hook.
 pub(super) async fn command(tx: &Tx, ctx: &Context, script: ScriptCommand) -> Result<(), String> {

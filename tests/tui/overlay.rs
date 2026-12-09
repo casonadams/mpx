@@ -1,7 +1,7 @@
+use mpx::command::{Command, PaneCommand, SessionCommand, WindowCommand};
 use mpx::keys::{KeyCode, KeyEvent, KeyModifiers};
 use mpx::layout::{Rect, WindowTab};
 use mpx::protocol::{NodeInfo, NodeState};
-use mpx::tui::command::{Command, PaneCommand, SessionCommand, WindowCommand};
 use mpx::tui::overlay::nav::{Filter, FilterEvent, fuzzy_match};
 use mpx::tui::overlay::tree_view::session_from_snapshot;
 use mpx::tui::overlay::widgets::{age_label, printable, short_path};

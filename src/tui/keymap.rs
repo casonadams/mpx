@@ -4,9 +4,8 @@ use std::sync::LazyLock;
 
 use crate::keys::KeyEvent;
 
-use super::command::{Command, parse_in};
-use super::copy::CopyAction;
 use super::overlay::HelpEntry;
+use crate::command::{Command, CopyAction, Table, parse_in};
 use crate::config::{Config, ModeKeys};
 use crate::keys::KeySpec;
 
@@ -200,39 +199,6 @@ pub struct Binding {
     pub key: KeySpec,
     pub source: String,
     pub command: Command,
-}
-
-/// A key table: the prefix table, the root table (keys without the prefix), or one of the two
-/// copy-mode tables (`copy-mode-vi` for `mode-keys vi`, `copy-mode` for `mode-keys emacs`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Table {
-    Prefix,
-    Root,
-    CopyVi,
-    CopyEmacs,
-}
-
-impl Table {
-    /// tmux's name for the table, as `bind-key -T` and `list-keys -T` spell it.
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Prefix => "prefix",
-            Self::Root => "root",
-            Self::CopyVi => "copy-mode-vi",
-            Self::CopyEmacs => "copy-mode",
-        }
-    }
-
-    /// The table `name` names, or `None` for an unknown name.
-    pub fn from_name(name: &str) -> Option<Self> {
-        [Self::Prefix, Self::Root, Self::CopyVi, Self::CopyEmacs]
-            .into_iter()
-            .find(|table| table.name() == name)
-    }
-
-    pub fn is_copy(self) -> bool {
-        matches!(self, Self::CopyVi | Self::CopyEmacs)
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

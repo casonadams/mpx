@@ -615,7 +615,7 @@ async fn output_redrawing_the_live_rows_does_not_change_the_copy_view() {
 
 /// Runs `line` as typed at the `:` prompt, as `copy_commands` does.
 async fn run_line_as_typed(h: &mut Harness, line: &str) {
-    let cmd = mpx::tui::command::parse(line).expect("a command");
+    let cmd = mpx::command::parse(line).expect("a command");
     h.app.run(cmd).await;
 }
 

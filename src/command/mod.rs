@@ -1,25 +1,31 @@
-//! Typed TUI commands. Key bindings, the `:` prompt and overlays all produce `Command`s.
+//! Typed command language shared by daemon hooks, the TUI, and configuration import.
 //! Targets use `[session:]pane` where pane is a node name or `%id`.
 //!
 //! A line is split into words, aliased, and handed to the parser of its command; each domain
 //! has its own submodule of parsers.
 mod buffer;
 mod client;
+mod copy;
 mod display;
 mod keys;
 mod model;
 mod opts;
 mod pane;
+mod placement;
 mod popup;
 mod script;
 mod session;
 mod window;
 mod words;
 
+pub use copy::{CopyAction, CopyWhat, Motion, SearchDirection, parse_copy_command};
 pub use model::{
     BufferCommand, ClientCommand, Command, CopyModeOpts, EnvCommand, JoinOpts, PaletteTab,
-    PaneCommand, PopupCommand, PromptSpec, ScriptCommand, SessionCommand, WindowCommand,
+    PaneCommand, PopupCommand, PromptKind, PromptSpec, ScriptCommand, SessionCommand, Table,
+    WindowCommand,
 };
+pub use placement::{Extent, Offset};
+pub use popup::{MenuItem, PopupOpts};
 pub use window::window_target;
 pub use words::split_words;
 

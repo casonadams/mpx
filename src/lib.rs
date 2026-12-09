@@ -3,6 +3,7 @@ pub mod cli;
 pub mod client;
 pub mod clients;
 pub mod cmdline;
+pub mod command;
 pub mod config;
 pub mod daemon;
 pub mod format;

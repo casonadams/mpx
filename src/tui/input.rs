@@ -2,14 +2,13 @@
 use crate::keys::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::app::{App, Flow, Mode};
-use super::command::{self, COMMAND_NAMES, Command, PaneCommand};
 use super::copy::{CopyState, apply_bound_key};
-use super::keymap::Table;
 use super::labels;
 use super::menu::{MenuAction, MenuState};
 use super::overlay::{Overlay, OverlayAction};
 use super::popup::{PopupEvent, PopupState};
-use super::prompt::{PromptKind, PromptRun, PromptState};
+use super::prompt::{PromptRun, PromptState};
+use crate::command::{self, COMMAND_NAMES, Command, PaneCommand, PromptKind, Table};
 use crate::keys::{KeyPolicy, TermModes, encode_key};
 
 /// What happens to an overlay after it handled a key.

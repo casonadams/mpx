@@ -1,10 +1,11 @@
 //! Search: the keys of the open search prompt, running a search, and finding matches.
+use crate::command::SearchDirection;
 use crate::keys::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::tui::prompt::PromptState;
 use crate::vt::grid::{Cell, Grid};
 
-use super::{CopyOutcome, CopyState, PaneSize, SearchDirection, SearchPrompt};
+use super::{CopyOutcome, CopyState, PaneSize, SearchPrompt};
 
 pub(super) fn handle_search_key(
     cs: &mut CopyState,

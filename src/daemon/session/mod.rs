@@ -39,6 +39,7 @@ use super::channels::Channels;
 use super::hooks::{Context, HookTable, State, Tx};
 use super::idempotency::{Claim, IdemCache};
 use super::stores::Stores;
+use crate::command::Command;
 use crate::config::Config;
 use crate::config::Size;
 use crate::layout::{Direction, Workspace};
@@ -50,7 +51,6 @@ use crate::node::sleep_until_opt;
 use crate::protocol::{ChannelOp, PaneId, Request, Response, SpawnOpts, StreamEvent};
 use crate::stall::{debug_head, warn_if_slow};
 use crate::store::{ScrollbackStore, SnapshotStore};
-use crate::tui::command::Command;
 
 pub(super) type Reply<T> = oneshot::Sender<T>;
 

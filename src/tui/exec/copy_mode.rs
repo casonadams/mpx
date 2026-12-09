@@ -1,7 +1,7 @@
 //! Copy mode: entering and leaving it, copy-mode commands, yanks and pipes into shell commands.
+use crate::command::{CopyAction, CopyModeOpts, Motion};
 use crate::tui::app::{App, Flow, Mode};
-use crate::tui::command::CopyModeOpts;
-use crate::tui::copy::{CopyAction, CopyOutcome, CopyState, Motion, apply_action};
+use crate::tui::copy::{CopyOutcome, CopyState, apply_action};
 use crate::tui::session::split_target;
 use std::io::Write;
 use std::process::Stdio;

@@ -1,5 +1,73 @@
 //! Copy-mode commands: the `CopyAction` values and the parser that names them.
-use super::{Motion, SearchDirection};
+/// A cursor or scroll move. tmux's `cursor-*`, `*-line`, `*-word`, page and history commands map
+/// onto these, and so do the keys of the default tables.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Motion {
+    Left,
+    Right,
+    Up,
+    Down,
+    LineStart,
+    LineEnd,
+    BackToIndentation,
+    /// `next-word` and `next-space` (`big`: the blank-separated kind of word).
+    NextWord {
+        big: bool,
+    },
+    /// `previous-word` and `previous-space`.
+    PreviousWord {
+        big: bool,
+    },
+    /// `next-word-end` and `next-space-end`.
+    NextWordEnd {
+        big: bool,
+    },
+    /// mpx's own `w` and `b` (and emacs `M-f`, `M-b`): four columns along the line.
+    FourForward,
+    FourBack,
+    TopLine,
+    MiddleLine,
+    BottomLine,
+    HistoryTop,
+    HistoryBottom,
+    PageUp,
+    PageDown,
+    HalfPageUp,
+    HalfPageDown,
+    ScrollUp,
+    ScrollDown,
+    /// `goto-line n`: line `n` of the history, counted from its top (the oldest line is 0).
+    GotoLine(usize),
+    /// `jump-forward` / `jump-backward` to a character of the cursor's line; `to` stops just short
+    /// of it (`jump-to-forward`, `jump-to-backward`).
+    Jump {
+        forward: bool,
+        to: bool,
+        ch: char,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SearchDirection {
+    Up,
+    Down,
+}
+
+impl SearchDirection {
+    pub fn opposite(self) -> Self {
+        match self {
+            Self::Up => Self::Down,
+            Self::Down => Self::Up,
+        }
+    }
+
+    pub fn prompt_char(self) -> char {
+        match self {
+            Self::Up => '?',
+            Self::Down => '/',
+        }
+    }
+}
 
 /// What a copy command copies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

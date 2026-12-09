@@ -13,14 +13,14 @@ use std::io::{self, Write};
 use std::path::Path;
 
 use crate::client::Client;
+use crate::command::Command;
 use crate::config::Config;
 use crate::layout::Rect;
-use crate::tui::command::Command;
 use buffer_view::BufferView;
 use client_view::ClientView;
 use text_view::TextView;
 
-pub use crate::tui::command::PaletteTab;
+pub use crate::command::PaletteTab;
 pub use buffer_view::buffer_summary;
 pub use help_view::HelpView;
 pub use palette_view::{PaletteItem, PaletteView};

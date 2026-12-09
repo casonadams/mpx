@@ -3,9 +3,9 @@ use std::collections::BTreeMap;
 use std::fmt::Display;
 use std::str::FromStr;
 
+use crate::command::parse as parse_command;
 use crate::config::{Justify, MAX_STATUS_LINES, StatusPosition};
 use crate::keys::KeySpec;
-use crate::tui::command::parse as parse_command;
 
 /// The converted fragment and one note per skipped or approximated line.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -561,7 +561,7 @@ fn append_command_segment(
     dropped: &mut Vec<String>,
 ) -> Result<(), String> {
     let mut start = 0;
-    for value in crate::tui::command::cwd_option_value_indices(name, args) {
+    for value in crate::command::cwd_option_value_indices(name, args) {
         let dir = &args[value];
         if dir == "#{pane_current_path}" {
             kept.extend_from_slice(&args[start..value - 1]);

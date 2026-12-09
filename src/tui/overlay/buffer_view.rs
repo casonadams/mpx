@@ -4,10 +4,10 @@ use std::io::{self, Write};
 
 use crate::keys::{KeyCode, KeyEvent};
 
+use crate::command::Command;
 use crate::format::{DEFAULT_BUFFER_FORMAT, buffer_vars, expand};
 use crate::layout::Rect;
 use crate::protocol::Buffer;
-use crate::tui::command::Command;
 use crate::tui::overlay::nav::{Filter, ListState, route_list_key};
 use crate::tui::overlay::widgets::{self, Chrome, ListPanel, Span, Tone, printable};
 use crate::tui::overlay::{OverlayAction, OverlayCtx};

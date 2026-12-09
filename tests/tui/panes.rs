@@ -4,7 +4,7 @@ use mpx::layout::{Divider, Rect};
 use mpx::protocol::{NodeInfo, Side};
 use mpx::tui::panes::{
     BorderGrab, PaneRect, border_at, border_move, find_directional, neighbor_pane, pending_resizes,
-    resized_elsewhere, size_move, wrap_step, zoomed_panes,
+    resized_elsewhere, size_move, zoomed_panes,
 };
 
 fn pane(name: &str, width: u16, height: u16) -> PaneRect {
@@ -46,14 +46,6 @@ fn neighbor_pane_needs_at_least_two_panes() {
     let panes = vec![pane("solo", 10, 10)];
     assert_eq!(neighbor_pane(&panes, "solo", true), None);
     assert_eq!(neighbor_pane(&panes, "missing", true), None);
-}
-
-#[test]
-fn wrap_step_moves_one_place_and_wraps_at_both_ends() {
-    assert_eq!(wrap_step(0, 3, true), 1);
-    assert_eq!(wrap_step(2, 3, true), 0);
-    assert_eq!(wrap_step(0, 3, false), 2);
-    assert_eq!(wrap_step(1, 3, false), 0);
 }
 
 #[test]

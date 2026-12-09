@@ -22,13 +22,13 @@ use tracing::warn;
 
 use super::SESSION_GONE;
 use super::session::{self, HookMsg, Origin, SessionMsg};
+use crate::command::Command;
 use crate::layout::WindowTab;
 use crate::node::pane::ask_actor;
 use crate::protocol::{
     BufferRequest, NodeRequest, PaneRequest, Request, Response, ScriptRequest, SessionRequest,
     SpawnOpts, WindowRequest,
 };
-use crate::tui::command::Command;
 
 pub(super) type Tx = mpsc::UnboundedSender<SessionMsg>;
 

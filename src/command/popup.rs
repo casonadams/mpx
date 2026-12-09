@@ -3,10 +3,41 @@
 use super::model::{Command, PopupCommand};
 use super::opts::{Operands, Spec, with_opts};
 use super::parse;
+use super::placement::{Extent, Offset};
 use crate::keys::KeySpec;
-use crate::tui::menu::MenuItem;
-use crate::tui::placement::{Extent, Offset};
-use crate::tui::popup::PopupOpts;
+
+/// One `display-menu` entry: its text, the key that picks it and the command line it runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MenuItem {
+    /// Text shown; empty for a separator line.
+    pub name: String,
+    /// `-` before the name in the command: shown, but never selected.
+    pub disabled: bool,
+    /// Key that runs the item, in tmux notation.
+    pub key: Option<String>,
+    /// Command line the item runs; `None` for a separator.
+    pub line: Option<String>,
+}
+
+/// `display-popup` options after parsing. The size defaults to 80% of the screen in each direction,
+/// centred.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PopupOpts {
+    pub width: Extent,
+    pub height: Extent,
+    pub x: Offset,
+    pub y: Offset,
+    /// `-E`: close as soon as the command exits.
+    pub close_on_exit: bool,
+    /// `-T`: text on the top border.
+    pub title: Option<String>,
+    /// `-d`, or the working directory of `target`; the TUI's own when neither is known.
+    pub cwd: Option<String>,
+    /// `-t`: the pane whose directory the popup starts in.
+    pub target: Option<String>,
+    /// Shell command the popup runs through the shell; the shell itself when `None`.
+    pub command: Option<String>,
+}
 
 const DISPLAY_POPUP: Spec =
     Spec::until_operand(&["-E"], &["-w", "-h", "-x", "-y", "-d", "-T", "-t"]);

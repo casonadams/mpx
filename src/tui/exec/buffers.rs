@@ -1,8 +1,8 @@
 //! Paste buffers: set, show, list, rename, delete, paste, load and save, and `capture-pane`.
+use crate::command::BufferCommand;
 use crate::format::{buffer_vars, expand};
 use crate::protocol::PasteBufferOpts;
 use crate::tui::app::{App, Flow};
-use crate::tui::command::BufferCommand;
 use crate::tui::overlay::{Overlay, buffer_summary};
 use crate::tui::session::pick;
 use crate::vt::capture::CaptureSpec;

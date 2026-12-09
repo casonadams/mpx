@@ -1,9 +1,7 @@
 //! `send-keys -X` command names: the action each names, the errors a bad name or argument gives,
 //! and the rectangle selection `rectangle-toggle` starts.
-use mpx::tui::copy::{
-    CopyAction, CopyOutcome, CopyState, CopyWhat, Motion, SearchDirection, SelectionKind,
-    apply_action, parse_copy_command,
-};
+use mpx::command::{CopyAction, CopyWhat, Motion, SearchDirection, parse_copy_command};
+use mpx::tui::copy::{CopyOutcome, CopyState, SelectionKind, apply_action};
 use mpx::tui::render::SelectionRange;
 use mpx::vt::VtScreen;
 

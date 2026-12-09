@@ -1,10 +1,10 @@
 //! Mouse: click focuses a pane; dragging from the click starts a selection; release yanks; wheel scrolls;
 //! dragging a split border resizes the panes beside it.
 use super::app::{App, Flow, Mode};
-use super::command;
 use super::copy::CopyState;
 use super::mouse_menu::MouseMenu;
 use super::panes::{BorderGrab, border_at, border_move};
+use crate::command;
 use crate::keys::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use crate::layout::geometry::Rect;
 

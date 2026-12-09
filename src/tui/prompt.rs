@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 
+use crate::command::PromptKind;
 use crate::format::backslash_escape;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -259,20 +260,6 @@ fn common_prefix(names: &[&str]) -> String {
         len = len.min(shared);
     }
     first[..len].to_string()
-}
-
-/// What a prompt's Tab completes, as `command-prompt -T` names it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum PromptKind {
-    /// Command names (the default).
-    #[default]
-    Command,
-    /// Accepted for tmux compatibility; nothing to complete.
-    Search,
-    /// Accepted for tmux compatibility; nothing to complete.
-    Target,
-    /// Window names.
-    WindowTarget,
 }
 
 /// One question of a `command-prompt`: its label, the text it starts with, and its completion.

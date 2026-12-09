@@ -1,4 +1,4 @@
-use mpx::tui::command::{Command, PopupCommand, parse};
+use mpx::command::{Command, PopupCommand, parse};
 use mpx::tui::mouse_menu::MouseMenu;
 
 fn pane(input_off: bool, marked: bool, zoomed: bool) -> MouseMenu {

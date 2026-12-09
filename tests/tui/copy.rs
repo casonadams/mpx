@@ -1,19 +1,17 @@
+use mpx::command::SearchDirection;
 use mpx::config::ModeKeys;
 use mpx::keys::{KeyCode, KeyEvent, KeyModifiers};
 use mpx::tui::copy::{
-    CopyOutcome, CopyState, SearchDirection, SelectionKind, SelectionRow, WHEEL_STEP,
-    apply_key as apply_key_in, char_selection_text, find_next_match, line_matches,
+    CopyOutcome, CopyState, SelectionKind, SelectionRow, WHEEL_STEP, apply_key as apply_key_in,
+    char_selection_text, find_next_match, line_matches,
 };
-use mpx::vt::VtScreen;
 use mpx::vt::grid::Grid;
 
-/// A row as a pane's grid holds `text`: wide characters take two cells, combining marks none.
+use super::canvas::row as row_cells;
+
 fn row(text: &str) -> Option<SelectionRow> {
-    let mut vt = VtScreen::new(64, 1);
-    vt.feed(text.as_bytes());
-    let used = vt.grid().cursor.x;
     Some(SelectionRow {
-        cells: vt.grid().screen_lines().next().unwrap()[..used].to_vec(),
+        cells: row_cells(text),
         wrapped: false,
     })
 }

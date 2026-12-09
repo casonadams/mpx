@@ -1,6 +1,6 @@
+use mpx::command::{Extent, Offset, PopupOpts};
 use mpx::layout::geometry::Rect;
-use mpx::tui::placement::{Extent, Offset};
-use mpx::tui::popup::{PopupOpts, inner_size, popup_rect};
+use mpx::tui::popup::{inner_size, popup_rect};
 
 #[test]
 fn extents_are_cells_or_percentages() {

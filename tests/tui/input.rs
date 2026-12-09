@@ -1,4 +1,4 @@
-use mpx::tui::command::{Command, WindowCommand};
+use mpx::command::{Command, WindowCommand};
 use mpx::tui::input::{OverlayNext, overlay_next};
 use mpx::tui::overlay::OverlayAction;
 

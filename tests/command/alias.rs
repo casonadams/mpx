@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
+use mpx::command::{Command, PaneCommand, ScriptCommand, WindowCommand, parse, parse_in};
 use mpx::protocol::ChannelOp;
-use mpx::tui::command::{Command, PaneCommand, ScriptCommand, WindowCommand, parse, parse_in};
 
 fn aliases(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
     pairs

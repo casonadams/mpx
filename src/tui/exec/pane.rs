@@ -1,7 +1,7 @@
 //! Pane commands: focus, kill, mark, join, swap, resize, respawn, break and input switches.
+use crate::command::PaneCommand;
 use crate::protocol::Side;
 use crate::tui::app::{App, Flow};
-use crate::tui::command::PaneCommand;
 use crate::tui::panes::{find_directional, neighbor_pane};
 use crate::tui::session::{pick, split_target};
 

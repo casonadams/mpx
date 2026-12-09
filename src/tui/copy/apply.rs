@@ -4,11 +4,11 @@ use crate::keys::KeyEvent;
 use crate::config::ModeKeys;
 use crate::vt::grid::{Grid, ShellMark};
 
-use super::action::{CopyAction, CopyWhat};
 use super::motion::{apply_motion, select_word};
 use super::search::{execute_search, handle_search_key};
 use super::selection::line_text;
-use super::{CopyOutcome, CopyState, Motion, PaneSize, SearchPrompt, SelectionKind};
+use super::{CopyOutcome, CopyState, PaneSize, SearchPrompt, SelectionKind};
+use crate::command::{CopyAction, CopyWhat, Motion};
 
 /// Applies one key in copy mode with the default table of `keys` (`mode-keys`). The app applies
 /// the key with its own (rebindable) table through `apply_bound_key`.

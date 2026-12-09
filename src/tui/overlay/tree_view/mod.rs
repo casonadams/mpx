@@ -10,11 +10,11 @@ use futures_util::future::join_all;
 use tokio::time::timeout;
 
 use crate::client::Client;
+use crate::command::{Command, PaneCommand, SessionCommand, WindowCommand};
 use crate::config::home_dir;
 use crate::ipc::list_sessions;
 use crate::layout::WindowTab;
 use crate::protocol::{NodeInfo, PaneId};
-use crate::tui::command::{Command, PaneCommand, SessionCommand, WindowCommand};
 use crate::tui::overlay::nav::{Filter, ListState, route_list_key};
 use crate::tui::overlay::{OverlayAction, OverlayCtx};
 

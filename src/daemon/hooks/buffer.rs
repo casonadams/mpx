@@ -4,8 +4,8 @@
 use std::io::Write;
 
 use super::{Context, Tx, buffer_req, hook_pane, request, target_pane};
+use crate::command::BufferCommand;
 use crate::protocol::{BufferRequest, NodeRequest, PasteBufferOpts, Request, Response};
-use crate::tui::command::BufferCommand;
 use crate::vt::capture::CaptureSpec;
 
 pub(super) async fn command(tx: &Tx, ctx: &Context, command: BufferCommand) -> Result<(), String> {

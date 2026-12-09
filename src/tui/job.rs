@@ -3,8 +3,8 @@
 //! for the status row, and the commands that followed the waiting command in its line.
 use std::time::Duration;
 
-use super::command::Command;
 use crate::client::{Client, ShellOutput};
+use crate::command::Command;
 use crate::protocol::{ChannelOp, Request, ScriptRequest};
 
 /// What a job waits for.

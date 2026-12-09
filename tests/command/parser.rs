@@ -1,14 +1,14 @@
 use std::collections::BTreeMap;
 
-use mpx::layout::LinkPlace;
-use mpx::protocol::{LayoutPreset, LinkOpts, ResizeOpts, Side, UnlinkOpts, WindowFit};
-use mpx::tui::command::{BufferCommand, EnvCommand};
-use mpx::tui::command::{
+use mpx::command::PromptKind;
+use mpx::command::Table;
+use mpx::command::{BufferCommand, EnvCommand};
+use mpx::command::{
     COMMAND_NAMES, ClientCommand, Command, CopyModeOpts, JoinOpts, PaneCommand, PromptSpec,
     SessionCommand, WindowCommand, parse, parse_scoped, split_words,
 };
-use mpx::tui::keymap::Table;
-use mpx::tui::prompt::PromptKind;
+use mpx::layout::LinkPlace;
+use mpx::protocol::{LayoutPreset, LinkOpts, ResizeOpts, Side, UnlinkOpts, WindowFit};
 
 fn ok(line: &str) -> Command {
     parse(line).unwrap_or_else(|e| panic!("`{line}` should parse: {e}"))
@@ -982,7 +982,7 @@ fn pane_and_window_moves_parse_their_flags() {
 
 #[test]
 fn every_completion_name_is_a_command_the_parser_knows() {
-    for name in mpx::tui::command::COMMAND_NAMES {
+    for name in mpx::command::COMMAND_NAMES {
         if let Err(e) = parse(name) {
             assert!(!e.contains("unknown command"), "{name}: {e}");
         }
@@ -992,7 +992,7 @@ fn every_completion_name_is_a_command_the_parser_knows() {
 #[test]
 fn completion_offers_the_commands_reached_through_aliases_in_the_default_keys() {
     for name in ["display-message", "move-window", "rotate-window"] {
-        assert!(mpx::tui::command::COMMAND_NAMES.contains(&name), "{name}");
+        assert!(mpx::command::COMMAND_NAMES.contains(&name), "{name}");
     }
 }
 

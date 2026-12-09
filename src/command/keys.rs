@@ -2,7 +2,7 @@
 //! copy mode.
 use super::model::{Command, CopyModeOpts};
 use super::opts::{Operands, Opts, Spec, with_opts};
-use crate::tui::keymap::Table;
+use super::{Table, parse_copy_command};
 
 const BIND: Spec = Spec::until_operand(&["-n", "-r"], &["-T", "-N"]);
 const UNBIND: Spec = Spec::flags(&["-n", "-a"], &["-T"]);
@@ -71,7 +71,7 @@ pub(super) fn send_keys(name: &str, args: &[String]) -> Result<Command, String> 
                     .filter(|n| *n > 0)
                     .ok_or_else(|| format!("{name}: invalid repeat count '{raw}'"))?,
             };
-            let action = crate::tui::copy::parse_copy_command(command, command_args)?;
+            let action = parse_copy_command(command, command_args)?;
             return Ok(Command::CopyCommand {
                 target,
                 action,

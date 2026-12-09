@@ -1,7 +1,8 @@
 use std::collections::VecDeque;
 
-use mpx::tui::command::COMMAND_NAMES;
-use mpx::tui::prompt::{PromptKind, PromptRun, PromptState, Question, expand_template};
+use mpx::command::COMMAND_NAMES;
+use mpx::command::PromptKind;
+use mpx::tui::prompt::{PromptRun, PromptState, Question, expand_template};
 
 fn typed(text: &str) -> PromptState {
     let mut p = PromptState::new("");

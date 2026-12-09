@@ -2,12 +2,12 @@
 //! alert picks the window.
 
 use super::{Context, State, Tx, lookup, respawn, spawn_opts, state, unavailable, window_req};
+use crate::command::WindowCommand;
 use crate::daemon::SESSION_GONE;
 use crate::daemon::session::SessionMsg;
 use crate::layout::WindowTab;
 use crate::node::pane::ask_actor;
 use crate::protocol::{LinkOpts, NewWindowOpts, Request, ResizeOpts, UnlinkOpts, WindowRequest};
-use crate::tui::command::WindowCommand;
 
 /// Window commands. The window numbers the user gives are resolved from `base-index`.
 pub(super) async fn command(tx: &Tx, ctx: &Context, command: WindowCommand) -> Result<(), String> {

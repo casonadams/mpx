@@ -1,9 +1,9 @@
 //! Window commands: create, kill, rename, select, step, respawn, move, swap, link, unlink, resize
 //! and find. The user numbers windows from `base-index`; the daemon numbers them from zero.
+use crate::command::{PaletteTab, WindowCommand};
 use crate::layout::LinkPlace;
 use crate::protocol::WindowResize;
 use crate::tui::app::{App, Flow};
-use crate::tui::command::{PaletteTab, WindowCommand};
 
 impl App {
     pub(super) async fn window_command(&mut self, cmd: WindowCommand) -> Flow {

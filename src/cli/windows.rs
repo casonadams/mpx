@@ -8,9 +8,9 @@ use super::panes::{
 use super::resolve::Resolved;
 use super::sessions::ensure_client;
 use crate::client::Client;
-use crate::layout::{LinkPlace, Rect};
+use crate::command::window_target;
+use crate::layout::{LinkPlace, find_pane_rect};
 use crate::protocol::{LayoutPreset, NewWindowOpts, Side, WindowFit, WindowResize};
-use crate::tui::command::window_target;
 use crate::tui::panes::size_move;
 
 /// Window and pane-layout commands, flattened into `mpx` next to the pane commands.
@@ -808,14 +808,6 @@ async fn select_layout(r: &Resolved, preset: Option<&str>, spread: bool) -> Resu
     daemon_call(r, "select-layout", async |c| c.select_layout(preset).await).await
 }
 
-fn size_in(rects: &[(String, Rect, bool)], name: &str) -> Result<(u16, u16), String> {
-    rects
-        .iter()
-        .find(|(n, _, _)| n == name)
-        .map(|(_, rect, _)| (rect.width, rect.height))
-        .ok_or_else(|| format!("can't find pane: {name}"))
-}
-
 /// `resize-pane -x/-y`: moves the split borders beside the pane so it gets that size, as tmux
 /// does, which every attached terminal then lays out. A pane with no border to move in a
 /// direction (alone in its window) has its terminal set to that size instead.
@@ -843,13 +835,14 @@ async fn resize_to(
     if direct == (None, None) {
         return Ok(());
     }
-    let (cur_w, cur_h) = if moved {
-        size_in(&current_layout(client).await?.0, name)?
+    let rect = if moved {
+        find_pane_rect(&current_layout(client).await?.0, name)
     } else {
-        size_in(&panes, name)?
-    };
-    let cols = direct.0.unwrap_or(cur_w);
-    let rows = direct.1.unwrap_or(cur_h);
+        find_pane_rect(&panes, name)
+    }
+    .ok_or_else(|| format!("can't find pane: {name}"))?;
+    let cols = direct.0.unwrap_or(rect.width);
+    let rows = direct.1.unwrap_or(rect.height);
     client.resize_pane(name, cols, rows).await
 }
 

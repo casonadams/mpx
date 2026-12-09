@@ -7,8 +7,8 @@ use crate::ipc;
 use crate::protocol::ClientTarget;
 
 use super::app::{App, Flow};
-use super::command;
 use super::overlay::Overlay;
+use crate::command;
 
 /// How long a reported input keeps this client's activity current.
 const ACTIVITY_REPORT: std::time::Duration = std::time::Duration::from_secs(1);

@@ -5,13 +5,13 @@ use super::{
     Context, Tx, hook_pane, lookup, pane_req, request, respawn, spawn_opts, state, target_pane,
     unavailable,
 };
+use crate::command::PaneCommand;
 use crate::daemon::SESSION_GONE;
 use crate::daemon::session::{Origin, SessionMsg};
 use crate::layout::Direction;
+use crate::layout::neighbor;
 use crate::node::pane::ask_actor;
 use crate::protocol::{BufferRequest, NodeRequest, PaneRequest, Request, Response, SplitOpts};
-use crate::tui::command::PaneCommand;
-use crate::tui::panes::neighbor;
 
 pub(super) async fn command(tx: &Tx, ctx: &Context, command: PaneCommand) -> Result<(), String> {
     match command {

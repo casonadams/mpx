@@ -4,22 +4,9 @@ use std::io::{self, Write};
 
 use super::ansi;
 use super::overlay::widgets::{draw_box, inner};
-use super::placement::Offset;
+use crate::command::{MenuItem, Offset};
 use crate::keys::{KeyCode, KeyEvent, KeyModifiers, KeySpec};
 use crate::layout::geometry::Rect;
-
-/// One `display-menu` entry: its text, the key that picks it and the command line it runs.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MenuItem {
-    /// Text shown; empty for a separator line.
-    pub name: String,
-    /// `-` before the name in the command: shown, but never selected.
-    pub disabled: bool,
-    /// Key that runs the item, in tmux notation.
-    pub key: Option<String>,
-    /// Command line the item runs; `None` for a separator.
-    pub line: Option<String>,
-}
 
 impl MenuItem {
     fn selectable(&self) -> bool {

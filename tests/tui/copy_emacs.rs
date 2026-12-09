@@ -1,6 +1,7 @@
+use mpx::command::SearchDirection;
 use mpx::config::ModeKeys;
 use mpx::keys::{KeyCode, KeyEvent, KeyModifiers};
-use mpx::tui::copy::{CopyOutcome, CopyState, SearchDirection, SelectionKind, apply_key};
+use mpx::tui::copy::{CopyOutcome, CopyState, SelectionKind, apply_key};
 use mpx::vt::grid::Grid;
 
 const PANE: (u16, u16) = (10, 4);

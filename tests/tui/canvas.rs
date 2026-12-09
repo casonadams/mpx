@@ -21,7 +21,7 @@ fn a_wide_glyph_in_the_last_column_repaints_the_row_below() {
 }
 
 /// The cells a pane's grid holds for `text`: wide characters take two, combining marks none.
-fn row(text: &str) -> Vec<Cell> {
+pub(super) fn row(text: &str) -> Vec<Cell> {
     let mut vt = VtScreen::new(64, 1);
     vt.feed(text.as_bytes());
     let used = vt.grid().cursor.x;
@@ -77,13 +77,10 @@ fn sgr(style: CellStyle) -> String {
 #[test]
 fn a_cell_already_on_screen_is_not_sent_again() {
     let mut canvas = Canvas::default();
-    let first = frame(&mut canvas, None, |c, out| {
-        c.put(out, 3, 1, cell('x')).unwrap()
-    });
+    let draw = |c: &mut Canvas, out: &mut Vec<u8>| c.put(out, 3, 1, cell('x')).unwrap();
+    let first = frame(&mut canvas, None, draw);
     assert_eq!(first, "\x1b[2;4H\x1b[0mx");
-    let second = frame(&mut canvas, None, |c, out| {
-        c.put(out, 3, 1, cell('x')).unwrap()
-    });
+    let second = frame(&mut canvas, None, draw);
     assert_eq!(second, "");
 }
 
@@ -205,23 +202,21 @@ fn gaps_longer_than_a_cursor_move_or_in_another_style_are_jumped() {
     assert_eq!(styled, "\x1b[2;1H\x1b[0ma\x1b[2;3Hb");
 }
 
+fn draw_top_row(canvas: &mut Canvas, text: &str) -> String {
+    frame(canvas, None, |c, out| put_rows(c, out, &[text]))
+}
+
 #[test]
 fn a_row_with_wide_glyphs_is_reprinted_whole_and_in_sequence() {
     let mut canvas = Canvas::default();
-    frame(&mut canvas, None, |c, out| {
-        c.put_row(out, 0, 0, &row("漢字 1")).unwrap()
-    });
-    let sent = frame(&mut canvas, None, |c, out| {
-        c.put_row(out, 0, 0, &row("漢字 2")).unwrap()
-    });
+    draw_top_row(&mut canvas, "漢字 1");
+    let sent = draw_top_row(&mut canvas, "漢字 2");
     assert_eq!(
         sent, "\x1b[1;1H\x1b[0m\x1b[6X漢字 2",
         "one address, its span erased, then the row in order"
     );
 
-    let to_ascii = frame(&mut canvas, None, |c, out| {
-        c.put_row(out, 0, 0, &row("ab    ")).unwrap()
-    });
+    let to_ascii = draw_top_row(&mut canvas, "ab    ");
     assert_eq!(
         to_ascii, "\x1b[1;1H\x1b[0m\x1b[6Xab    ",
         "a row last sent with wide glyphs is reprinted too"
@@ -231,9 +226,7 @@ fn a_row_with_wide_glyphs_is_reprinted_whole_and_in_sequence() {
 #[test]
 fn a_wide_character_without_its_right_half_is_drawn_blank() {
     let mut canvas = Canvas::default();
-    let clipped = frame(&mut canvas, None, |c, out| {
-        c.put_row(out, 0, 0, &row("abcdefghi漢")).unwrap()
-    });
+    let clipped = draw_top_row(&mut canvas, "abcdefghi漢");
     assert_eq!(
         clipped, "\x1b[1;1H\x1b[0m\x1b[10Xabcdefghi ",
         "cut at the right edge it would wrap"
@@ -253,9 +246,7 @@ fn a_wide_character_without_its_right_half_is_drawn_blank() {
 fn a_row_with_zero_width_marks_erases_what_its_short_rendering_leaves() {
     let mut canvas = Canvas::default();
     paint(&mut canvas, &["abcdefghij"]);
-    let sent = frame(&mut canvas, None, |c, out| {
-        c.put_row(out, 0, 0, &row("cafe\u{301} ok!!")).unwrap()
-    });
+    let sent = draw_top_row(&mut canvas, "cafe\u{301} ok!!");
     assert_eq!(
         sent, "\x1b[1;1H\x1b[0m\x1b[9Xcafe\u{301} ok!!",
         "the mark joins the e's cell, so the row takes nine columns"

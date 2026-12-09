@@ -1,8 +1,9 @@
+use mpx::command::Table;
+use mpx::command::{ClientCommand, Command, PaneCommand, WindowCommand};
 use mpx::config::Config;
 use mpx::keys::{KeyCode, KeyEvent, KeyModifiers};
 use mpx::protocol::Side;
-use mpx::tui::command::{ClientCommand, Command, PaneCommand, WindowCommand};
-use mpx::tui::keymap::{Table, default_table, resolve};
+use mpx::tui::keymap::{default_table, resolve};
 
 fn key(c: char) -> KeyEvent {
     KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE)
@@ -124,14 +125,14 @@ fn default_bindings_resolve_to_commands() {
     assert_eq!(
         command_of(&keymap, &key('s')),
         Some(Command::OpenPalette {
-            tab: Some(mpx::tui::command::PaletteTab::Sessions),
+            tab: Some(mpx::command::PaletteTab::Sessions),
         })
     );
     assert_eq!(command_of(&keymap, &key('a')), None);
     assert_eq!(
         command_of(&keymap, &key('w')),
         Some(Command::OpenPalette {
-            tab: Some(mpx::tui::command::PaletteTab::Sessions),
+            tab: Some(mpx::command::PaletteTab::Sessions),
         })
     );
     assert_eq!(command_of(&keymap, &key('Z')), None);
@@ -317,9 +318,9 @@ fn tmux_default_prefix_keys_are_bound_to_their_tmux_commands() {
     assert!(matches!(bound(key('~')), Some(Command::ShowMessages)));
     assert!(matches!(
         bound(key('#')),
-        Some(Command::Buffer(
-            mpx::tui::command::BufferCommand::ListBuffers { format: None }
-        ))
+        Some(Command::Buffer(mpx::command::BufferCommand::ListBuffers {
+            format: None
+        }))
     ));
     assert!(matches!(bound(key('=')), Some(Command::ChooseBuffer)));
     assert!(matches!(

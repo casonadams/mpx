@@ -1,62 +1,48 @@
+use mpx::client::LayoutTuple;
+use mpx::layout::{Rect, find_pane_rect};
+
 use super::fixture::{Fixture, expect_exits, run_command};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Geometry {
-    x: u16,
-    y: u16,
-    w: u16,
-    h: u16,
-}
-
-/// Every laid-out pane as (name, geometry, focused), at the terminal's screen size (or 80x24).
-fn layout(f: &Fixture) -> Vec<(String, Geometry, bool)> {
+fn layout(f: &Fixture) -> LayoutTuple {
     let (w, h) = mpx::tui::terminal::size();
-    f.query(|mut c| async move {
-        let (rects, _, _) = c.layout(w, h).await.expect("layout");
-        rects
-            .into_iter()
-            .map(|(name, r, focused)| {
-                let g = Geometry {
-                    x: r.x,
-                    y: r.y,
-                    w: r.width,
-                    h: r.height,
-                };
-                (name, g, focused)
-            })
-            .collect()
-    })
+    f.query(|mut c| async move { c.layout(w, h).await.expect("layout") })
 }
 
-fn place(f: &Fixture, name: &str) -> Geometry {
-    layout(f)
-        .into_iter()
-        .find(|(n, _, _)| n == name)
-        .map(|(_, g, _)| g)
-        .unwrap_or_else(|| panic!("{name} is not in the layout"))
+fn place(f: &Fixture, name: &str) -> Rect {
+    find_pane_rect(&layout(f).0, name).unwrap_or_else(|| panic!("{name} is not in the layout"))
 }
 
 fn focused(f: &Fixture) -> String {
     layout(f)
+        .0
         .into_iter()
         .find(|(_, _, focused)| *focused)
         .map(|(n, _, _)| n)
         .expect("a focused pane")
 }
 
+fn new_sleeping_window(f: &Fixture, name: &str) {
+    assert_eq!(
+        run_command(f, &["new-window", "-n", name, "sleep", "30"]),
+        0
+    );
+}
+
 /// A window whose only pane is `base`, with `side` split off to its right.
 fn base_and_side(f: &Fixture) {
-    let window = ["new-window", "-n", "base", "sleep", "30"];
-    assert_eq!(run_command(f, &window), 0);
-    let split = ["split", "-t", "base", "-n", "side", "sleep", "30"];
-    assert_eq!(run_command(f, &split), 0);
+    expect_exits(
+        f,
+        "
+        new-window -n base sleep 30 => 0
+        split -t base -n side sleep 30 => 0
+        ",
+    );
 }
 
 #[test]
 fn new_window_adds_a_window_and_detach_keeps_the_focus() {
     let f = Fixture::start();
-    let first = ["new-window", "-n", "first", "sleep", "30"];
-    assert_eq!(run_command(&f, &first), 0);
+    new_sleeping_window(&f, "first");
     assert_eq!(f.info().windows, 1);
     let detached = ["new-window", "-d", "-n", "second", "sleep", "30"];
     assert_eq!(run_command(&f, &detached), 0);
@@ -82,8 +68,7 @@ fn split_places_the_new_pane_beside_or_below_its_target() {
 #[test]
 fn split_detach_keeps_focus_and_percent_sizes_the_new_pane() {
     let f = Fixture::start();
-    let window = ["new-window", "-n", "base", "sleep", "30"];
-    assert_eq!(run_command(&f, &window), 0);
+    new_sleeping_window(&f, "base");
     let before = place(&f, "base");
     let detached = [
         "split", "-d", "-l", "25", "-t", "base", "-n", "small", "sleep", "30",
@@ -91,7 +76,10 @@ fn split_detach_keeps_focus_and_percent_sizes_the_new_pane() {
     assert_eq!(run_command(&f, &detached), 0);
     assert_eq!(focused(&f), "base");
     let small = place(&f, "small");
-    assert!(small.w * 2 < before.w, "small {small:?} vs base {before:?}");
+    assert!(
+        small.width * 2 < before.width,
+        "small {small:?} vs base {before:?}"
+    );
 }
 
 #[test]
@@ -157,14 +145,14 @@ fn select_layout_applies_a_preset_and_rejects_unknown_names() {
         run_command(&f, &["resize-pane", "-t", "base", "-R", "10"]),
         0
     );
-    assert!(place(&f, "base").w > place(&f, "side").w + 1);
+    assert!(place(&f, "base").width > place(&f, "side").width + 1);
     assert_eq!(run_command(&f, &["select-layout", "-E"]), 0);
     let (base, side) = (place(&f, "base"), place(&f, "side"));
     assert!(
-        base.w.abs_diff(side.w) <= 1,
+        base.width.abs_diff(side.width) <= 1,
         "widths {} and {}",
-        base.w,
-        side.w
+        base.width,
+        side.width
     );
 }
 
@@ -187,11 +175,15 @@ fn resize_pane_to_a_size_moves_the_borders_beside_a_split_pane() {
     let f = Fixture::start();
     base_and_side(&f);
     let side = place(&f, "side");
-    for width in [30, side.w + 4] {
+    for width in [30, side.width + 4] {
         let resize = ["resize-pane", "-t", "side", "-x", &width.to_string()];
         assert_eq!(run_command(&f, &resize), 0);
         let now = place(&f, "side");
-        assert!(now.w.abs_diff(width) <= 1, "asked {width}, got {}", now.w);
+        assert!(
+            now.width.abs_diff(width) <= 1,
+            "asked {width}, got {}",
+            now.width
+        );
     }
 }
 
@@ -199,10 +191,10 @@ fn resize_pane_to_a_size_moves_the_borders_beside_a_split_pane() {
 fn resize_pane_direction_moves_the_border_by_the_amount() {
     let f = Fixture::start();
     base_and_side(&f);
-    let before = place(&f, "base").w;
+    let before = place(&f, "base").width;
     let right = ["resize-pane", "-t", "base", "-R", "5"];
     assert_eq!(run_command(&f, &right), 0);
-    assert_eq!(place(&f, "base").w, before + 5);
+    assert_eq!(place(&f, "base").width, before + 5);
 }
 
 #[test]
@@ -235,17 +227,12 @@ fn new_window_and_split_pass_dash_c_to_the_command_not_to_mpx() {
     assert_eq!(run_command(&f, &wait), 0);
 }
 
-fn layout_tabs(f: &Fixture) -> Vec<mpx::layout::WindowTab> {
-    let (w, h) = mpx::tui::terminal::size();
-    f.query(|mut c| async move { c.layout(w, h).await.expect("layout").2 })
-}
-
 fn window_names(f: &Fixture) -> Vec<String> {
-    layout_tabs(f).into_iter().map(|t| t.name).collect()
+    layout(f).2.into_iter().map(|t| t.name).collect()
 }
 
 fn zoomed(f: &Fixture) -> bool {
-    layout_tabs(f).iter().any(|t| t.is_active && t.zoomed)
+    layout(f).2.iter().any(|t| t.is_active && t.zoomed)
 }
 
 #[test]
@@ -372,7 +359,7 @@ fn resize_window_sets_a_size_the_layout_follows_and_adjusts_it() {
         0
     );
     let pane = place(&f, "a");
-    assert_eq!((pane.w, pane.h), (10, 5));
+    assert_eq!((pane.width, pane.height), (10, 5));
     assert_eq!(run_command(&f, &["resize-window", "-R", "5"]), 0);
-    assert_eq!(place(&f, "a").w, 15);
+    assert_eq!(place(&f, "a").width, 15);
 }

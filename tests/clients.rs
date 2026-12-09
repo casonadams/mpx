@@ -1,7 +1,7 @@
 use mpx::clients::{ClientRow, client_lines, effective_size};
+use mpx::command::{Command, parse, read_only_allowed};
 use mpx::config::{Size, WindowSize};
 use mpx::protocol::ClientInfo;
-use mpx::tui::command::{Command, parse, read_only_allowed};
 
 fn client(name: &str, session: &str, width: u16, height: u16, activity: u64) -> ClientInfo {
     ClientInfo {

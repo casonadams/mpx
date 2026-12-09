@@ -2,10 +2,10 @@
 
 use super::Session;
 use super::answer::{connection_only, reply};
+use crate::command::parse_scoped;
 use crate::daemon::clients;
 use crate::format::{self, Vars};
 use crate::protocol::{HOOK_EVENTS, Response, ScriptRequest};
-use crate::tui::command::parse_scoped;
 
 /// The error for an event name that is not a hook, if `name` is not one.
 fn unknown_hook(name: &str) -> Option<Response> {

@@ -4,9 +4,9 @@
 use tracing::warn;
 
 use super::{HookMsg, Reply, Session};
+use crate::command::{Command, parse_scoped};
 use crate::daemon::hooks::{self, Context, State};
 use crate::protocol::{ChannelOp, StreamEvent};
-use crate::tui::command::{Command, parse_scoped};
 
 impl Session {
     pub(super) async fn hook(&mut self, msg: HookMsg) {

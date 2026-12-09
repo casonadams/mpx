@@ -1,6 +1,6 @@
 //! Command sequences (`a ; b`) and the jobs that commands waiting on the daemon start.
+use crate::command::{Command, ScriptCommand};
 use crate::tui::app::{App, Flow};
-use crate::tui::command::{Command, ScriptCommand};
 use crate::tui::frame;
 use crate::tui::job::{self, Job, Work};
 use std::collections::VecDeque;

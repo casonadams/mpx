@@ -9,7 +9,7 @@ use super::support::{Harness, long_output, two_lines};
 
 /// Runs `line` as typed at the `:` prompt, without the prompt itself.
 async fn send(h: &mut Harness, line: &str) {
-    match mpx::tui::command::parse(line) {
+    match mpx::command::parse(line) {
         Ok(cmd) => {
             h.app.run(cmd).await;
         }

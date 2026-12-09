@@ -1,4 +1,5 @@
 //! Config, options and key bindings: `reload-config`, `set-option`, `show-options`, `bind-key`.
+use crate::command::Table;
 use crate::config::Config;
 use crate::tui::app::{App, Flow};
 use crate::tui::keymap;
@@ -103,7 +104,7 @@ impl App {
         };
         for (name, line) in self.client.get_bindings().await.unwrap_or_default() {
             let (table, key) = name.split_once(':').unwrap_or(("prefix", &name));
-            let table = keymap::Table::from_name(table).unwrap_or(keymap::Table::Prefix);
+            let table = Table::from_name(table).unwrap_or(Table::Prefix);
             if let Err(e) = keymap.bind(table, key, &line) {
                 problems.push(e);
             }
@@ -117,7 +118,7 @@ impl App {
 
     /// `bind-key` / `unbind-key`: changes this keymap and records the binding in the session, so
     /// terminals attaching later have it too.
-    pub(super) async fn bind_key(&mut self, table: keymap::Table, key: &str, line: &str) -> Flow {
+    pub(super) async fn bind_key(&mut self, table: Table, key: &str, line: &str) -> Flow {
         if let Err(e) = self.keymap.bind(table, key, line) {
             return self.say(e);
         }

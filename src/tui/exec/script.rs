@@ -1,8 +1,8 @@
 //! Script commands: hooks, command aliases and `source-file`. The shell and channel commands
 //! run as sequences, see `sequence`.
+use crate::command::{Command, ScriptCommand, parse_scoped};
 use crate::protocol::{Request, Response, ScriptRequest};
 use crate::tui::app::{App, Flow};
-use crate::tui::command::{Command, ScriptCommand, parse_scoped};
 
 const MAX_SOURCE_DEPTH: usize = 16;
 

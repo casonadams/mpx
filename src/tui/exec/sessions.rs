@@ -1,7 +1,7 @@
 //! Sessions, the session environment and the attached clients.
+use crate::command::{ClientCommand, EnvCommand, SessionCommand};
 use crate::ipc;
 use crate::tui::app::{App, Flow};
-use crate::tui::command::{ClientCommand, EnvCommand, SessionCommand};
 use crate::tui::overlay::Overlay;
 use crate::tui::session::neighbor_session;
 

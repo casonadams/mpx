@@ -1,8 +1,8 @@
 //! Session switching and `[session:]pane` target resolution.
 use super::app::{App, Mode};
-use super::panes::neighbor;
 use crate::client::Client;
 use crate::ipc;
+use crate::layout::neighbor;
 
 /// Splits `session:pane` into its parts; a bare pane has no session.
 pub fn split_target(target: &str) -> (Option<&str>, &str) {

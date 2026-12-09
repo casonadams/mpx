@@ -15,8 +15,8 @@ mod spawn;
 mod window;
 
 use crate::client::Client;
+use crate::command::{Command, PaneCommand, WindowCommand, read_only_allowed};
 use crate::tui::app::{App, Flow, Mode};
-use crate::tui::command::{Command, PaneCommand, WindowCommand, read_only_allowed};
 use crate::tui::frame;
 use crate::tui::overlay::Overlay;
 

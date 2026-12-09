@@ -5,9 +5,9 @@ use std::time::{Duration, Instant};
 use crate::keys::{KeyCode, KeyEvent};
 
 use crate::clients::{self, ClientRow, DEFAULT_CLIENT_FORMAT};
+use crate::command::{ClientCommand, Command};
 use crate::format;
 use crate::layout::Rect;
-use crate::tui::command::{ClientCommand, Command};
 use crate::tui::overlay::nav::{Filter, ListState, route_list_key};
 use crate::tui::overlay::widgets::{self, Chrome, ListPanel, Span, printable};
 use crate::tui::overlay::{OverlayAction, OverlayCtx};

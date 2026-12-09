@@ -1,7 +1,7 @@
-use mpx::tui::command::{Command, PopupCommand, parse};
-use mpx::tui::placement::{Extent, Offset};
+use mpx::command::{Command, PopupCommand, parse};
+use mpx::command::{Extent, Offset};
 
-fn popup(line: &str) -> mpx::tui::popup::PopupOpts {
+fn popup(line: &str) -> mpx::command::PopupOpts {
     match parse(line) {
         Ok(Command::Popup(PopupCommand::Display(opts))) => opts,
         other => panic!("`{line}` should be a popup, got {other:?}"),

@@ -1,7 +1,7 @@
 //! `mpx import-tmux` conversion of a tmux config.
+use mpx::command::{Command, PaneCommand, WindowCommand, parse};
 use mpx::config::{BorderStyle, Config, Justify, StatusPosition};
 use mpx::import_tmux::{Converted, convert};
-use mpx::tui::command::{Command, PaneCommand, WindowCommand, parse};
 use mpx::tui::keymap;
 
 const SAMPLE: &str = r##"# mpx-style tmux.conf used by the import tests

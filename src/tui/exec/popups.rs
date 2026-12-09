@@ -1,11 +1,10 @@
 //! What opens over the panes: the pane numbers, the clock, popups and menus.
+use crate::command::{MenuItem, Offset, PopupCommand, PopupOpts};
 use crate::daemon::plan;
 use crate::tui::app::{App, Flow, Mode};
-use crate::tui::command::PopupCommand;
 use crate::tui::frame;
-use crate::tui::menu::{MenuItem, MenuState};
-use crate::tui::placement::Offset;
-use crate::tui::popup::{PopupOpts, PopupState};
+use crate::tui::menu::MenuState;
+use crate::tui::popup::PopupState;
 use crate::tui::session::split_target;
 use std::time::{Duration, Instant};
 

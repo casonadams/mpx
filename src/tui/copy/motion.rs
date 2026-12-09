@@ -1,59 +1,11 @@
-//! Cursor and scroll motions: the `Motion` commands, word movement over the whole history, and
-//! character jumps within a line.
+//! Cursor and scroll motions over the whole history and character jumps within a line.
+use crate::command::Motion;
 use crate::vt::grid::Grid;
 
 use super::{CopyState, PaneSize, SelectionKind};
 
 const WORD: usize = 4;
 const PAGE: usize = 15;
-
-/// A cursor or scroll move. tmux's `cursor-*`, `*-line`, `*-word`, page and history commands map
-/// onto these, and so do the keys of the default tables.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Motion {
-    Left,
-    Right,
-    Up,
-    Down,
-    LineStart,
-    LineEnd,
-    BackToIndentation,
-    /// `next-word` and `next-space` (`big`: the blank-separated kind of word).
-    NextWord {
-        big: bool,
-    },
-    /// `previous-word` and `previous-space`.
-    PreviousWord {
-        big: bool,
-    },
-    /// `next-word-end` and `next-space-end`.
-    NextWordEnd {
-        big: bool,
-    },
-    /// mpx's own `w` and `b` (and emacs `M-f`, `M-b`): four columns along the line.
-    FourForward,
-    FourBack,
-    TopLine,
-    MiddleLine,
-    BottomLine,
-    HistoryTop,
-    HistoryBottom,
-    PageUp,
-    PageDown,
-    HalfPageUp,
-    HalfPageDown,
-    ScrollUp,
-    ScrollDown,
-    /// `goto-line n`: line `n` of the history, counted from its top (the oldest line is 0).
-    GotoLine(usize),
-    /// `jump-forward` / `jump-backward` to a character of the cursor's line; `to` stops just short
-    /// of it (`jump-to-forward`, `jump-to-backward`).
-    Jump {
-        forward: bool,
-        to: bool,
-        ch: char,
-    },
-}
 
 /// How a character groups with its neighbours for word motions: blanks separate, `-_@` separate
 /// words (tmux's default `word-separators`), anything else is a word.

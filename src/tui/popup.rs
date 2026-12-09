@@ -14,31 +14,11 @@ use super::ansi;
 use super::app::Mode;
 use super::canvas::write_sgr;
 use super::overlay::widgets::{draw_box, inner};
-use super::placement::{Extent, Offset};
+use crate::command::PopupOpts;
 use crate::keys::{KeyEvent, KeyPolicy, encode_key};
 use crate::layout::geometry::Rect;
 use crate::node::input_gate::InputGate;
 use crate::vt::VtScreen;
-
-/// `display-popup` options after parsing. The size defaults to 80% of the screen in each direction,
-/// centred.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct PopupOpts {
-    pub width: Extent,
-    pub height: Extent,
-    pub x: Offset,
-    pub y: Offset,
-    /// `-E`: close as soon as the command exits.
-    pub close_on_exit: bool,
-    /// `-T`: text on the top border.
-    pub title: Option<String>,
-    /// `-d`, or the working directory of `target`; the TUI's own when neither is known.
-    pub cwd: Option<String>,
-    /// `-t`: the pane whose directory the popup starts in.
-    pub target: Option<String>,
-    /// Shell command the popup runs through the shell; the shell itself when `None`.
-    pub command: Option<String>,
-}
 
 /// What the command on the popup's pty sends to the TUI.
 #[derive(Debug, Clone, PartialEq, Eq)]

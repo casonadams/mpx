@@ -2,7 +2,7 @@
 use std::collections::HashMap;
 
 use crate::client::Client;
-use crate::layout::{Divider, Rect, WindowTab};
+use crate::layout::{Divider, Rect, WindowTab, neighbor};
 use crate::protocol::{NodeInfo, Side};
 use crate::vt::{Grid, VtScreen};
 
@@ -211,20 +211,6 @@ pub fn find_directional(
 pub fn neighbor_pane(panes: &[PaneRect], active: &str, next: bool) -> Option<String> {
     let idx = panes.iter().position(|(name, ..)| name == active)?;
     neighbor(panes, idx, next).map(|(name, ..)| name.clone())
-}
-
-/// The item after (`next`) or before the one at `idx`, wrapping around; none without another.
-pub fn neighbor<T>(items: &[T], idx: usize, next: bool) -> Option<&T> {
-    (items.len() > 1).then(|| &items[wrap_step(idx, items.len(), next)])
-}
-
-/// The index after (`next`) or before `idx` in a list of `len` items, wrapping around.
-pub fn wrap_step(idx: usize, len: usize, next: bool) -> usize {
-    if next {
-        (idx + 1) % len
-    } else {
-        (idx + len - 1) % len
-    }
 }
 
 /// Panes whose cell size differs from the last size sent to the daemon, as `(name, cols, rows)`.

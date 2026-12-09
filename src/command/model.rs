@@ -1,14 +1,58 @@
 //! The typed commands: what a parsed command line becomes.
+use super::copy::CopyAction;
+use super::placement::Offset;
+use super::popup::{MenuItem, PopupOpts};
 use crate::protocol::{
     ChannelOp, EnvChange, LayoutPreset, LinkOpts, PasteBufferOpts, ResizeOpts, Side, UnlinkOpts,
 };
-use crate::tui::copy::CopyAction;
-use crate::tui::keymap::Table;
-use crate::tui::menu::MenuItem;
-use crate::tui::placement::Offset;
-use crate::tui::popup::PopupOpts;
-use crate::tui::prompt::PromptKind;
 use crate::vt::capture::CaptureSpec;
+
+/// A key table: the prefix table, the root table (keys without the prefix), or one of the two
+/// copy-mode tables (`copy-mode-vi` for `mode-keys vi`, `copy-mode` for `mode-keys emacs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Table {
+    Prefix,
+    Root,
+    CopyVi,
+    CopyEmacs,
+}
+
+impl Table {
+    /// tmux's name for the table, as `bind-key -T` and `list-keys -T` spell it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Prefix => "prefix",
+            Self::Root => "root",
+            Self::CopyVi => "copy-mode-vi",
+            Self::CopyEmacs => "copy-mode",
+        }
+    }
+
+    /// The table `name` names, or `None` for an unknown name.
+    pub fn from_name(name: &str) -> Option<Self> {
+        [Self::Prefix, Self::Root, Self::CopyVi, Self::CopyEmacs]
+            .into_iter()
+            .find(|table| table.name() == name)
+    }
+
+    pub fn is_copy(self) -> bool {
+        matches!(self, Self::CopyVi | Self::CopyEmacs)
+    }
+}
+
+/// What a prompt's Tab completes, as `command-prompt -T` names it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PromptKind {
+    /// Command names (the default).
+    #[default]
+    Command,
+    /// Accepted for tmux compatibility; nothing to complete.
+    Search,
+    /// Accepted for tmux compatibility; nothing to complete.
+    Target,
+    /// Window names.
+    WindowTarget,
+}
 
 /// The options of `copy-mode`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

@@ -1,4 +1,12 @@
-use mpx::layout::Rect;
+use mpx::layout::{Rect, wrap_step};
+
+#[test]
+fn wrap_step_moves_one_place_and_wraps_at_both_ends() {
+    assert_eq!(wrap_step(0, 3, true), 1);
+    assert_eq!(wrap_step(2, 3, true), 0);
+    assert_eq!(wrap_step(0, 3, false), 2);
+    assert_eq!(wrap_step(1, 3, false), 0);
+}
 
 /// The (start, length) of `rect` along the split axis.
 fn along(rect: &Rect, horizontal: bool) -> (u16, u16) {

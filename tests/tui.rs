@@ -1,9 +1,7 @@
 mod tui {
-    mod alias;
     mod ansi;
     mod app;
     mod canvas;
-    mod command;
     mod copy;
     mod copy_commands;
     mod copy_emacs;
@@ -17,7 +15,6 @@ mod tui {
     mod overlay;
     mod panes;
     mod placement;
-    mod popup_cmds;
     mod prompt;
     mod render;
     mod status;

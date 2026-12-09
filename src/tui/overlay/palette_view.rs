@@ -4,8 +4,8 @@ use std::io::{self, Write};
 
 use crate::keys::{KeyCode, KeyEvent, KeyModifiers};
 
+use crate::command::{Command, PaletteTab, PaneCommand, SessionCommand, WindowCommand};
 use crate::layout::Rect;
-use crate::tui::command::{Command, PaletteTab, PaneCommand, SessionCommand, WindowCommand};
 use crate::tui::overlay::nav::{ListState, fuzzy_match, has_ctrl};
 use crate::tui::overlay::tree_view::{TreePane, TreeSession, TreeWindow, load_sessions};
 use crate::tui::overlay::widgets::{self, Span, Tone, fit, put_row};
@@ -29,15 +29,13 @@ static BUILTIN_ENTRIES: std::sync::LazyLock<Vec<BuiltinEntry>> = std::sync::Lazy
     BUILTIN_COMMANDS
         .iter()
         .filter_map(|&(cmd, title, shortcut, desc)| {
-            crate::tui::command::parse(cmd)
-                .ok()
-                .map(|command| BuiltinEntry {
-                    cmd,
-                    title,
-                    shortcut,
-                    desc,
-                    command,
-                })
+            crate::command::parse(cmd).ok().map(|command| BuiltinEntry {
+                cmd,
+                title,
+                shortcut,
+                desc,
+                command,
+            })
         })
         .collect()
 });
@@ -207,7 +205,7 @@ impl PaletteView {
         // If user typed an explicit raw command (e.g. starting with ':' or arbitrary valid command)
         let trimmed = query.trim_start_matches(':').trim();
         if !trimmed.is_empty()
-            && let Ok(cmd) = crate::tui::command::parse(trimmed)
+            && let Ok(cmd) = crate::command::parse(trimmed)
             && !BUILTIN_COMMANDS.iter().any(|(cmd, ..)| *cmd == trimmed)
         {
             items.push(PaletteItem {
@@ -347,7 +345,7 @@ impl PaletteView {
                 || fuzzy_match(query, &entry.key)
                 || fuzzy_match(query, &entry.command)
             {
-                let actions = crate::tui::command::parse(&entry.command)
+                let actions = crate::command::parse(&entry.command)
                     .map_or_else(|_| Vec::new(), |cmd| vec![cmd]);
                 items.push(PaletteItem {
                     title: entry.key.clone(),

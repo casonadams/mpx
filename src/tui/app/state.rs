@@ -6,12 +6,12 @@ use tokio::sync::mpsc::{self, UnboundedReceiver, unbounded_channel};
 use tokio::task::JoinHandle;
 
 use crate::client::Client;
+use crate::command::Command;
 use crate::config::Config;
 use crate::layout::geometry::Rect;
 use crate::protocol::{ClientInfo, NodeInfo, StreamEvent};
 use crate::session_log::SessionLog;
 use crate::tui::canvas::Canvas;
-use crate::tui::command::Command;
 use crate::tui::copy::CopyState;
 use crate::tui::job::Job;
 use crate::tui::keymap::Keymap;

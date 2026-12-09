@@ -1,7 +1,7 @@
 use mpx::keys::{KeyCode, KeyEvent, KeyModifiers};
 
-use mpx::tui::menu::{MenuAction, MenuItem, MenuState};
-use mpx::tui::placement::Offset;
+use mpx::command::{MenuItem, Offset};
+use mpx::tui::menu::{MenuAction, MenuState};
 
 fn item(name: &str, key: &str, line: &str) -> MenuItem {
     MenuItem {

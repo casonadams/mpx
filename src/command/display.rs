@@ -1,9 +1,9 @@
 //! Display and prompt commands: the status-row message, panes numbering, the clock, the tree and
 //! palette overlays, `command-prompt` and `confirm-before`.
+use super::PromptKind;
 use super::model::{Command, PaletteTab, PromptSpec};
 use super::opts::{Operands, Spec, TARGET, with_opts};
 use super::{Scope, parse_scoped_in};
-use crate::tui::prompt::PromptKind;
 
 const DISPLAY_MESSAGE: Spec = Spec::until_operand(&["-p"], &[]);
 const DISPLAY_PANES: Spec = Spec::flags(&[], &["-d"]);

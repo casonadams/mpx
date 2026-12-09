@@ -1,6 +1,6 @@
 //! Overlays, the command prompt, confirmations and the message log.
+use crate::command::{Command, PaletteTab, PromptSpec};
 use crate::tui::app::{App, Flow, Mode};
-use crate::tui::command::{Command, PaletteTab, PromptSpec};
 use crate::tui::overlay::{Overlay, OverlayCtx, PaletteView};
 use crate::tui::prompt::{self, PromptRun, Question};
 use std::collections::VecDeque;

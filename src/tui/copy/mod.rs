@@ -1,18 +1,16 @@
 //! Copy (vi-style visual) mode: cursor, scroll, selection, search and yank.
-mod action;
 mod apply;
 mod motion;
 mod search;
 mod selection;
 mod view;
 
-pub use action::{CopyAction, CopyWhat, parse_copy_command};
 pub use apply::{apply_action, apply_bound_key, apply_key};
-pub use motion::Motion;
 pub use search::{find_next_match, line_matches};
 pub use selection::{SelectionRow, char_selection_text};
 
 use super::prompt::PromptState;
+use crate::command::SearchDirection;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SelectionKind {
@@ -22,28 +20,6 @@ pub enum SelectionKind {
     Line,
     /// `rectangle-toggle`: a selection covering the rectangle between its corners.
     Rectangle,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SearchDirection {
-    Up,
-    Down,
-}
-
-impl SearchDirection {
-    pub fn opposite(self) -> Self {
-        match self {
-            Self::Up => Self::Down,
-            Self::Down => Self::Up,
-        }
-    }
-
-    pub fn prompt_char(self) -> char {
-        match self {
-            Self::Up => '?',
-            Self::Down => '/',
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

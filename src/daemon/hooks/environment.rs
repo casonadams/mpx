@@ -1,8 +1,8 @@
 //! Session environment and session commands.
 
 use super::{Tx, session_req, unavailable};
+use crate::command::{EnvCommand, SessionCommand};
 use crate::protocol::SessionRequest;
-use crate::tui::command::{EnvCommand, SessionCommand};
 
 pub(super) async fn environment(tx: &Tx, command: EnvCommand) -> Result<(), String> {
     let req = match command {
