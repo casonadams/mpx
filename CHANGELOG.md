@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.5.0](https://github.com/casonadams/mpx/compare/v0.4.1...v0.5.0) (2026-12-15)
+
+
+### Features
+
+* add Rex-compatible SSH sessions and a native NSH desktop ([f3aa362](https://github.com/casonadams/mpx/commit/f3aa362662e9a58da1f42a1ee7a408be0b325b76))
+
+
+### Bug Fixes
+
+* keep Linux PTY setup and Rex tests portable ([bc83b33](https://github.com/casonadams/mpx/commit/bc83b33aa6b2e81f7923c7f39f792b12e7f6b861))
+
+
+### Miscellaneous Chores
+
+* release 0.5.0 ([9ee700a](https://github.com/casonadams/mpx/commit/9ee700ad910eeaa2b0fa64db2b00222bdc2cd667))
+
 ## [0.4.1](https://github.com/casonadams/mpx/compare/v0.4.0...v0.4.1) (2026-12-09)
 
 

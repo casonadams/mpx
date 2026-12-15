@@ -1,6 +1,6 @@
 [package]
 name = "mpx"
-version = "0.4.1"
+version = "0.5.0"
 default-run = "mpx"
 edition = "2024"
 rust-version = "1.95"
