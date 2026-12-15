@@ -128,9 +128,10 @@ async fn focus_reports_survive_output_beyond_what_the_log_keeps() {
         let mut config = Config::default();
         config.terminal.focus_events = true;
         config.session.scrollback_lines = 1;
-        let script = format!(
-            r"printf '\033[?1004h\n\n'; head -c {RING_CAPACITY} /dev/zero | tr '\0' x; {ECHO}"
-        );
+        // NUL padding counts toward eviction without wrapping or painting
+        // two million glyphs before the terminal can attach.
+        let script =
+            format!(r"printf '\033[?1004h\n\n'; head -c {RING_CAPACITY} /dev/zero; {ECHO}");
         let sandbox = Sandbox::new();
         sandbox.serve(SESSION, &config).await;
         let mut probe = connect(&sandbox.endpoint(SESSION)).await;

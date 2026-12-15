@@ -6,6 +6,7 @@ use std::time::Duration;
 use super::support::{connect, pty, start};
 use mpx::client::Client;
 use mpx::protocol::StreamEvent;
+use tokio::time::{Instant, timeout, timeout_at};
 
 async fn produced(client: &mut Client, name: &str) -> u64 {
     client
@@ -15,11 +16,38 @@ async fn produced(client: &mut Client, name: &str) -> u64 {
         .1
 }
 
+/// Start the observation window at the first delivered event. From here on
+/// the reader stops draining the channel. Finish before the daemon would
+/// automatically release a stuck terminal.
+async fn stop_reading(rx: &mut tokio::sync::mpsc::Receiver<StreamEvent>) -> Instant {
+    timeout(Duration::from_millis(650), rx.recv())
+        .await
+        .expect("subscriber did not receive an event")
+        .expect("subscription ended early");
+    Instant::now() + Duration::from_millis(mpx::node::pacing::PACE_STUCK_MS)
+}
+
+/// Require the same amount of output even on a busy ConPTY runner.
+async fn assert_flowing(client: &mut Client, before: u64, deadline: Instant, reason: &str) {
+    let mut after = before;
+    let progress = timeout_at(deadline, async {
+        loop {
+            after = produced(client, "flood").await;
+            if after - before > 256 * 1024 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    assert!(progress.is_ok(), "{reason}: {before} -> {after}");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_terminal_that_falls_behind_paces_a_flood_until_it_detaches() {
     let daemon = start().await;
     let mut client = connect(&daemon.endpoint).await;
-    let (tx, _held) = tokio::sync::mpsc::channel(1);
+    let (tx, mut held) = tokio::sync::mpsc::channel(1);
     let terminal = connect(&daemon.endpoint).await;
     let attached = tokio::spawn(async move {
         let _ = terminal
@@ -36,10 +64,15 @@ async fn a_terminal_that_falls_behind_paces_a_flood_until_it_detaches() {
         .await
         .expect("spawn flood");
 
+    let deadline = stop_reading(&mut held).await;
     tokio::time::sleep(Duration::from_millis(250)).await;
     let paced = produced(&mut client, "flood").await;
     tokio::time::sleep(Duration::from_millis(200)).await;
     let still = produced(&mut client, "flood").await;
+    assert!(
+        !held.is_empty() && !held.is_closed(),
+        "terminal must be stalled"
+    );
     assert!(
         still - paced < 64 * 1024,
         "output kept flowing to a terminal that is not reading: {paced} -> {still}"
@@ -47,12 +80,13 @@ async fn a_terminal_that_falls_behind_paces_a_flood_until_it_detaches() {
 
     attached.abort();
     let _ = attached.await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    let freed = produced(&mut client, "flood").await;
-    assert!(
-        freed - still > 256 * 1024,
-        "the pane must run free once the terminal detaches: {still} -> {freed}"
-    );
+    assert_flowing(
+        &mut client,
+        still,
+        deadline,
+        "the pane must run free once the terminal detaches",
+    )
+    .await;
     client.kill("flood").await.expect("kill flood");
 }
 
@@ -60,7 +94,7 @@ async fn a_terminal_that_falls_behind_paces_a_flood_until_it_detaches() {
 async fn a_session_wide_reader_that_is_not_a_terminal_never_paces_the_panes() {
     let daemon = start().await;
     let mut client = connect(&daemon.endpoint).await;
-    let (tx, _held) = tokio::sync::mpsc::channel(1);
+    let (tx, mut held) = tokio::sync::mpsc::channel(1);
     let reader = connect(&daemon.endpoint).await;
     let reading = tokio::spawn(async move {
         let _ = reader
@@ -77,13 +111,19 @@ async fn a_session_wide_reader_that_is_not_a_terminal_never_paces_the_panes() {
         .await
         .expect("spawn flood");
 
+    let deadline = stop_reading(&mut held).await;
     tokio::time::sleep(Duration::from_millis(250)).await;
     let before = produced(&mut client, "flood").await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    let after = produced(&mut client, "flood").await;
+    assert_flowing(
+        &mut client,
+        before,
+        deadline,
+        "a stalled event reader must not stall the panes",
+    )
+    .await;
     assert!(
-        after - before > 256 * 1024,
-        "a stalled event reader loses events instead of stalling the panes: {before} -> {after}"
+        !held.is_empty() && !held.is_closed(),
+        "reader must be stalled"
     );
     reading.abort();
     client.kill("flood").await.expect("kill flood");
