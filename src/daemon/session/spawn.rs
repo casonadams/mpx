@@ -44,19 +44,27 @@ impl Session {
             Some(cwd) => Some(cwd),
             None => self.anchor_cwd(anchor).await.or_else(current_dir),
         };
-        // Placed first, so the pane starts at the size it takes in the layout; a pane that fails
-        // to start leaves the layout as it was.
-        let before = self.workspace.clone();
-        self.place(&name, place)?;
-        let size = self.pane_size(&name);
-        let handle = match self.spawn_pane(&name, id, &opts, cwd, Vec::new(), size) {
-            Ok(handle) => handle,
-            Err(e) => {
-                self.workspace = before;
-                return Err(e);
+        // A new window has no manual size or dividers. Spawn at the
+        // session's full size before installing it, so failure leaves
+        // every existing window alone without copying the workspace.
+        let handle = if matches!(place, Placement::Window { .. }) {
+            let size = self.window_size(self.requested);
+            let handle = self.spawn_pane(&name, id, &opts, cwd, Vec::new(), size)?;
+            self.place(&name, place)?;
+            handle
+        } else {
+            // A split needs the proposed geometry before starting its PTY.
+            let before = self.workspace.clone();
+            self.place(&name, place)?;
+            let size = self.pane_size(&name);
+            match self.spawn_pane(&name, id, &opts, cwd, Vec::new(), size) {
+                Ok(handle) => handle,
+                Err(e) => {
+                    self.workspace = before;
+                    return Err(e);
+                }
             }
         };
-
         self.next_pane_id += 1;
         self.register(name.clone(), handle, opts);
         self.info_of(&name, true).await
@@ -127,7 +135,8 @@ impl Session {
     /// Fills in the program of a pane started without a command: the session's `default-command`
     /// through the default shell, or the default shell itself.
     pub(super) fn resolve_command(&self, opts: &mut SpawnOpts) {
-        if !opts.command.is_empty() {
+        if !opts.command.is_empty() || opts.startup.as_deref().is_some_and(|s| s.display.is_some())
+        {
             return;
         }
         let env_shell = std::env::var("SHELL").ok();
@@ -168,8 +177,32 @@ impl Session {
             name,
             id,
         };
-        let (mut extra, env_remove) = self.stores.spawn_environment();
+        let (mut extra, mut env_remove) = self.stores.spawn_environment();
+        let startup = opts.startup.as_deref();
+        if let Some(start) = startup {
+            extra.retain(|(key, _)| !start.unset.contains(key));
+            env_remove.extend(start.unset.iter().cloned());
+        }
         extra.extend(opts.env.iter().cloned());
+        if let Some(start) = startup.filter(|s| !s.path_prepend.is_empty()) {
+            let path = extra
+                .iter()
+                .rev()
+                .find(|(k, _)| k == "PATH")
+                .map(|(_, v)| v.clone())
+                .or_else(|| {
+                    (!env_remove.iter().any(|k| k == "PATH"))
+                        .then(|| std::env::var("PATH").ok())
+                        .flatten()
+                });
+            let value = plan::prepend_path(&start.path_prepend, path.as_deref())?;
+            extra.push(("PATH".to_string(), value));
+        }
+        crate::rex::program::environment(
+            &mut extra,
+            &mut env_remove,
+            opts.pty && self.config.session.restore,
+        )?;
         let spec = SpawnSpec {
             name: name.to_string(),
             id,
@@ -182,13 +215,20 @@ impl Session {
             scrollback: self.config.session.scrollback_lines,
             restored,
             size,
+            cell: startup.and_then(|s| s.cell),
         };
         let ctx = PaneCtx {
             notify: Arc::clone(&self.notifier),
             relay: Arc::clone(&self.relay),
             pacing: Arc::clone(&self.pacing),
         };
-        pane::spawn(spec, opts.pty, ctx).map_err(|e| e.to_string())
+        if let Some(display) = startup.and_then(|s| s.display) {
+            return Ok(pane::display(spec, display, ctx));
+        }
+        let theme = startup
+            .and_then(|s| s.theme.clone())
+            .or_else(|| self.shared_restore.is_some().then(Default::default));
+        pane::spawn_with_theme(spec, opts.pty, ctx, theme).map_err(|e| e.to_string())
     }
 
     /// Restarts a pane's process in its place (tmux `respawn-pane`): the pane keeps its name and
@@ -228,6 +268,9 @@ impl Session {
             return Err(format!("pane %{old_id} still active"));
         }
         let mut opts = entry.opts.clone();
+        if opts.startup.as_deref().is_some_and(|s| s.display.is_some()) {
+            return Err("cannot respawn a display pane".into());
+        }
         if let Some(argv) = command.filter(|argv| !argv.is_empty()) {
             let mut argv = argv.into_iter();
             opts.command = argv.next().unwrap_or_default();

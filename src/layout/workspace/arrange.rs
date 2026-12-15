@@ -3,6 +3,48 @@ use crate::layout::geometry::Rect;
 use crate::layout::tree::{Divider, LayoutPreset, Side};
 
 impl Workspace {
+    /// Find the common split of the two panes. Keep each subtree intact
+    /// when exchanging its sides, including focus and pane identifiers.
+    pub fn set_border(
+        &mut self,
+        before: &str,
+        after: &str,
+        axis: crate::layout::Direction,
+        fraction: f32,
+        reverse: bool,
+    ) -> Result<(), String> {
+        use crate::layout::LayoutNode;
+        if !(fraction > 0.0 && fraction < 1.0) {
+            return Err("split ratio must be greater than 0 and less than 1".into());
+        }
+        let mut root = self
+            .windows
+            .iter_mut()
+            .find(|w| w.contains(before) && w.contains(after))
+            .and_then(|w| w.root.as_mut());
+        while let Some(LayoutNode::Split {
+            direction,
+            ratio,
+            left,
+            right,
+        }) = root
+        {
+            match (left.has_leaf(before), left.has_leaf(after)) {
+                (true, true) => root = Some(left),
+                (false, false) => root = Some(right),
+                (true, false) if *direction == axis => {
+                    if reverse {
+                        std::mem::swap(left, right);
+                    }
+                    *ratio = fraction;
+                    return Ok(());
+                }
+                _ => break,
+            }
+        }
+        Err("panes do not share this border".into())
+    }
+
     /// Applies a preset to the active window; `None` cycles.
     pub fn select_layout(&mut self, preset: Option<LayoutPreset>) -> bool {
         self.in_active_window(|win| win.select_layout(preset))
@@ -21,6 +63,20 @@ impl Workspace {
     /// Unzooms the active window.
     pub fn unzoom(&mut self) {
         self.in_active_window(|win| win.zoomed = false);
+    }
+
+    /// Non-selecting zoom. Refuse a stale pane target if another client
+    /// changed the window focus after the caller read its layout.
+    pub fn zoom_focused(&mut self, pane: &str, on: Option<bool>) -> bool {
+        let Some(win) = self
+            .window_of(pane)
+            .and_then(|pos| self.window_at_mut(pos))
+            .filter(|w| w.focused.as_deref() == Some(pane))
+        else {
+            return false;
+        };
+        win.zoomed = on.unwrap_or(!win.zoomed);
+        true
     }
 
     /// Whether the window holding `target` (the active window when `None`) is zoomed.

@@ -93,9 +93,10 @@ fn split_with_ratio_gives_new_pane_its_share() {
 
 #[test]
 fn split_unknown_target_changes_nothing() {
-    let mut node = LayoutNode::leaf("a".to_string());
-    assert!(!node.split_leaf("zzz", "b".to_string(), Direction::Vertical));
-    assert_eq!(node.all_leaves(), vec!["a".to_string()]);
+    let original = LayoutNode::leaf("a".into());
+    let mut tree = original.clone();
+    assert!(!tree.split_leaf("zzz", "b".into(), Direction::Vertical));
+    assert_eq!(tree, original);
 }
 
 #[test]
@@ -209,4 +210,23 @@ fn removing_from_a_nested_split_keeps_the_ratio_of_the_splits_left() {
             right: Box::new(LayoutNode::leaf("c".to_string())),
         })
     );
+}
+
+#[test]
+fn filtering_nested_panes_preserves_surviving_ratios_and_layout_order() {
+    let mut tree = LayoutNode::leaf("header".into());
+    assert!(tree.split_leaf_with("header", "right".into(), Direction::Vertical, 0.35));
+    let before = tree.clone();
+    assert!(tree.split_leaf("header", "left".into(), Direction::Horizontal));
+    assert!(tree.split_leaf("right", "tail".into(), Direction::Horizontal));
+    assert!(tree.split_leaf("left", "temp".into(), Direction::Vertical));
+    assert_eq!(
+        tree.leaves().collect::<Vec<_>>(),
+        ["header", "left", "temp", "right", "tail"]
+    );
+    let restored = tree
+        .retain_leaves(&mut |name| matches!(name, "header" | "right"))
+        .unwrap();
+    assert_eq!(restored, before);
+    assert!(restored.retain_leaves(&mut |_| false).is_none());
 }

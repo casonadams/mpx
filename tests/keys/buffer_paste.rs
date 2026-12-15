@@ -40,3 +40,20 @@ fn an_end_marker_inside_the_text_cannot_end_the_paste_early() {
     let out = paste_buffer_bytes("a\x1b[201~b", None, false, true, &TermModes::default());
     assert_eq!(out, b"\x1b[200~ab\x1b[201~");
 }
+
+#[test]
+fn terminal_text_paste_keeps_bracketed_line_endings_without_interpreting_input_controls() {
+    use mpx::keys::terminal_paste;
+    let mut modes = TermModes::default();
+    assert_eq!(terminal_paste("a\nb\r\nc", &modes), b"a\rb\r\rc");
+    modes.bracketed_paste = true;
+    assert_eq!(
+        terminal_paste("a\nb\r\nc", &modes),
+        b"\x1b[200~a\nb\r\nc\x1b[201~"
+    );
+    assert_eq!(
+        terminal_paste("λ\t\x1b[201~\0\x03\x7f", &modes),
+        "\x1b[200~λ\t [201~   \x1b[201~".as_bytes()
+    );
+    assert!(terminal_paste("", &modes).is_empty());
+}

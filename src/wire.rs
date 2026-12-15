@@ -19,6 +19,10 @@ const OUTPUT_HEADER: usize = 1 + 2 + 8 + 8;
 /// Longest frame either side accepts.
 pub const MAX_FRAME: usize = 64 * 1024 * 1024;
 
+/// Short-lived CLI connections typically send two small requests. Grow
+/// these buffers for long replies and streams only when the peer uses them.
+pub const INITIAL_CAPACITY: usize = 512;
+
 /// The codec for the newline-delimited JSON of the protocol. A line longer than `MAX_FRAME` is an
 /// error, so a peer that never sends a newline cannot make the reader buffer without bound.
 pub fn line_codec() -> LinesCodec {

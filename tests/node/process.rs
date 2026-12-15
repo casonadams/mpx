@@ -1,6 +1,6 @@
 use mpx::node::process::{
     Identity, basename, detection_names, foreground_name, is_runtime, parse_cmdline,
-    parse_procargs2,
+    parse_procargs2, procargs_environment,
 };
 
 fn id(comm: Option<&str>, argv: &[&str]) -> Identity {
@@ -22,6 +22,12 @@ fn cmdline_splits_on_nul() {
         parse_cmdline(raw),
         vec!["node", "/opt/tools/claude", "--resume"]
     );
+    assert!(parse_cmdline(b"").is_empty());
+    assert_eq!(
+        parse_cmdline(b"app\0--label\0\0--save\0\0"),
+        ["app", "--label", "", "--save", ""]
+    );
+    assert_eq!(parse_cmdline(b"app\0last"), ["app", "last"]);
 }
 
 #[test]
@@ -38,6 +44,18 @@ fn procargs2_skips_argc_exec_path_and_padding() {
 #[test]
 fn procargs2_rejects_truncated_blobs() {
     assert_eq!(parse_procargs2(&[1, 0]), None);
+}
+
+#[test]
+fn environment_skips_empty_arguments_and_assignment_lookalikes() {
+    let mut blob = 3_i32.to_ne_bytes().to_vec();
+    blob.extend_from_slice(b"/bin/tool\0\0tool\0\0PATH=/argv");
+    assert_eq!(procargs_environment(&blob), None);
+    blob.extend_from_slice(b"\0PATH=/bin\0USER=joe\0");
+    assert_eq!(
+        procargs_environment(&blob),
+        Some(&b"PATH=/bin\0USER=joe\0"[..])
+    );
 }
 
 #[test]

@@ -42,8 +42,9 @@ async fn a_socket_dir_is_created_owner_only() {
     let root = private_root();
     let dir = root.path().join("mpx");
     let endpoint = dir.join("0.sock");
-    assert!(IpcListener::bind(endpoint.to_str().unwrap()).is_ok());
+    let _listener = IpcListener::bind(endpoint.to_str().unwrap()).unwrap();
     assert_eq!(mode_of(&dir), 0o700);
+    assert_eq!(mode_of(&endpoint), 0o600);
 }
 
 #[tokio::test]
@@ -110,4 +111,23 @@ fn an_endpoint_past_the_unix_socket_path_limit_is_refused() {
     let long = endpoint_in(dir, &"s".repeat(200));
     let err = check_endpoint(&long).unwrap_err();
     assert!(err.contains("shorter session name"), "{err}");
+}
+
+#[tokio::test]
+async fn stale_socket_cleanup_preserves_files_and_symlinks_at_the_endpoint() {
+    let root = private_root();
+    let file = root.path().join("a.sock");
+    let link = root.path().join("b.sock");
+    std::fs::write(&file, "keep me").unwrap();
+    std::os::unix::fs::symlink(&file, &link).unwrap();
+    for path in [&file, &link] {
+        assert!(IpcListener::bind(path.to_str().unwrap()).is_err());
+        assert_eq!(std::fs::read(path).unwrap(), b"keep me");
+    }
+    assert!(link.is_symlink());
+
+    let stale = root.path().join("c.sock");
+    drop(std::os::unix::net::UnixListener::bind(&stale).unwrap());
+    let replacement = IpcListener::bind(stale.to_str().unwrap()).unwrap();
+    assert!(std::os::unix::net::UnixStream::connect(replacement.path()).is_ok());
 }

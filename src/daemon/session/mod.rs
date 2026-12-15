@@ -8,6 +8,8 @@
 mod answer;
 mod buffers;
 mod events;
+pub(crate) mod exchange;
+mod layout_edit;
 mod lifecycle;
 mod node;
 mod panes;
@@ -56,7 +58,10 @@ pub(super) type Reply<T> = oneshot::Sender<T>;
 
 /// Whether a pane notice relays output, which pacing counts while it waits in the mailbox.
 fn is_output(notice: &PaneNotice) -> bool {
-    matches!(notice, PaneNotice::Event(StreamEvent::Output { .. }))
+    matches!(
+        notice,
+        PaneNotice::Event(StreamEvent::Output { .. } | StreamEvent::Reported { .. })
+    )
 }
 
 /// Sends `req` to the session as `origin`, answering with the session's response, or with why none
@@ -89,6 +94,12 @@ pub(super) enum Origin {
 
 /// Messages to the session actor.
 pub(super) enum SessionMsg {
+    #[cfg(unix)]
+    DirectKeys {
+        keys: Box<super::direct_render::Keys>,
+        reply: Reply<bool>,
+    },
+    Exchange(Box<exchange::Exchange>),
     /// A request the session answers by itself.
     Req {
         req: Box<Request>,
@@ -141,6 +152,10 @@ pub(super) enum SessionMsg {
 
 /// Messages of the hooks and the scripts they run, apart from requests.
 pub(super) enum HookMsg {
+    /// Run the close hook while the actor can still serve its requests.
+    Closing {
+        reply: Reply<Option<tokio::task::JoinHandle<()>>>,
+    },
     /// `wait-for`: answers when the channel allows it; `Wait` and `Lock` may keep waiting.
     Channel {
         channel: String,
@@ -171,6 +186,7 @@ pub(super) enum HookMsg {
 
 /// Everything the session needs at startup.
 pub(super) struct Boot {
+    pub mode: super::SessionMode,
     pub session: String,
     pub endpoint: String,
     pub config: Config,
@@ -180,12 +196,17 @@ pub(super) struct Boot {
     pub pacing: Arc<Pacing>,
 }
 
+#[derive(Clone)]
 struct Entry {
+    started: std::time::Instant,
+    closing: bool,
     handle: PaneHandle,
     /// Spawn options the pane was started with.
     opts: SpawnOpts,
     /// The process has ended and the exit was processed.
     exited: bool,
+    /// Avoid asking every terminal for resume reports on every save.
+    resume_reported: bool,
 }
 
 /// Where a new pane goes in the layout.
@@ -230,7 +251,10 @@ impl Next {
         match msg {
             SessionMsg::Req { req, .. } => format!("session request {}", debug_head(req)).into(),
             SessionMsg::Lookup { .. } => "session pane lookup".into(),
+            #[cfg(unix)]
+            SessionMsg::DirectKeys { .. } => "session keyboard input".into(),
             SessionMsg::Kill { .. } => "session kill".into(),
+            SessionMsg::Exchange(_) => "move live panes".into(),
             SessionMsg::KillWindow { .. } => "session kill-window".into(),
             SessionMsg::Shutdown { .. } => "session shutdown".into(),
             SessionMsg::Hook(_) => "session hook message".into(),
@@ -245,6 +269,7 @@ impl Next {
 }
 
 struct Session {
+    instance: String,
     session: String,
     endpoint: String,
     config: Config,
@@ -274,6 +299,8 @@ struct Session {
     scrollback: scrollback::ScrollbackWriter,
     stores: Stores,
     save_due: Option<Instant>,
+    durable: bool,
+    shared_restore: Option<crate::rex::resume::Restore>,
     shutting_down: bool,
     /// Set once the snapshot could not be loaded: the scrollback it named is then never pruned.
     keep_scrollback: bool,
@@ -287,6 +314,7 @@ fn configure_workspace(workspace: &mut Workspace, config: &Config) {
 /// Runs the session until every handle is gone.
 pub(super) async fn run(boot: Boot, mut rx: mpsc::UnboundedReceiver<SessionMsg>) {
     let Boot {
+        mode,
         session,
         endpoint,
         config,
@@ -311,7 +339,17 @@ pub(super) async fn run(boot: Boot, mut rx: mpsc::UnboundedReceiver<SessionMsg>)
     });
     let mut workspace = Workspace::new(session.clone());
     configure_workspace(&mut workspace, &config);
+    let (durable, shared_restore) = match mode {
+        super::SessionMode::Native => (true, None),
+        super::SessionMode::Shared { durable, restore } => {
+            workspace.preserve_zoom_on_switch();
+            (durable, Some(restore))
+        }
+    };
     let mut session = Session {
+        durable,
+        shared_restore,
+        instance: uuid::Uuid::now_v7().to_string(),
         session,
         endpoint,
         config,
@@ -364,6 +402,9 @@ pub(super) async fn run(boot: Boot, mut rx: mpsc::UnboundedReceiver<SessionMsg>)
             Next::Closed => break,
         }
         warn_if_slow(&what, started.elapsed());
+        if session.shutting_down {
+            break;
+        }
     }
 }
 

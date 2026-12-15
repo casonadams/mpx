@@ -64,7 +64,9 @@ async fn cursor_and_scrollback_are_reported_for_terminal_panes_only() {
 async fn scrollback_count_stays_exact_as_output_arrives_between_reads() {
     let daemon = start().await;
     let mut client = connect(&daemon.endpoint).await;
-    let script = "stty -echo; echo ready; while read line; do echo \"$line\"; done";
+    // Seeing a marker must mean its line feed has already scrolled the
+    // screen. A PTY can deliver an echo's trailing newline in a later read.
+    let script = r#"stty -echo; echo ready; while read line; do printf '\n%s' "$line"; done"#;
     client
         .spawn(pty("echo", "sh", &["-c", script]))
         .await

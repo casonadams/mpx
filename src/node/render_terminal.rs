@@ -82,7 +82,7 @@ impl RenderTerminal {
         })
     }
 
-    pub(super) fn running(&self) -> bool {
+    pub(crate) fn running(&self) -> bool {
         self.state() == State::Active
     }
 
@@ -98,7 +98,11 @@ impl RenderTerminal {
             .is_ok_and(|state| *state == State::Active)
     }
 
-    pub(super) async fn revoked(&self) {
+    pub(crate) fn display(&self) -> &File {
+        self.tty.get_ref()
+    }
+
+    pub(crate) async fn revoked(&self) {
         let _ = self
             .state
             .subscribe()

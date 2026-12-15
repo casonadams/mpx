@@ -64,8 +64,7 @@ impl App {
                 )
                 .filter(|_| !self.attachment.terminal.readonly)
                 {
-                    let text = String::from_utf8_lossy(&bytes);
-                    let _ = self.client.send_input(&name, &text).await;
+                    let _ = self.client.send_bytes(&name, bytes).await;
                     return Flow::Continue;
                 }
             }

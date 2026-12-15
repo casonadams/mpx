@@ -37,6 +37,7 @@ pub struct RunRequest {
 
 /// The node commands of the CLI, flattened into `Commands`.
 #[derive(Subcommand, Debug)]
+#[command(defer = true)]
 pub enum NodeCommands {
     /// Read or stream logs from a node
     Logs {
@@ -82,6 +83,7 @@ pub enum NodeCommands {
 
 /// The commands that send keys or text to a pane.
 #[derive(Subcommand, Debug)]
+#[command(defer = true)]
 pub enum NodeInputCommands {
     /// Send keys to a pane (tmux send-keys); key names such as Enter, C-c, or literal text with -l
     #[command(name = "send-keys")]
@@ -116,6 +118,7 @@ pub enum NodeInputCommands {
 
 /// The commands that end, wait on or snapshot a node.
 #[derive(Subcommand, Debug)]
+#[command(defer = true)]
 pub enum NodeControlCommands {
     /// Terminate a running node
     Kill {
@@ -220,6 +223,7 @@ pub fn spawn_opts(
     env: &[String],
 ) -> Result<SpawnOpts, String> {
     Ok(SpawnOpts {
+        startup: None,
         name: name.unwrap_or_else(|| default_node_name(&command)),
         command,
         args,

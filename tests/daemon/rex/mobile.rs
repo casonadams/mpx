@@ -1,0 +1,260 @@
+use super::*;
+
+#[tokio::test]
+async fn mobile_bootstrap_one_use_ticket_snapshot_live_output_resize_and_resume() {
+    timeout(LIMIT,async{
+        let dir=temp();
+        let server=Server::start(dir.path(),false).await;
+        let mut c=server.control().await;
+        let identity = c.call("server.whoami",json!({})).await.unwrap();
+        assert!(!identity["account"].as_str().unwrap().is_empty());
+        assert_eq!(identity["principal"]["transport"], "unix");
+        let (sid,_,bid)=create(&mut c).await;
+        let rejected=c.call("session.view",json!({"session_id":sid})).await.unwrap_err();
+        assert_eq!(rejected.status,409);
+        let reply=c.call("session.bootstrap",json!({"event_scope":"all","preferred_session_id":sid,
+            "data_tickets":[{"creator_name":CREATOR,"data_ref_id":"terminal","subprotocol":TERMINAL}]})).await.unwrap();
+        assert_eq!(reply["selected_session"]["view"]["session_id"],sid);
+        assert_eq!(reply["data_tickets"][0]["block_id"],bid);
+        let t=reply["data_tickets"][0]["ticket"].as_str().unwrap();
+        let mut stream=Data::connect(&server.endpoint,t,LIMIT).await.unwrap();
+        assert!(Data::connect(&server.endpoint,t,LIMIT).await.is_err());
+        let checkpoint=bytes_until(&mut stream,b"\"type\":\"resize\"").await;
+        assert!(checkpoint.starts_with(b"GHOSTSNP\x01\x00"));
+        let nonce=stream.nonce;
+        assert!(String::from_utf8_lossy(&checkpoint).contains(&format!("rex1;{nonce};")));
+        let owned=c.call("session.own_block",json!({"session_id":sid,"block_ids":[bid],"mode":"take"})).await.unwrap();
+        assert_eq!(owned["blocks"][0]["owner"],c.welcome["client"]["id"]);
+        term(&mut c,&sid,&bid,"resize",json!({"columns":90,"rows":32})).await;
+        bytes_until(&mut stream,b"\"cols\":90").await;
+        let count=stream.received;
+        let mut resumed=stream.resume(&server.endpoint,LIMIT).await.unwrap();
+        assert_eq!((resumed.nonce,resumed.received),(nonce,count));
+        term(&mut c,&sid,&bid,"write",json!({"data":"typed-on-iphone"})).await;
+        let received=bytes_until(&mut resumed,b"typed-on-iphone").await;
+        assert!(!received.starts_with(b"GHOSTSNP"));
+        // Model a missing acknowledgement after displaying only part of a frame.
+        // The resume cursor counts stream bytes, including earlier resize controls.
+        let pos=resumed.received;
+        resumed.received-=6;
+        let mut resumed=resumed.resume(&server.endpoint,LIMIT).await.unwrap();
+        let gap=resumed.next_chunk().await.unwrap().unwrap();
+        assert_eq!(&gap[..], &received[received.len()-6..]);
+        assert_eq!(resumed.received,pos);
+        let formatted=term(&mut c,&sid,&bid,"format",json!({"max_bytes":5})).await;
+        assert_eq!(formatted["content"],"typed");
+        let rest=term(&mut c,&sid,&bid,"blob_read",json!({"id":formatted["id"],"offset":5})).await;
+        assert_eq!(rest["data"],"-on-iphone");
+        assert_eq!(rest["eof"],true);
+        resumed.close().await;
+        c.close().await;
+        server.finish().await;
+    }).await.unwrap()
+}
+
+#[tokio::test]
+async fn mobile_resume_restores_display_changes_before_text_or_requires_a_new_snapshot() {
+    timeout(LIMIT, async {
+        let dir = temp();
+        let server = Server::start(dir.path(), false).await;
+        let mut c = server.control().await;
+        let (sid, _, bid) = create(&mut c).await;
+        c.call("session.attach", json!({"session_id": sid}))
+            .await
+            .unwrap();
+        let ticket = c.ticket(&sid, &bid, "terminal").await.unwrap();
+        let mut stream = Data::connect(&server.endpoint, &ticket, LIMIT)
+            .await
+            .unwrap();
+        bytes_until(&mut stream, b"\"type\":\"resize\"").await;
+        let sleeping = stream.suspend();
+
+        // The user rotates the other device while no output is in flight.
+        term(
+            &mut c,
+            &sid,
+            &bid,
+            "resize",
+            json!({"columns":39,"rows":55,"cell_width_px":9,"cell_height_px":17}),
+        )
+        .await;
+        term(&mut c, &sid, &bid, "set_theme", json!({"scheme":"dark"})).await;
+        term(&mut c, &sid, &bid, "write", json!({"data":"after-rotate"})).await;
+        let mut stream = sleeping.resume(&server.endpoint, LIMIT).await.unwrap();
+        let wire = bytes_until(&mut stream, b"after-rotate").await;
+        let text = std::str::from_utf8(&wire).unwrap();
+        assert!(text.contains("\"cols\":39") && text.contains("\"cell_width_px\":9"));
+        assert!(text.contains("\"scheme\":\"dark\""));
+        assert!(!text.contains("GHOSTSNP"));
+        let sleeping = stream.suspend();
+
+        // Now the PTY writes at the old size and changes width again. The
+        // retained bytes by themselves are no longer an unambiguous replay.
+        term(
+            &mut c,
+            &sid,
+            &bid,
+            "write",
+            json!({"data":"-before-next-rotate"}),
+        )
+        .await;
+        loop {
+            let screen = term(&mut c, &sid, &bid, "format", json!({})).await;
+            if screen["content"]
+                .as_str()
+                .unwrap()
+                .contains("before-next-rotate")
+            {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        term(
+            &mut c,
+            &sid,
+            &bid,
+            "resize",
+            json!({"columns":81,"rows":25}),
+        )
+        .await;
+        let Err(err) = sleeping.resume(&server.endpoint, LIMIT).await else {
+            panic!("accepted a stream missing its resize boundary");
+        };
+        assert!(err.message.contains("rejected (3)"), "{err}");
+        let ticket = c.ticket(&sid, &bid, "terminal").await.unwrap();
+        let mut fresh = Data::connect(&server.endpoint, &ticket, LIMIT)
+            .await
+            .unwrap();
+        let snapshot = bytes_until(&mut fresh, b"\"cols\":81").await;
+        assert!(snapshot.starts_with(b"GHOSTSNP"));
+        let screen = term(&mut c, &sid, &bid, "format", json!({})).await;
+        assert_eq!(screen["content"], "after-rotate-before-next-rotate");
+        fresh.close().await;
+        c.close().await;
+        server.finish().await;
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn a_phone_can_resume_an_incomplete_control_before_pending_metadata() {
+    timeout(LIMIT, async {
+        let dir = temp();
+        let server = Server::start(dir.path(), false).await;
+        let mut c = server.control().await;
+        let (sid, _, _) = create(&mut c).await;
+        c.call("session.attach", json!({"session_id":sid}))
+            .await
+            .unwrap();
+        let mut leaf = cat();
+        leaf["block"]["options"]["command"] = json!([
+            "/bin/sh",
+            "-c",
+            r#"/bin/stty raw -echo; printf '\033]2;ready\007'; exec /bin/cat"#
+        ]);
+        let win = c
+            .call(
+                "session.new_window",
+                json!({"session_id":sid,"layout":leaf}),
+            )
+            .await
+            .unwrap();
+        let bid = win["block_ids"][0].as_str().unwrap();
+        while term(&mut c, &sid, bid, "title", json!({})).await["title"] != "ready" {
+            tokio::task::yield_now().await;
+        }
+        let t = c.ticket(&sid, bid, "terminal").await.unwrap();
+        let mut stream = Data::connect(&server.endpoint, &t, LIMIT).await.unwrap();
+        bytes_until(&mut stream, b"\"type\":\"resize\"").await;
+        let nonce = stream.nonce;
+        term(&mut c, &sid, bid, "write", json!({"data":"begin\x1b[33;4"})).await;
+        let before = bytes_until(&mut stream, b"\x1b[33;4").await;
+        assert!(before.ends_with(b"begin\x1b[33;4"));
+        // The final two bytes of the prefix never reached the phone.
+        stream.received -= 2;
+        let sleeping = stream.suspend();
+        term(&mut c, &sid, bid, "set_theme", json!({"scheme":"light"})).await;
+        term(&mut c, &sid, bid, "write", json!({"data":"mY"})).await;
+        let mut stream = sleeping.resume(&server.endpoint, LIMIT).await.unwrap();
+        assert_eq!(stream.nonce, nonce);
+        let wire = bytes_until(&mut stream, b"\"scheme\":\"light\"").await;
+        assert!(wire.starts_with(b";4mY\x1b_rex1;"), "{wire:?}");
+        assert_eq!(
+            term(&mut c, &sid, bid, "format", json!({})).await["content"],
+            "beginY"
+        );
+        stream.close().await;
+        server.finish().await;
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn mobile_clients_can_omit_both_cell_metrics_but_cannot_set_only_one() {
+    timeout(LIMIT, async {
+        let dir = temp();
+        let server = Server::start(dir.path(), false).await;
+        let mut c = server.control().await;
+        let created = c
+            .call(
+                "session.create",
+                json!({"label":"empty","initial_windows":null}),
+            )
+            .await
+            .unwrap();
+        assert!(created["session_id"].is_string());
+        assert!(created.get("initial_windows").is_none());
+        let (sid, _, bid) = create(&mut c).await;
+        c.call("session.attach", json!({"session_id":sid}))
+            .await
+            .unwrap();
+        c.call(
+            "session.own_block",
+            json!({"session_id":sid,"block_ids":[bid],"mode":"take"}),
+        )
+        .await
+        .unwrap();
+        term(
+            &mut c,
+            &sid,
+            &bid,
+            "resize",
+            json!({"columns":83,"rows":20,"cell_width_px":10,"cell_height_px":19}),
+        )
+        .await;
+        term(
+            &mut c,
+            &sid,
+            &bid,
+            "resize",
+            json!({"columns":39,"rows":60,"cell_width_px":null,"cell_height_px":null}),
+        )
+        .await;
+        for args in [
+            json!({"columns":55,"rows":30,"cell_width_px":10}),
+            json!({"columns":55,"rows":30,"cell_height_px":22,"cell_width_px":null}),
+            json!({"columns":55,"rows":30,"cell_height_px":0,"cell_width_px":8}),
+        ] {
+            let err = c
+                .call(
+                    &format!("{CREATOR}.resize"),
+                    json!({"session_id":sid,"block_id":bid,"args":args}),
+                )
+                .await
+                .unwrap_err();
+            assert_eq!(err.status, 400);
+        }
+        let size = term(&mut c, &sid, &bid, "size", json!({})).await;
+        assert_eq!(
+            (size["columns"].as_u64(), size["rows"].as_u64()),
+            (Some(39), Some(60))
+        );
+        assert_eq!(size["cell_width_px"], 10);
+        assert_eq!(size["cell_height_px"], 19);
+        server.finish().await;
+    })
+    .await
+    .unwrap();
+}

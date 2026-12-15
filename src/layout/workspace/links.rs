@@ -15,13 +15,41 @@ impl Link {
 }
 
 impl Workspace {
+    /// Reorder by stable link identity, preserving numbers and selection.
+    pub fn order_link(&mut self, link: usize, before: Option<usize>) -> Result<(), String> {
+        let index = |id| {
+            self.links
+                .iter()
+                .position(|l| l.id == id)
+                .ok_or_else(|| "window not found".to_string())
+        };
+        let src = index(link)?;
+        let dst = before.map(index).transpose()?.unwrap_or(self.links.len());
+        self.reorder(|links| {
+            let numbers: Vec<_> = links.iter().map(|l| l.number).collect();
+            let item = links.remove(src);
+            links.insert(dst - usize::from(dst > src), item);
+            for (link, n) in links.iter_mut().zip(numbers) {
+                link.number = n;
+            }
+        });
+        Ok(())
+    }
+
     /// The lowest number no index has: the first gap in the ascending numbers.
     pub(super) fn lowest_free_number(&self) -> usize {
-        self.links
-            .iter()
-            .enumerate()
-            .find(|(i, l)| l.number != *i)
-            .map_or(self.links.len(), |(i, _)| i)
+        // Links are unique and sorted. Once an index exceeds its
+        // position, every later one does too.
+        let (mut low, mut high) = (0, self.links.len());
+        while low < high {
+            let mid = low + (high - low) / 2;
+            if self.links[mid].number == mid {
+                low = mid + 1;
+            } else {
+                high = mid;
+            }
+        }
+        low
     }
 
     /// The number a window restored or added at `wanted` takes: `wanted` when it is free and
@@ -41,7 +69,11 @@ impl Workspace {
         self.next_link_id += 1;
         let pos = self.links.partition_point(|l| l.number < number);
         let link = Link::new(id, number, window);
-        self.reorder(|links| links.insert(pos, link));
+        if pos == self.links.len() {
+            self.links.push(link);
+        } else {
+            self.reorder(|links| links.insert(pos, link));
+        }
         pos
     }
 

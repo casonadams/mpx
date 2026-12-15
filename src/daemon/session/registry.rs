@@ -1,6 +1,7 @@
 //! The pane registry: resolving names and ids to live or exited panes, their handles and info.
 
 use futures_util::future::join_all;
+use std::collections::HashMap;
 
 use super::Entry;
 use super::Session;
@@ -31,6 +32,11 @@ impl Session {
             let id: PaneId = num.parse().ok()?;
             let live = self.nodes.values().find(|e| e.handle.id() == id);
             let found = live.or_else(|| self.history.iter().rev().find(|e| e.handle.id() == id))?;
+            // A numeric reference must never turn into a reference to a
+            // different process just because the name has been reused.
+            if live.is_none() && self.nodes.contains_key(found.handle.name()) {
+                return None;
+            }
             return Some(found.handle.name().to_string());
         }
         let known = self.nodes.contains_key(target)
@@ -44,6 +50,16 @@ impl Session {
 
     /// Handle of a live or exited pane.
     pub(super) fn handle_of(&self, target: &str) -> Result<PaneHandle, String> {
+        if let Some(num) = target.strip_prefix('%') {
+            let id: PaneId = num.parse().map_err(|_| not_found(target))?;
+            return self
+                .nodes
+                .values()
+                .chain(self.history.iter().rev())
+                .find(|e| e.handle.id() == id)
+                .map(|e| e.handle.clone())
+                .ok_or_else(|| not_found(target));
+        }
         let name = self.target_name(target)?;
         self.nodes
             .get(&name)
@@ -60,15 +76,24 @@ impl Session {
     pub(super) async fn info_of(&self, name: &str, full: bool) -> Result<NodeInfo, String> {
         let handle = self.handle_of(name)?;
         let mut info = handle.info(full).await?;
-        self.annotate(&mut info, name, true);
+        self.annotate(&mut info, name, true, None);
         Ok(info)
     }
 
     /// Adds what the session knows about pane `name` to its info: its window and input state when
     /// it is in the layout, and whether it is marked.
-    fn annotate(&self, info: &mut NodeInfo, name: &str, in_layout: bool) {
+    fn annotate(
+        &self,
+        info: &mut NodeInfo,
+        name: &str,
+        in_layout: bool,
+        numbers: Option<&HashMap<&str, usize>>,
+    ) {
         if in_layout {
-            info.window = self.workspace.number_of(name);
+            info.window = match numbers {
+                Some(index) => index.get(name).copied(),
+                None => self.workspace.number_of(name),
+            };
             info.input_off = Some(self.workspace.input_off(name));
         }
         info.marked = Some(self.workspace.marked_pane.as_deref() == Some(name));
@@ -82,11 +107,14 @@ impl Session {
     /// Every pane's info, asked of all the panes at once. History holds exited panes that left
     /// the layout; a live pane may reuse their name.
     pub(super) async fn list(&self) -> Vec<NodeInfo> {
+        let numbers = (self.nodes.len() > 1).then(|| self.workspace.pane_numbers());
+        let numbers = numbers.as_ref();
         let live = self.nodes.values().map(|entry| (entry, true));
         let exited = self.history.iter().map(|entry| (entry, false));
         let infos = join_all(live.chain(exited).map(|(entry, in_layout)| async move {
             let mut info = entry.handle.info(true).await.ok()?;
-            self.annotate(&mut info, entry.handle.name(), in_layout);
+            let name = entry.handle.name();
+            self.annotate(&mut info, name, in_layout, numbers);
             Some(info)
         }))
         .await;
@@ -105,9 +133,12 @@ impl Session {
         self.nodes.insert(
             name,
             Entry {
+                started: std::time::Instant::now(),
+                closing: false,
                 handle,
                 opts,
                 exited: false,
+                resume_reported: false,
             },
         );
     }

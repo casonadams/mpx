@@ -1,7 +1,56 @@
 use super::edit::heal;
-use super::{Grid, ScrollHint};
+use super::{Grid, HistoryRow, ScrollHint};
 
 impl Grid {
+    pub(crate) fn can_skip_lines(&self) -> bool {
+        self.pad_rows == 0
+            && self.scroll_top == 0
+            && self.scroll_bottom + 1 == self.rows
+            && !self.lr_margins
+            && !self.alternate_screen
+            && (self.history_limit == 0 || self.blank_bottom())
+    }
+
+    fn blank_bottom(&self) -> bool {
+        self.cursor.y == self.scroll_bottom
+            && !self.wrapped[self.scroll_bottom]
+            && self.current_style == Default::default()
+            && self.lines[self.scroll_bottom]
+                .iter()
+                .all(|c| *c == super::cell::BLANK && !c.printed_space)
+    }
+
+    /// Account for lines that will be fully overwritten before this
+    /// packet ends. The caller leaves at least one full screen of CRLF
+    /// lines for the parser. Every skipped row will enter history.
+    pub(crate) fn skip_lines(&mut self, lines: usize, records: &[u8]) {
+        if self.history_limit > 0 {
+            // Retain existing rows in order, leaving the current blank row
+            // at the top. Parsing the suffix will fill the screen again.
+            self.scroll_up(self.scroll_bottom);
+            self.cursor.y = 0;
+            self.scrolled_off += lines;
+            self.note_scroll(0, self.scroll_bottom, lines as isize);
+            let keep = lines.min(self.history_limit);
+            let drop = (self.history.len() + keep).saturating_sub(self.history_limit);
+            self.history.drain(..drop);
+            self.history.extend(
+                records
+                    .split_inclusive(|b| *b == b'\n')
+                    .skip(lines - keep)
+                    .map(|row| HistoryRow::plain(&row[..row.len() - 2])),
+            );
+            return;
+        }
+        let y = self.cursor.y + lines;
+        self.cursor.y = y.min(self.scroll_bottom);
+        let extra = y - self.cursor.y;
+        if extra > 0 {
+            self.scrolled_off += extra;
+            self.note_scroll(0, self.scroll_bottom, extra as isize);
+        }
+    }
+
     /// DECLRMM: turning it off restores full-width margins.
     pub fn set_lr_margins_mode(&mut self, on: bool) {
         self.lr_margins = on;
@@ -108,7 +157,7 @@ impl Grid {
             if up && top == 0 && bottom + 1 == self.rows && !self.alternate_screen {
                 self.keep_in_history(y);
             }
-            self.lines[y].fill(blank);
+            self.lines[y].erase(blank);
             self.wrapped[y] = false;
         }
     }

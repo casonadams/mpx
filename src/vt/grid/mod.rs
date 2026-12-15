@@ -9,6 +9,7 @@ mod tabs;
 
 use std::collections::VecDeque;
 use std::ops::{Deref, DerefMut};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub use cell::{Cell, CellStyle, Color, Underline, WIDE_SPACER, char_width};
@@ -91,15 +92,60 @@ pub enum ShellMark {
 }
 
 // A paint stamp follows the cells through scrolling and expires on mutable access.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 struct ScreenRow {
-    cells: Vec<Cell>,
+    cells: RowCells,
     stamp: u64,
+}
+
+// Fresh panes often spend their whole lifetime without touching the
+// alternate screen or most of the primary screen. Share those blank rows.
+// Written rows use a plain Vec so editing a hot cell needs no atomics.
+#[derive(Debug, Clone)]
+enum RowCells {
+    Blank(Arc<Vec<Cell>>),
+    Written(Vec<Cell>),
+}
+
+impl ScreenRow {
+    fn blank(cols: usize) -> Self {
+        // Sessions often create many panes of the same width on one
+        // reactor thread. Keep only a weak reference to the last width.
+        thread_local! {
+            static LAST: std::cell::RefCell<std::sync::Weak<Vec<Cell>>> =
+                const { std::cell::RefCell::new(std::sync::Weak::new()) };
+        }
+        let row = LAST.with_borrow_mut(|last| {
+            if let Some(row) = last.upgrade()
+                && row.len() == cols
+            {
+                return row;
+            }
+            let row = Arc::new(vec![Cell::default(); cols]);
+            *last = Arc::downgrade(&row);
+            row
+        });
+        Self {
+            cells: RowCells::Blank(row),
+            stamp: 0,
+        }
+    }
+
+    // Erasing an already blank row only changes it when a background
+    // colour is active. Keep written rows allocated for their next repaint.
+    fn erase(&mut self, blank: Cell) {
+        if blank.style.bg.is_some() || matches!(self.cells, RowCells::Written(_)) {
+            self.fill(blank);
+        }
+    }
 }
 
 impl From<Vec<Cell>> for ScreenRow {
     fn from(cells: Vec<Cell>) -> Self {
-        Self { cells, stamp: 0 }
+        Self {
+            cells: RowCells::Written(cells),
+            stamp: 0,
+        }
     }
 }
 
@@ -107,14 +153,23 @@ impl Deref for ScreenRow {
     type Target = Vec<Cell>;
 
     fn deref(&self) -> &Self::Target {
-        &self.cells
+        match &self.cells {
+            RowCells::Blank(row) => row,
+            RowCells::Written(row) => row,
+        }
     }
 }
 
 impl DerefMut for ScreenRow {
     fn deref_mut(&mut self) -> &mut Self::Target {
         self.stamp = 0;
-        &mut self.cells
+        if let RowCells::Blank(template) = &self.cells {
+            self.cells = RowCells::Written((**template).clone());
+        }
+        let RowCells::Written(row) = &mut self.cells else {
+            unreachable!()
+        };
+        row
     }
 }
 
@@ -167,10 +222,11 @@ impl Grid {
     pub fn new(cols: usize, rows: usize) -> Self {
         let cols = cols.max(1);
         let rows = rows.max(1);
+        let blank = ScreenRow::blank(cols);
         Self {
             cols,
             rows,
-            lines: vec![vec![Cell::default(); cols].into(); rows],
+            lines: vec![blank.clone(); rows],
             wrapped: vec![false; rows],
             cursor: Cursor::default(),
             saved_cursor: None,
@@ -190,7 +246,7 @@ impl Grid {
             scrolled: None,
             scroll_mixed: false,
             alternate_screen: false,
-            hidden_lines: vec![vec![Cell::default(); cols].into(); rows],
+            hidden_lines: vec![blank; rows],
             hidden_wrapped: vec![false; rows],
             autowrap: true,
             origin_mode: false,
@@ -205,6 +261,13 @@ impl Grid {
             if row.stamp == 0 {
                 row.stamp = NEXT.fetch_add(1, Ordering::Relaxed);
             }
+        }
+    }
+
+    /// A palette change also recolors old cells on the other screen.
+    pub(crate) fn invalidate_colors(&mut self) {
+        for row in self.lines.iter_mut().chain(&mut self.hidden_lines) {
+            row.stamp = 0;
         }
     }
 

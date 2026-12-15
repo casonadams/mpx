@@ -18,6 +18,7 @@ fn spawn_paced(
     pacing: Arc<Pacing>,
 ) -> (PaneHandle, mpsc::UnboundedReceiver<PaneNotice>) {
     let spec = SpawnSpec {
+        cell: None,
         name: name.to_string(),
         id: 0,
         command: command.to_string(),

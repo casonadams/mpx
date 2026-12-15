@@ -55,7 +55,7 @@ async fn popup_output_schedules_the_frame_that_shows_it() {
     let mut h = ready().await;
     h.command("display-popup -w 40 -h 10 'printf POPUP-OUT; sleep 5'")
         .await;
-    h.app.drew(Instant::now());
+    h.app.pacing.drew(Instant::now());
     h.until_popup("popup output", |popup| {
         screen_text(popup).contains("POPUP-OUT")
     })

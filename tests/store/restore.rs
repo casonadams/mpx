@@ -12,6 +12,8 @@ fn strings(items: &[&str]) -> Vec<String> {
 
 fn shell(name: &str) -> PaneSnapshot {
     PaneSnapshot {
+        program: None,
+        startup: None,
         name: name.into(),
         command: "bash".into(),
         args: strings(&["-l"]),
@@ -149,6 +151,7 @@ fn shell_pane_restores_original_command_cwd_and_env() {
     assert_eq!(
         win.panes,
         vec![SpawnOpts {
+            startup: None,
             name: "sh".into(),
             command: "bash".into(),
             args: vec!["-l".into()],

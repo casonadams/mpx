@@ -86,18 +86,35 @@ pub(super) fn mark_pane(name: &str, args: &[String]) -> Result<Command, String> 
 pub(super) fn resize_pane(name: &str, args: &[String]) -> Result<Command, String> {
     with_opts(name, args, RESIZE_PANE, Operands::Allow, |o| {
         if o.has("-Z") {
-            return if o.value("-t").is_some() {
-                Err(format!("{name}: -Z does not take -t"))
-            } else {
-                Ok(Command::Zoom)
-            };
+            if o.value("-t").is_some() {
+                return Err(format!("{name}: -Z does not take -t"));
+            }
+            if !o.rest.is_empty() || direction_flag(&o).is_some() {
+                return Err(format!("{name}: -Z does not take a direction or size"));
+            }
+            return Ok(Command::Zoom);
+        }
+        if o.value("-t").is_some() {
+            return Err(format!("{name}: only the active pane can be resized"));
+        }
+        if ["-L", "-R", "-U", "-D"]
+            .iter()
+            .filter(|flag| o.has(flag))
+            .count()
+            > 1
+            || o.rest.len() > 1
+        {
+            return Err(format!(
+                "{name}: expected one direction and an optional cell count"
+            ));
         }
         let side = direction_flag(&o).ok_or_else(|| format!("{name}: need -L/-R/-U/-D or -Z"))?;
         let cells = match o.rest.first() {
             None => 5,
             Some(raw) => raw
-                .parse::<u16>()
-                .map_err(|_| format!("{name}: invalid cell count '{raw}'"))?,
+                .parse::<std::num::NonZeroU16>()
+                .map_err(|_| format!("{name}: invalid cell count '{raw}'"))?
+                .get(),
         };
         Ok(Command::Pane(PaneCommand::ResizePane { side, cells }))
     })

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# mpx vs tmux benchmark suite. Usage: bench/run.sh [--only flood,idle,startup,latency,spawn]
+# mpx vs tmux benchmark suite. Usage: bench/run.sh [--only flood,idle,startup,latency,spawn,typing,workspace,logs]
 #
 # Environment overrides:
 #   MPX_BIN     mpx binary            (default: target/release/mpx, built if missing)

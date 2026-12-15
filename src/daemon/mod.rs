@@ -1,7 +1,7 @@
 pub mod channels;
 mod clients;
 #[cfg(unix)]
-mod direct_render;
+pub(crate) mod direct_render;
 mod dispatch;
 pub mod hooks;
 pub mod idempotency;
@@ -29,10 +29,21 @@ use crate::node::sink::Sink;
 use crate::protocol::{DaemonMessage, Request, Response, ScriptRequest, StreamEvent};
 use crate::wire;
 use idempotency::Claim;
+pub(crate) use session::exchange::{Landing, Parked};
 use session::{Filter, HookMsg, Origin, SessionMsg, Subscription};
 
 pub(super) const KILL_GRACE: Duration = Duration::from_secs(2);
 pub(super) const SESSION_GONE: &str = "Session is unavailable";
+
+/// Standalone tmux sessions and shared workspaces have different
+/// window zoom rules. Only the latter may opt out of persistence.
+pub(crate) enum SessionMode {
+    Native,
+    Shared {
+        durable: bool,
+        restore: crate::rex::resume::Restore,
+    },
+}
 
 pub struct DaemonState {
     tx: mpsc::UnboundedSender<SessionMsg>,
@@ -52,11 +63,22 @@ impl DaemonState {
         config: Config,
         state_dir: PathBuf,
     ) -> Arc<Self> {
+        Self::boot(session, endpoint, config, state_dir, SessionMode::Native).await
+    }
+
+    pub(crate) async fn boot(
+        session: String,
+        endpoint: String,
+        config: Config,
+        state_dir: PathBuf,
+        mode: SessionMode,
+    ) -> Arc<Self> {
         let (tx, rx) = mpsc::unbounded_channel();
         let (ready, ready_rx) = oneshot::channel();
         let (shutdown, _) = watch::channel(false);
         let pacing = Arc::new(Pacing::default());
         let boot = session::Boot {
+            mode,
             session,
             endpoint,
             config,
@@ -81,6 +103,40 @@ impl DaemonState {
         make: impl FnOnce(oneshot::Sender<T>) -> SessionMsg,
     ) -> Result<T, String> {
         ask_actor(&self.tx, SESSION_GONE, make).await
+    }
+
+    /// Process requests from the local server through the same dispatcher as
+    /// socket clients. Shutdown normally signals the accept loop after replying.
+    pub(crate) async fn request(self: &Arc<Self>, req: Request) -> Response {
+        let shutdown = matches!(req, Request::Shutdown);
+        let response = dispatch::dispatch(self, req).await;
+        if shutdown {
+            self.request_shutdown();
+        }
+        response
+    }
+
+    /// Keep the same bounded feed and replay boundary as socket observers.
+    pub(crate) async fn observe(
+        &self,
+        pane: Option<(String, u64)>,
+    ) -> Result<mpsc::Receiver<StreamEvent>, String> {
+        let (sink, rx) = Sink::channel(None);
+        if let Some((name, since)) = pane {
+            self.subscribe_node(name, Some(since), sink).await?;
+        } else {
+            self.subscribe(
+                Subscription {
+                    filter: Filter::Structure,
+                    client: None,
+                    exclusive: false,
+                    hangup: false,
+                },
+                sink,
+            )
+            .await?;
+        }
+        Ok(rx)
     }
 
     async fn session_req(&self, req: Request) -> Response {
@@ -352,7 +408,7 @@ async fn wait_while_connected<S: AsyncStream>(
 }
 
 pub async fn handle_client<S: AsyncStream>(state: Arc<DaemonState>, stream: S) {
-    let mut framed = Framed::new(stream, wire::line_codec());
+    let mut framed = Framed::with_capacity(stream, wire::line_codec(), wire::INITIAL_CAPACITY);
 
     while let Some(line_res) = framed.next().await {
         let line = match line_res {
@@ -394,7 +450,7 @@ async fn handle_request<S: AsyncStream>(
 ) -> bool {
     #[cfg(unix)]
     if let Request::DirectRender(target) = req {
-        direct_render::serve(state, framed, target).await;
+        Box::pin(direct_render::serve(state, framed, target)).await;
         return false;
     }
     if matches!(req, Request::Subscribe { .. }) {
@@ -443,11 +499,7 @@ pub async fn run_daemon_with_limit(
     config: Config,
     max_clients: usize,
 ) -> std::io::Result<()> {
-    #[cfg(unix)]
     let listener = IpcListener::bind(endpoint)?;
-    #[cfg(windows)]
-    let mut listener = IpcListener::bind(endpoint)?;
-
     info!("mpx daemon listening on {}", endpoint);
     let state = DaemonState::new(
         session.to_string(),
@@ -456,6 +508,20 @@ pub async fn run_daemon_with_limit(
         state_dir.to_path_buf(),
     )
     .await;
+    serve_bound(listener, state, max_clients).await;
+    info!("mpx daemon on {} stopped", endpoint);
+    Ok(())
+}
+
+/// Serve a socket reserved before starting the session. The host can run
+/// multiple independent sessions without polling for their startup.
+pub(crate) async fn serve_bound(
+    listener: IpcListener,
+    state: Arc<DaemonState>,
+    max_clients: usize,
+) {
+    #[cfg(windows)]
+    let mut listener = listener;
     let mut shutdown = state.shutdown_signal();
 
     let slots = Arc::new(Semaphore::new(max_clients));
@@ -478,6 +544,4 @@ pub async fn run_daemon_with_limit(
             _ = shutdown.wait_for(|stop| *stop) => break,
         }
     }
-    info!("mpx daemon on {} stopped", endpoint);
-    Ok(())
 }

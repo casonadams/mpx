@@ -127,13 +127,25 @@ impl CellStyle {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Eq)]
 pub struct Cell {
     /// The character, or `WIDE_SPACER` for the right half of a wide character.
     pub c: char,
     pub style: CellStyle,
     /// Zero-width characters drawn on `c`.
     pub combining: Option<Combining>,
+    /// An explicitly printed space counts as text in a lossless capture.
+    /// Erasures and unused columns look the same but do not add padding.
+    pub printed_space: bool,
+}
+
+// The renderer compares visible cells. A printed plain space and an
+// untouched column need no repaint when one replaces the other.
+impl PartialEq for Cell {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.c == other.c && self.style == other.style && self.combining == other.combining
+    }
 }
 
 /// What the cell right of a two-column character holds: it takes the column, and draws nothing.
@@ -210,6 +222,7 @@ pub(super) const BLANK: Cell = Cell {
         link: None,
     },
     combining: None,
+    printed_space: false,
 };
 
 impl Default for Cell {

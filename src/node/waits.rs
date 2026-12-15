@@ -52,7 +52,7 @@ pub struct Observed {
 }
 
 /// The outcome when the condition holds, or `None` while it does not. `text` is the plain text
-/// a `Match` searches (screen at the request plus output since).
+/// a `Match` searches (live screen or recent output).
 pub fn satisfied(cond: &Cond, obs: &Observed, text: &str) -> Option<WaitOutcome> {
     match cond {
         Cond::Exit => obs.exit.map(|code| done(code, None)),

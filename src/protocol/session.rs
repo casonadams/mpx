@@ -1,6 +1,42 @@
 use serde::{Deserialize, Serialize};
 
 use super::buffer::EnvChange;
+use crate::layout::{Direction, Workspace};
+
+/// The native tree and pane identifiers at one instant. Reading this does not
+/// negotiate a viewport or touch any PTY. The instance changes on every boot.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SessionTree {
+    pub instance: String,
+    pub workspace: Workspace,
+    pub panes: Vec<(String, super::PaneId)>,
+}
+
+/// One layout transaction. Leaves are either new pane names in `panes`
+/// or stable %N references to existing panes being moved.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LayoutEdit {
+    pub layout: crate::layout::LayoutNode,
+    pub panes: Vec<super::SpawnOpts>,
+    pub placement: LayoutPlacement,
+    pub focus: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum LayoutPlacement {
+    Detached,
+    Window {
+        label: String,
+    },
+    /// Anchor on a leaf, or the common ancestor of two leaves.
+    Split {
+        first: String,
+        last: String,
+        direction: Direction,
+        ratio: f32,
+        before: bool,
+    },
+}
 
 fn first_protocol() -> u32 {
     1
@@ -85,6 +121,20 @@ pub enum ClientRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "method", content = "params")]
 pub enum SessionRequest {
+    Tree,
+    Edit(Box<LayoutEdit>),
+    Order {
+        link: usize,
+        before: Option<usize>,
+    },
+    /// Adjust a specific shared border, independent of the current terminal size.
+    SetBorder {
+        before: String,
+        after: String,
+        direction: Direction,
+        ratio: f32,
+        reverse: bool,
+    },
     Rename {
         name: String,
     },

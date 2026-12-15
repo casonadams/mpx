@@ -411,13 +411,13 @@ fn take_scroll_gives_up_on_mixed_regions_and_resizes() {
 fn styled(c: char, fg: Option<Color>, bg: Option<Color>, bold: bool) -> Cell {
     Cell {
         c,
-        combining: None,
         style: CellStyle {
             fg,
             bg,
             bold,
             ..CellStyle::default()
         },
+        ..Cell::default()
     }
 }
 
@@ -526,4 +526,34 @@ fn a_grow_then_shrink_round_trip_leaves_no_phantom_history() {
     assert_eq!(grid.history_len(), 0);
     assert_eq!(grid.rows_scrolled_off(), 0);
     assert_eq!(screen(&grid), ["r0", "r1", ""]);
+}
+
+#[test]
+fn erasing_or_writing_an_equal_width_screen_never_changes_another_panes_blanks() {
+    let mut first = Grid::new(7, 3);
+    let mut second = Grid::new(7, 4);
+    let mut different = Grid::new(11, 2);
+    first.current_style.bg = Some(Color::Green);
+    first.clear_screen(2);
+    first.current_style = CellStyle::default();
+    first.cursor.y = 1;
+    first.clear_screen(0);
+    assert_eq!(first.get_cell(6, 0).unwrap().style.bg, Some(Color::Green));
+    assert!(first.get_cell(6, 2).unwrap().style.bg.is_none());
+    second.set_alternate_screen(true);
+    second.clear_alternate_screen();
+    write_str(&mut second, "é猫");
+    assert_eq!(second.get_cell(0, 0).unwrap().c, 'é');
+    assert_eq!(first.get_cell(0, 0).unwrap().c, ' ');
+    second.set_alternate_screen(false);
+    second.current_style.bg = Some(Color::Blue);
+    second.clear_alternate_screen();
+    assert_eq!(second.get_cell(0, 0), Some(&Cell::default()));
+    second.set_alternate_screen(true);
+    assert_eq!(second.get_cell(6, 3).unwrap().style.bg, Some(Color::Blue));
+    assert_eq!(second.get_cell(0, 0).unwrap().c, ' ');
+    different.cursor.x = 10;
+    different.put_char('Z');
+    assert_eq!(different.get_cell(10, 0).unwrap().c, 'Z');
+    assert_eq!(first.get_cell(6, 0).unwrap().style.bg, Some(Color::Green));
 }

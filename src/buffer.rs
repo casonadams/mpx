@@ -113,6 +113,28 @@ impl RingBuffer {
         self.written - self.buffer.len() as u64
     }
 
+    /// Find a suffix including its delimiter without copying the scrollback.
+    /// A wrapped match needs a copy only if it crosses the end of the deque.
+    pub fn last_suffix(&self, byte: u8, limit: usize) -> std::borrow::Cow<'_, [u8]> {
+        use std::borrow::Cow;
+        let (front, back) = self.buffer.as_slices();
+        let search = |part: &[u8], max: usize| {
+            let from = part.len().saturating_sub(max);
+            memchr::memrchr(byte, &part[from..]).map(|i| from + i)
+        };
+        if let Some(i) = search(back, limit) {
+            Cow::Borrowed(&back[i..])
+        } else if let Some(i) = search(front, limit.saturating_sub(back.len())) {
+            if back.is_empty() {
+                Cow::Borrowed(&front[i..])
+            } else {
+                Cow::Owned([&front[i..], back].concat())
+            }
+        } else {
+            Cow::Borrowed(&[])
+        }
+    }
+
     /// Bytes at or after `offset` still retained (an offset older than the retained data starts
     /// at the oldest byte), and the offset to resume from (`total_written`).
     pub fn since(&self, offset: u64) -> (Vec<u8>, u64) {

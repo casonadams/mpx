@@ -1,4 +1,6 @@
 /target
+/desktop/target/
+/desktop/.nsh/
 /www/target/
 /www/.nsh/
 /.rho/

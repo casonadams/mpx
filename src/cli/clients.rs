@@ -14,6 +14,7 @@ use super::resolve::Resolved;
 
 /// The client commands of the CLI, flattened into `Commands`.
 #[derive(Subcommand, Debug)]
+#[command(defer = true)]
 pub enum ClientCommands {
     /// List attached clients across sessions, or one session's (tmux list-clients)
     #[command(name = "list-clients", alias = "lsc")]
@@ -61,6 +62,7 @@ pub enum ClientCommands {
 
 /// The `switch-client` command, flattened into `ClientCommands`.
 #[derive(Subcommand, Debug)]
+#[command(defer = true)]
 pub enum SwitchClientCommands {
     /// Switch a client to another session (tmux switch-client)
     #[command(name = "switch-client", alias = "switchc")]

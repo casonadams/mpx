@@ -1,7 +1,7 @@
 use futures_util::{SinkExt, StreamExt};
 
-use super::Client;
-use crate::protocol::{DaemonMessage, PROTOCOL, Request, Response};
+use super::{Client, Transport};
+use crate::protocol::{PROTOCOL, Request, Response};
 
 const HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 const SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
@@ -21,22 +21,23 @@ impl Client {
     /// Checks that the daemon speaks this client's protocol. Must be the first request.
     pub async fn handshake(&mut self) -> Handshake {
         let peer = self.peer_pid();
+        let Transport::Socket(framed) = &mut self.transport else {
+            return Handshake::Compatible;
+        };
         let Ok(req) = serde_json::to_string(&Request::Info) else {
             return Handshake::Gone;
         };
-        if self.framed.send(req).await.is_err() {
+        if framed.send(req).await.is_err() {
             return Handshake::Gone;
         }
-        let line = match tokio::time::timeout(HANDSHAKE_TIMEOUT, self.framed.next()).await {
+        let line = match tokio::time::timeout(HANDSHAKE_TIMEOUT, framed.next()).await {
             Ok(Some(Ok(line))) => line,
             Ok(Some(Err(_))) => return Handshake::Incompatible { pid: peer },
             _ => return Handshake::Gone,
         };
         match serde_json::from_str(&line) {
-            Ok(DaemonMessage::Response(Response::Session(info))) if info.protocol == PROTOCOL => {
-                Handshake::Compatible
-            }
-            Ok(DaemonMessage::Response(Response::Session(info))) => Handshake::Incompatible {
+            Ok(Response::Session(info)) if info.protocol == PROTOCOL => Handshake::Compatible,
+            Ok(Response::Session(info)) => Handshake::Incompatible {
                 pid: Some(info.pid),
             },
             _ => Handshake::Incompatible { pid: peer },
@@ -45,7 +46,10 @@ impl Client {
 
     #[cfg(unix)]
     fn peer_pid(&self) -> Option<u32> {
-        let pid = self.framed.get_ref().peer_cred().ok()?.pid()?;
+        let Transport::Socket(framed) = &self.transport else {
+            return None;
+        };
+        let pid = framed.get_ref().peer_cred().ok()?.pid()?;
         u32::try_from(pid).ok()
     }
 

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use mpx::node::actor::{PaneActor, scrollback_save_due};
 use mpx::node::input_gate::InputGate;
-use mpx::node::pane::{LogQuery, PaneCtx, PaneMsg, PaneNotice};
+use mpx::node::pane::{LogQuery, PaneCtx, PaneMsg, PaneNotice, PaneQuery};
 use mpx::node::sink::Sink;
 use mpx::node::waits::Cond;
 use mpx::node::{NodeError, Process, SpawnSpec};
@@ -61,6 +61,7 @@ fn pane_restoring(pid: Option<u32>, restored: Vec<u8>) -> Pane {
         pacing: Arc::default(),
     };
     let spec = SpawnSpec {
+        cell: None,
         name: "pane".to_string(),
         id: 1,
         command: "sh".to_string(),
@@ -154,7 +155,8 @@ fn logs_since(p: &mut Pane, since: u64) -> (String, u64) {
         since: Some(since),
         until: None,
     };
-    p.actor.handle(PaneMsg::Logs { query, reply });
+    p.actor
+        .handle(PaneMsg::Query(PaneQuery::Logs { query, reply }));
     rx.blocking_recv().expect("logs reply")
 }
 
@@ -164,13 +166,18 @@ fn keyframe_next(p: &mut Pane) -> u64 {
 
 fn keyframe(p: &mut Pane) -> (String, u64, (u16, u16)) {
     let (reply, rx) = oneshot::channel();
-    p.actor.handle(PaneMsg::Keyframe { reply });
+    p.actor.handle(PaneMsg::Query(PaneQuery::Keyframe(reply)));
     rx.blocking_recv().expect("keyframe reply")
 }
 
 fn resize(p: &mut Pane, cols: u16, rows: u16) {
     let (reply, rx) = oneshot::channel();
-    p.actor.handle(PaneMsg::Resize { cols, rows, reply });
+    p.actor.handle(PaneMsg::Resize {
+        cols,
+        rows,
+        source: None,
+        reply,
+    });
     rx.blocking_recv().expect("resize reply").expect("resized");
 }
 
@@ -292,6 +299,28 @@ fn match_wait_sees_through_escapes_and_characters_split_across_chunks() {
 }
 
 #[test]
+fn match_wait_tracks_prompts_completed_or_repainted_after_registration() {
+    for (before, after, expected) in [
+        ("ready", "abc", "readyabc"),
+        ("count: 00", "\x1b[2D42", "count: 42"),
+        ("line", "\r\nnext", "line\nnext"),
+    ] {
+        let mut p = plain();
+        p.actor.handle(output(before.as_bytes()));
+        let (msg, mut rx) = wait_msg(
+            WaitCondition::Match {
+                pattern: expected.into(),
+            },
+            None,
+        );
+        p.actor.handle(msg);
+        assert!(rx.try_recv().is_err());
+        p.actor.handle(output(after.as_bytes()));
+        assert_eq!(rx.try_recv().unwrap().matched.as_deref(), Some(expected));
+    }
+}
+
+#[test]
 fn match_wait_is_satisfied_by_what_the_screen_already_shows() {
     let mut p = plain();
     p.actor.handle(output(b"before"));
@@ -333,7 +362,10 @@ fn terminal_query_is_answered_on_the_process_input() {
 
 fn unsaved_with(p: &mut Pane, force: bool) -> Option<(Vec<u8>, (u16, u16))> {
     let (reply, rx) = oneshot::channel();
-    p.actor.handle(PaneMsg::UnsavedScrollback { force, reply });
+    p.actor.handle(PaneMsg::Query(PaneQuery::UnsavedScrollback {
+        force,
+        reply,
+    }));
     rx.blocking_recv().expect("scrollback reply")
 }
 
@@ -452,11 +484,114 @@ fn the_log_holds_the_lines_the_scrollback_limit_asks_for_beyond_the_byte_floor()
         since: Some(0),
         ..LogQuery::default()
     };
-    p.actor.handle(PaneMsg::Logs { query, reply });
+    p.actor
+        .handle(PaneMsg::Query(PaneQuery::Logs { query, reply }));
     let (text, _) = rx.blocking_recv().expect("log");
     assert_eq!(
         text.matches('\n').count(),
         30_000,
         "3 MB of lines, past the 2 MB floor"
     );
+}
+
+fn restored_terminal(p: &mut Pane) -> Box<mpx::vt::VtScreen> {
+    let (reply, rx) = oneshot::channel();
+    p.actor.handle(PaneMsg::Query(PaneQuery::TerminalSnapshot {
+        cell: (9, 16),
+        reply,
+    }));
+    let (data, _) = rx.blocking_recv().expect("terminal checkpoint");
+    let (term, remainder) = mpx::rex::snapshot::Decoder::default()
+        .push(data.into())
+        .unwrap()
+        .unwrap();
+    assert!(remainder.is_empty());
+    term
+}
+
+#[test]
+fn rotating_a_shared_phone_replays_absolute_rows_at_the_height_the_program_used() {
+    let mut p = plain();
+    resize(&mut p, 80, 60);
+    for y in 1..=60 {
+        p.actor
+            .handle(output(format!("\x1b[{y};1Hrow-{y:02}").as_bytes()));
+    }
+    p.actor.handle(output(b"\r\nfirst\r\nsecond"));
+    let original = restored_terminal(&mut p);
+    assert_eq!(original.grid().history_len(), 2);
+    resize(&mut p, 106, 32);
+    let landscape = restored_terminal(&mut p);
+    assert_eq!(landscape.grid().history_len(), 30);
+    for n in 0..62 {
+        assert_eq!(landscape.grid().line_text(n), original.grid().line_text(n))
+    }
+    p.actor.handle(output(b"\r\nthird"));
+    resize(&mut p, 92, 27);
+    resize(&mut p, 88, 23);
+    resize(&mut p, 43, 59);
+    let portrait = restored_terminal(&mut p);
+    let grid = portrait.grid();
+    assert_eq!((grid.cols, grid.rows, grid.history_len()), (43, 59, 4));
+    assert_eq!(grid.line_text(0).as_deref(), Some("row-01"));
+    assert_eq!(grid.line_text(59).as_deref(), Some("row-60"));
+    assert_eq!(grid.line_text(62).as_deref(), Some("third"));
+    assert_eq!(grid.cursor.y, 58);
+}
+
+#[test]
+fn many_height_changes_do_not_duplicate_bytes_or_forget_the_latest_line() {
+    let mut p = plain();
+    for n in 0..130 {
+        resize(&mut p, 80, 15 + n % 3);
+        p.actor.handle(output(format!("\r\nentry-{n}").as_bytes()));
+    }
+    let t = restored_terminal(&mut p);
+    let g = t.grid();
+    let entries = (0..g.history_len() + g.rows)
+        .filter_map(|i| g.line_text(i))
+        .filter(|s| s.starts_with("entry-"))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        entries,
+        (0..130).map(|i| format!("entry-{i}")).collect::<Vec<_>>()
+    );
+    assert!(keyframe(&mut p).0.contains("entry-129"));
+}
+
+#[test]
+fn an_attach_in_the_middle_of_a_vt_command_continues_it_once() {
+    use mpx::vt::VtScreen;
+    for (left, right) in [
+        (b"ready\x1b[3\x073;4".as_slice(), b"mY".as_slice()),
+        (b"ready\x1b[3;12", b"Horbit"),
+        (b"ready\x1b", b"[2J\x1b[Hnext"),
+        (b"ready\x1b(", b"0qqq\x1b(B"),
+        (b"ready\x1b]2;new ", b"title\x07X"),
+        (b"ready\x1b]2;ok\x1b", b"\\X"),
+        (b"ready\xf0\x9f", b"\x98\x80!"),
+    ] {
+        let mut original = VtScreen::new(80, 24);
+        original.feed(left);
+        original.feed(right);
+        let mut p = plain();
+        p.actor.handle(output(left));
+        let (frame, next, _) = keyframe(&mut p);
+        let mut local = VtScreen::new(80, 24);
+        local.feed(frame.as_bytes());
+        let mut phone = restored_terminal(&mut p);
+        p.actor.handle(output(right));
+        let (tail, _) = logs_since(&mut p, next);
+        for view in [&mut local, phone.as_mut()] {
+            view.feed(tail.as_bytes());
+            assert!(view.take_alerts().is_empty());
+            assert_eq!(view.grid().cursor, original.grid().cursor, "{left:?}");
+            assert!(
+                view.grid()
+                    .screen_lines()
+                    .eq(original.grid().screen_lines()),
+                "{left:?}"
+            );
+        }
+    }
 }

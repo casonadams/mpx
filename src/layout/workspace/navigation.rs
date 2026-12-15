@@ -1,15 +1,16 @@
 use super::Workspace;
 
 impl Workspace {
-    /// Makes the link at position `pos` the active one. Leaving a window unzooms it; the alerts of
-    /// the index are cleared.
+    /// Makes the link at position `pos` the active one and clears its alerts.
+    /// Standalone sessions also unzoom the window being left.
     pub(super) fn set_active(&mut self, pos: usize) {
         if pos >= self.links.len() {
             return;
         }
         if pos != self.active_idx {
             let leaving = self.window_at(self.active_idx).map(|w| w.id);
-            if leaving != self.window_at(pos).map(|w| w.id)
+            if !self.preserve_zoom
+                && leaving != self.window_at(pos).map(|w| w.id)
                 && let Some(left) = self.window_at_mut(self.active_idx)
             {
                 left.zoomed = false;
@@ -95,9 +96,11 @@ impl Workspace {
         let Some(pos) = self.window_of(name) else {
             return false;
         };
+        let preserve = self.preserve_zoom;
         if let Some(win) = self.window_at_mut(pos) {
+            let same = win.focused.as_deref() == Some(name);
             win.set_focus(name);
-            if !keep_zoom {
+            if !keep_zoom && !(preserve && same) {
                 win.zoomed = false;
             }
         }

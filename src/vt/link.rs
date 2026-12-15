@@ -1,19 +1,22 @@
 use std::collections::HashMap;
-use std::num::NonZeroU32;
+use std::num::NonZeroU16;
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
 /// Distinct hyperlink targets kept for the whole process. A target past this limit is not stored:
 /// its text is drawn without a link.
 pub const MAX_LINKS: usize = 4096;
+// The table fits a 16-bit ID, leaving room for capture metadata without
+// increasing the size of a grid cell.
+const _: () = assert!(MAX_LINKS <= u16::MAX as usize);
 
 /// A hyperlink target (OSC 8), interned so a cell names it by a small id. Equal targets share an
 /// id, so screens and the renderer compare links by value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct LinkId(NonZeroU32);
+pub struct LinkId(NonZeroU16);
 
 #[derive(Default)]
 struct Table {
-    ids: HashMap<String, NonZeroU32>,
+    ids: HashMap<String, NonZeroU16>,
     bodies: Vec<String>,
 }
 
@@ -35,7 +38,7 @@ impl LinkId {
         if table.bodies.len() >= MAX_LINKS {
             return None;
         }
-        let id = NonZeroU32::new(u32::try_from(table.bodies.len() + 1).ok()?)?;
+        let id = NonZeroU16::new(u16::try_from(table.bodies.len() + 1).ok()?)?;
         table.bodies.push(body.to_owned());
         table.ids.insert(body.to_owned(), id);
         Some(Self(id))

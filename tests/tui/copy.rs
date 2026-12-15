@@ -35,19 +35,7 @@ fn apply_key(
 }
 
 fn fresh_at_origin() -> CopyState {
-    CopyState {
-        cursor_x: 0,
-        cursor_y: 0,
-        scroll_offset: 0,
-        anchor_x: 0,
-        anchor_abs_y: 0,
-        mode: SelectionKind::None,
-        search_prompt: None,
-        last_search: None,
-        wheel_exit: false,
-        mark: None,
-        wrap_search: true,
-    }
+    CopyState::enter(None)
 }
 
 fn grid_with(text: &str) -> Grid {
@@ -490,4 +478,35 @@ fn a_width_change_that_reflows_the_lines_cancels_the_selection() {
     assert_eq!(cs.mode, SelectionKind::Character);
     cs.resized(0, &grid, true);
     assert_eq!(cs.mode, SelectionKind::None);
+}
+
+#[test]
+fn scrollback_results_center_a_literal_match_and_copy_the_original_unicode_line() {
+    use mpx::tui::copy::matching_lines;
+    let original = format!(
+        "  {}漢字 [ERR]+ Stop {}  ",
+        "K".repeat(600),
+        "α".repeat(160)
+    );
+    let log = format!("older [err]+\nERRRR\n{original}\r\n  \n");
+    let hits = matching_lines(&log, "[err]+");
+    assert_eq!(hits.len(), 2);
+    assert_eq!(hits[0].text, original);
+    assert_eq!(hits[0].from_bottom, 1);
+    assert!(hits[0].preview.starts_with('…') && hits[0].preview.ends_with('…'));
+    assert!(hits[0].preview.contains("漢字 [ERR]+ Stop"));
+    assert_eq!(hits[1].preview, "older [err]+");
+    assert!(matching_lines(&log, "missing").is_empty());
+}
+
+#[test]
+fn the_scrollback_picker_limits_the_latest_nonempty_lines() {
+    use mpx::tui::copy::matching_lines;
+    let log = (0..145)
+        .map(|n| format!("line {n}\n  \n"))
+        .collect::<String>();
+    let hits = matching_lines(&log, "");
+    assert_eq!(hits.len(), 100);
+    assert_eq!(hits[0].text, "line 144");
+    assert_eq!(hits[99].text, "line 45");
 }

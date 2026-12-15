@@ -117,3 +117,37 @@ fn focus_on_an_exited_pane_is_not_recorded() {
 
     assert_eq!(snap.windows[0].focused, None);
 }
+
+#[test]
+fn linked_windows_share_survivors_in_layout_order_after_multiple_exits() {
+    let mut ws = Workspace::new("paired".into());
+    ws.new_window("w".into(), "a".into());
+    for (left, right) in [("a", "b"), ("b", "c"), ("c", "d")] {
+        ws.split_pane(Some(left), right.into(), Direction::Vertical, None, true)
+            .unwrap();
+    }
+    let alias = ws.link_restored(ws.window_id_at(0).unwrap(), 9);
+    assert!(ws.select_window(alias));
+    let panes = [
+        record("d", true, None),
+        record("b", true, None),
+        record("c", false, None),
+        record("a", false, None),
+    ];
+    let snap = build_snapshot("paired", 0, true, &ws, &panes);
+    assert_eq!(snap.active_window, 1);
+    assert_eq!(snap.windows.len(), 2);
+    let (main, linked) = (&snap.windows[0], &snap.windows[1]);
+    assert_eq!(main.layout.all_leaves(), ["b", "d"]);
+    assert_eq!(
+        main.panes
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect::<Vec<_>>(),
+        ["b", "d"]
+    );
+    assert_eq!(linked.layout, main.layout);
+    assert_eq!(linked.focused.as_deref(), Some("d"));
+    assert_eq!(linked.shares, Some(0));
+    assert!(linked.panes.is_empty());
+}

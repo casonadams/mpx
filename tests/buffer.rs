@@ -67,11 +67,13 @@ fn utf8_stream_decode_returns_the_bytes_of_the_characters_it_completes() {
 
 #[test]
 fn utf8_stream_holds_at_most_a_sequence_prefix() {
-    let mut stream = Utf8Stream::default();
-    let (text, held) = stream.feed(b"ok\xe2\x82");
-    assert_eq!((text.as_str(), held), ("ok", 2));
-    let (text, held) = stream.feed(b"x");
-    assert_eq!((text.as_str(), held), ("\u{FFFD}x", 0));
+    for prefix in [&b"\xc2"[..], b"\xe2\x82", b"\xf0\x90\x80"] {
+        let mut stream = Utf8Stream::default();
+        let (text, held) = stream.feed(&[b"ok", prefix].concat());
+        assert_eq!(text, "ok");
+        assert_eq!(held, prefix.len());
+        assert_eq!(stream.feed(b"x"), ("\u{FFFD}x".to_owned(), 0));
+    }
 }
 
 #[test]
@@ -338,4 +340,22 @@ fn an_escape_sequence_that_never_ends_is_given_up_on() {
     plain.feed(b"after\n", &mut out);
     assert!(out.ends_with("after\n"), "text after it is shown again");
     assert!(out.len() < 40 * 4096, "the long sequence itself is dropped");
+}
+
+#[test]
+fn bounded_suffix_includes_only_the_last_matching_delimiter_across_wraps() {
+    let mut log = RingBuffer::new(8);
+    let mut sent = Vec::new();
+    for chunk in b"old:A:bcdefghijk::LM:nop:Qrs".chunks(2) {
+        log.write(chunk);
+        sent.extend_from_slice(chunk);
+        for max in 0..=10usize {
+            let retained = &sent[sent.len().saturating_sub(max.min(8))..];
+            let expect = retained
+                .iter()
+                .rposition(|c| *c == b':')
+                .map_or(&[][..], |pos| &retained[pos..]);
+            assert_eq!(log.last_suffix(b':', max).as_ref(), expect);
+        }
+    }
 }

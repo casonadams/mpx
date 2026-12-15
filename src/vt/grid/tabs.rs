@@ -1,6 +1,11 @@
 use super::Grid;
 
 impl Grid {
+    /// Tab stops indexed by column, including user-set and cleared stops.
+    pub fn tab_stops(&self) -> &[bool] {
+        &self.tab_stops
+    }
+
     /// The column the cursor is on, a pending wrap counting as the last column.
     fn column(&self) -> usize {
         self.cursor.x.min(self.cols - 1)

@@ -1,0 +1,37 @@
+[package]
+name = "mpx-gui"
+version = "0.4.1"
+edition = "2024"
+rust-version = "1.97"
+license = "Apache-2.0"
+publish = false
+
+[workspace]
+
+[dependencies]
+mpx = { path = ".." }
+nsh-core = "=0.8.1"
+nsh-base = { version = "=0.8.1", default-features = false, features = ["term"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nsh-platform-linux = { version = "=0.8.1", default-features = false, features = ["term", "svg"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+nsh-platform-macos = { version = "=0.8.1", default-features = false, features = ["term", "svg"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+nsh-platform-windows = { version = "=0.8.1", default-features = false, features = ["term", "svg"] }
+
+# Keep the headless driver and the alternative terminal renderer out of the app.
+[dev-dependencies]
+nsh-testing = { version = "=0.8.1", default-features = false }
+tempfile = "3.17"
+nsh-platform-tui = { version = "=0.8.1", default-features = false }
+nsh-engine = { version = "=0.8.1", default-features = false }
+ratatui-core = "0.1.2"
+serde_json = "1"
+
+[[bench]]
+name = "tui"
+harness = false

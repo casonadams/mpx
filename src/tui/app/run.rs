@@ -1,11 +1,9 @@
 use std::io::Write;
 use std::time::{Duration, Instant};
-use tokio::sync::mpsc::UnboundedReceiver;
 use tracing::Level;
 
 use super::daemon::collect_stream;
 use super::direct::DirectDisplay;
-use super::input::latest_of_run;
 use super::log::{ExitReason, LOG_TARGET, attach_summary};
 use super::output::Output;
 use super::pacing::needs_redraw;
@@ -21,8 +19,9 @@ use crate::tui::job::Job;
 use crate::tui::popup::{PopupEvent, next_event};
 use crate::tui::render::HostColors;
 use crate::tui::statusline;
+use crate::tui::terminal::Keyboard;
 use crate::tui::terminal::{
-    Received, TerminalGuard, query_terminal, read_events, size, sync_mouse_capture,
+    TerminalGuard, TerminalInput, query_terminal, read_events, size, sync_mouse_capture,
 };
 
 /// Runs the attached TUI until detach, session end or no panes left.
@@ -77,36 +76,6 @@ impl Wake {
     }
 }
 
-/// Terminal input, with a run of queued mouse drags or resizes merged into the last one.
-struct Input {
-    rx: UnboundedReceiver<Received>,
-    /// The event that ended the last merged run, handed out next.
-    held: Option<Received>,
-}
-
-impl Input {
-    /// Takes the held event, if any, without waiting: it then completes in the same poll, so
-    /// `select!` never drops it. A merged run is stamped with when its first event was read.
-    async fn recv(&mut self) -> Option<Received> {
-        let first = match self.held.take() {
-            Some(received) => received,
-            None => self.rx.recv().await?,
-        };
-        let mut last_at = first.at;
-        let (event, next) = latest_of_run(first.event, || {
-            self.rx.try_recv().ok().map(|received| {
-                last_at = received.at;
-                received.event
-            })
-        });
-        self.held = next.map(|event| Received { event, at: last_at });
-        Some(Received {
-            event,
-            at: first.at,
-        })
-    }
-}
-
 /// The attached TUI: the app, its terminal and the buffers the event loop draws with.
 struct Tui {
     // Fields drop in declaration order: the output flushes before the terminal guard restores
@@ -116,7 +85,7 @@ struct Tui {
     cursor: Vec<u8>,
     last_cursor: Vec<u8>,
     tick: tokio::time::Interval,
-    keys: Input,
+    keys: TerminalInput,
     stream: StreamRx,
     app: App,
     direct: DirectDisplay,
@@ -154,10 +123,7 @@ impl Tui {
             cursor: Vec::new(),
             last_cursor: Vec::new(),
             tick: tokio::time::interval(Duration::from_secs(1)),
-            keys: Input {
-                rx: read_events(),
-                held: None,
-            },
+            keys: read_events(),
             stream,
             app,
             direct: DirectDisplay::new(),
@@ -290,7 +256,7 @@ impl Tui {
             &format!("tui writing a frame of {bytes} bytes to the terminal"),
             started,
         );
-        self.app.drew(Instant::now());
+        self.app.pacing.drew(Instant::now());
         sent.map_err(ExitReason::TerminalGone)?;
         if self.out.pending() {
             return Ok(());
@@ -340,6 +306,11 @@ impl Tui {
 
     /// Waits for input, stream output, the tick or a delayed element coming due.
     async fn wait(&mut self) -> Result<Wake, ExitReason> {
+        #[cfg(unix)]
+        self.direct
+            .delegate(&self.app, &mut self.keys)
+            .await
+            .map_err(ExitReason::TerminalGone)?;
         let popup = self.app.hud_deadline().filter(|_| !self.app.hud_visible());
         let due = [
             popup,
@@ -389,6 +360,13 @@ impl Tui {
     }
 
     async fn handle_direct(&mut self, wake: Wake) -> Result<Flow, ExitReason> {
+        if matches!(wake, Wake::Tick) {
+            let flow = self.app.on_tick().await;
+            if !self.direct.retain(&mut self.app).await {
+                self.pause_direct().await?;
+            }
+            return Ok(flow);
+        }
         if matches!(&wake, Wake::Input(Event::Key(key), _) if self.app.directly_forwarded_key(key))
         {
             let flow = self.handle(wake).await;
@@ -458,7 +436,10 @@ impl Tui {
 
     /// Brings the outer terminal's focus reporting and keyboard protocol in line with the options.
     fn sync_outer(&mut self) {
-        let keys = self.app.config.terminal.extended_keys != ExtendedKeys::Off;
+        let keys = match self.app.config.terminal.extended_keys {
+            ExtendedKeys::Off => Keyboard::Legacy,
+            _ => Keyboard::Disambiguate,
+        };
         let _ = self
             .guard
             .sync(&mut self.out, self.app.config.terminal.focus_events, keys);

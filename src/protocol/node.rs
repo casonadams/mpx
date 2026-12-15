@@ -12,7 +12,7 @@ pub enum NodeState {
     Exited,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NodeInfo {
     pub name: String,
     pub id: PaneId,
@@ -39,6 +39,9 @@ pub struct NodeInfo {
     /// Input modes the program in a terminal pane has set (absent from daemons that predate it).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub modes: Option<TermModes>,
+    /// The alternate screen is visible.
+    #[serde(default)]
+    pub alternate_screen: bool,
     /// Size (cols, rows) of a terminal pane's PTY (absent from daemons that predate it).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub size: Option<(u16, u16)>,
@@ -91,8 +94,43 @@ impl NodeInfo {
     }
 }
 
+/// Content rendered by the client. These panes own a layout slot without
+/// a child process, a PTY, or a stream of remote terminal bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DisplayPane {
+    Welcome,
+}
+
+impl DisplayPane {
+    /// Text fallback for clients without a walkthrough of their own.
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::Welcome => {
+                "\r\n  Welcome to mpx\r\n\r\n  Open a new window to start a shell.\r\n\r\n  Terminal     Ctrl-b then c\r\n  Desktop      New window (+)\r\n\r\n  Open the Rex client for setup steps.\r\n"
+            }
+        }
+    }
+}
+
+/// Additional launch options for workspace panes. Initial keystrokes only
+/// travel on the live connection and are never part of a stored launch.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PaneStartup {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme: Option<std::sync::Arc<crate::vt::Theme>>,
+    pub display: Option<DisplayPane>,
+    pub unset: Vec<String>,
+    pub path_prepend: Vec<String>,
+    pub size: Option<(u16, u16)>,
+    pub cell: Option<(u16, u16)>,
+    pub quick_exit_threshold_ms: u32,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SpawnOpts {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub startup: Option<Box<PaneStartup>>,
     pub name: String,
     pub command: String,
     #[serde(default)]
@@ -104,6 +142,14 @@ pub struct SpawnOpts {
     pub env: Vec<(String, String)>,
     /// Keep the pane on screen after exit; `None` uses the daemon config default.
     pub remain_on_exit: Option<bool>,
+}
+
+/// The pixel size and pane owner at the instant a viewer requested a
+/// resize. The next viewer may take over before a subscriber reads it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResizeSource {
+    pub cell: (u16, u16),
+    pub owner: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -122,10 +168,22 @@ pub enum NodeRequest {
         since: Option<u64>,
         until: Option<u64>,
     },
-    /// Raw bytes to stdin.
+    /// Text to stdin.
     Send {
         name: String,
         data: String,
+    },
+    /// Terminal reports such as X10 mouse events can contain non-UTF-8
+    /// bytes. Keep text on the compact string representation above.
+    SendBytes {
+        name: String,
+        data: Vec<u8>,
+    },
+    /// Resolve physical keyboard events at the pane, against the input
+    /// modes selected by the foreground application.
+    SendPhysical {
+        name: String,
+        event: crate::keys::PhysicalInput,
     },
     /// tmux key names (`Enter`, `C-c`, `S-Tab`, `M-x`, `F5`); `literal` sends them as text.
     SendKeys {
@@ -158,6 +216,15 @@ pub enum NodeRequest {
     Keyframe {
         name: String,
     },
+    /// A Ghostty v1 checkpoint, with the size of one terminal cell in pixels.
+    TerminalSnapshot {
+        name: String,
+        cell: (u16, u16),
+    },
+    Terminal {
+        name: String,
+        op: TerminalOp,
+    },
     Status {
         name: String,
     },
@@ -174,6 +241,9 @@ pub enum NodeRequest {
         name: String,
         cols: u16,
         rows: u16,
+        /// An ordinary grid resize keeps the last known cell dimensions.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source: Option<ResizeSource>,
     },
     /// Restarts a pane's process in place (tmux `respawn-pane`): the pane keeps its name and
     /// layout slot. `kill` stops a running process first. `cwd` and `command` (program, then its
@@ -204,4 +274,38 @@ pub struct WaitOutcome {
     pub satisfied: bool,
     pub exit_code: Option<i32>,
     pub matched: Option<String>,
+}
+
+/// Coordinates of a pane's replay buffer at a single actor turn.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TerminalPosition {
+    /// Unique within this daemon, including respawns of the same pane.
+    pub generation: u64,
+    pub oldest: u64,
+    pub next: u64,
+    pub size: (u16, u16),
+    pub resized_at: Option<u64>,
+    #[serde(default)]
+    pub boundary: crate::vt::continuation::Boundary,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub enum TerminalOp {
+    Theme(std::sync::Arc<serde_json::Value>),
+    Position,
+    Format(crate::rex::format::Capture),
+    Modes,
+    InputMode,
+    Title,
+    Pwd,
+    ProgramStatus,
+    ProgramResume,
+    ClipboardRead {
+        id: Option<u64>,
+        offset: usize,
+        max: usize,
+    },
+    Clear,
+    Reset,
+    Selection(crate::rex::input::Selection),
 }

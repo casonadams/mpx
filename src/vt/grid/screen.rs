@@ -2,6 +2,20 @@ use super::cell::{Cell, CellStyle};
 use super::{Cursor, Grid, SavedCursor};
 
 impl Grid {
+    /// Load one decoded row into a fresh screen, leaving implicit blanks shared.
+    pub(crate) fn restore_row(&mut self, y: usize, cells: &[Cell], wrapped: bool) {
+        if !cells.is_empty() {
+            self.lines[y][..cells.len()].copy_from_slice(cells);
+        }
+        self.wrapped[y] = wrapped;
+    }
+
+    pub(crate) fn restore_tabs(&mut self, bits: &[u8]) {
+        for (i, stop) in self.tab_stops.iter_mut().enumerate() {
+            *stop = bits[i / 8] & (1 << (i % 8)) != 0;
+        }
+    }
+
     /// Whether the alternate screen is shown.
     pub fn alternate_screen(&self) -> bool {
         self.alternate_screen
@@ -28,7 +42,7 @@ impl Grid {
             (&mut self.hidden_lines, &mut self.hidden_wrapped)
         };
         for line in lines {
-            line.fill(blank);
+            line.erase(blank);
         }
         wrapped.fill(false);
     }

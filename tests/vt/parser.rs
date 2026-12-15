@@ -8,11 +8,7 @@ fn feed(vt: &mut VtScreen, bytes: &str) {
 
 fn row(vt: &VtScreen, y: usize) -> String {
     let grid = vt.grid();
-    (0..grid.cols)
-        .map(|x| grid.get_cell(x, y).unwrap().c)
-        .collect::<String>()
-        .trim_end()
-        .to_owned()
+    grid.line_text(grid.history_len() + y).unwrap()
 }
 
 fn cursor(vt: &VtScreen) -> (usize, usize) {
@@ -1141,4 +1137,144 @@ fn blink_conceal_and_strike_are_kept_and_reset() {
     assert_eq!(flags(3), (false, true, true));
     assert_eq!(flags(4), (false, false, true));
     assert_eq!(flags(5), (false, false, false));
+}
+
+#[test]
+fn a_large_packet_matches_small_reads_in_every_terminal_state() {
+    let text = (0..500).map(|n| format!("{n:03}\r\n")).collect::<String>();
+    let cases: [&[u8]; 12] = [
+        b"\x1b[31;42m\x1b[3;1H",
+        b"\x1b[3;6r",
+        b"\x1b[?1049h",
+        b"\x1b[4h",
+        b"\x1b]2;partial",
+        b"\x1bP+q",
+        b"\x1b(0",
+        b"\x1b[?7l",
+        b"\x1b[69h",
+        b"\xf0\x9f",
+        b"\x1b[",
+        b"partial",
+    ];
+    for prefix in cases {
+        for cols in [2, 3, 19] {
+            let mut a = VtScreen::live(cols, 7);
+            let mut b = VtScreen::live(cols, 7);
+            for screen in [&mut a, &mut b] {
+                screen.feed(b"abcdefghij\r\n0123456789\r\n");
+                screen.feed(prefix);
+            }
+            for raw in [
+                text.as_bytes(),
+                b"A\r\n".repeat(600).as_slice(),
+                b"\r\n".repeat(700).as_slice(),
+            ] {
+                a.feed(raw);
+                for part in raw.chunks(11) {
+                    b.feed(part);
+                }
+                for screen in [&mut a, &mut b] {
+                    screen.feed(b"\x1b\\\x1b[2b");
+                }
+                assert_eq!(a.snapshot(), b.snapshot(), "start {prefix:?} cols {cols}");
+                assert_eq!(a.grid().cursor, b.grid().cursor);
+                assert_eq!(a.last_printed(), b.last_printed());
+                assert_eq!(a.grid().rows_scrolled_off(), b.grid().rows_scrolled_off());
+                assert_eq!(a.grid_mut().take_scroll(), b.grid_mut().take_scroll());
+                for y in 0..7 {
+                    for x in 0..cols {
+                        assert_eq!(a.grid().get_cell(x, y), b.grid().get_cell(x, y));
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn compare_scrollback(fast: &mut VtScreen, reference: &mut VtScreen) {
+    assert_eq!(fast.last_printed(), reference.last_printed());
+    assert_eq!(
+        fast.grid_mut().take_scroll(),
+        reference.grid_mut().take_scroll()
+    );
+    let (a, b) = (fast.grid(), reference.grid());
+    assert_eq!(a.cursor, b.cursor);
+    assert_eq!(a.rows_scrolled_off(), b.rows_scrolled_off());
+    assert_eq!(a.history_len(), b.history_len());
+    assert!(
+        a.shell_marks(ShellMark::Prompt)
+            .eq(b.shell_marks(ShellMark::Prompt))
+    );
+    for row in 0..a.history_len() + a.rows {
+        assert_eq!(a.line_wrapped(row), b.line_wrapped(row));
+        let left = a.line_cells(row).unwrap();
+        let right = b.line_cells(row).unwrap();
+        assert_eq!(left, right, "line {row}");
+        assert!(
+            left.iter()
+                .zip(right.iter())
+                .all(|(x, y)| x.printed_space == y.printed_space),
+            "space on line {row}"
+        );
+    }
+}
+
+#[test]
+fn bulk_output_preserves_scrollback_limits_spaces_styles_and_prompt_locations() {
+    for (height, limit) in [(1, 1), (2, 17), (5, 400), (12, 210)] {
+        let mut a = VtScreen::new(32, height);
+        let mut b = VtScreen::new(32, height);
+        for screen in [&mut a, &mut b] {
+            screen.grid_mut().set_history_limit(limit);
+            feed(
+                screen,
+                &"a long wrapped line with mixed 漢字 \x1b[31mfg\x1b[m\r\n".repeat(height),
+            );
+            feed(screen, "\x1b]133;A\x07prompt ");
+        }
+        for packet in [
+            format!(
+                "packet\r\n{}partial\r",
+                "a  \r\n\r\n0123456789abcdefghijklmnopqrstuv\r\n".repeat(54)
+            ),
+            format!("\nfoo\r\n{}end", "left\rright\r\n".repeat(57)),
+            format!("next\r\n{}", "\r\n".repeat(350)),
+            format!("LAST\r\n{}\r", "xyz\r\n".repeat(150)),
+            format!("mid\r\n{}\x1b[2b", "a\r\n".repeat(222)),
+        ] {
+            feed(&mut a, &packet);
+            for part in packet.as_bytes().chunks(13) {
+                b.feed(part);
+            }
+            for screen in [&mut a, &mut b] {
+                feed(screen, "\x1b[3b");
+            }
+            compare_scrollback(&mut a, &mut b);
+        }
+        for screen in [&mut a, &mut b] {
+            screen.grid_mut().resize(32, height + 8);
+        }
+        compare_scrollback(&mut a, &mut b);
+    }
+}
+
+#[test]
+fn reads_may_split_a_line_before_either_byte_of_crlf() {
+    let data = "x\r\n\r\nab  \r\n".repeat(600);
+    for history in [0, 500] {
+        for packet in [512, 1024, 4096] {
+            let mut a = VtScreen::new(7, 4);
+            let mut b = VtScreen::new(7, 4);
+            for screen in [&mut a, &mut b] {
+                screen.grid_mut().set_history_limit(history);
+            }
+            for bytes in data.as_bytes().chunks(packet) {
+                a.feed(bytes);
+                for part in bytes.chunks(13) {
+                    b.feed(part);
+                }
+                compare_scrollback(&mut a, &mut b);
+            }
+        }
+    }
 }

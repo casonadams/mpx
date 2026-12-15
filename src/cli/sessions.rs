@@ -1,6 +1,4 @@
 use std::ffi::OsString;
-#[cfg(unix)]
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -12,7 +10,7 @@ use super::resolve::{
     DEFAULT_SESSION, LEGACY_DEFAULT_SESSION, Resolved, load_config, nested_attach_refused,
     next_free_session, resolve, resolve_idempotency_key,
 };
-use super::{Cli, Commands};
+use super::{Cli, Commands, SessionCommands};
 use crate::client::{Client, Handshake};
 use crate::config::home_dir;
 use crate::daemon::run_daemon;
@@ -54,14 +52,21 @@ pub(super) fn prepare(cli: Cli) -> Result<(Commands, Resolved), String> {
         Some(dir) => target.state_dir = dir,
         None => adopt_legacy_state(&target),
     }
-    let command = cli.command.unwrap_or(Commands::Attach {
-        target: None,
-        force: false,
-        detach_others: false,
-        exclusive: false,
-        read_only: false,
-    });
-    if cli.session.is_none() && matches!(command, Commands::NewSession { .. }) {
+    let command = cli
+        .command
+        .unwrap_or(Commands::Session(SessionCommands::Attach {
+            target: None,
+            force: false,
+            detach_others: false,
+            exclusive: false,
+            read_only: false,
+        }));
+    if cli.session.is_none()
+        && matches!(
+            command,
+            Commands::Session(SessionCommands::NewSession { .. })
+        )
+    {
         target = numbered_session(&target);
     }
     Ok((command, target))
@@ -116,21 +121,21 @@ pub(super) async fn dispatch(command: Commands, r: Resolved) -> Result<i32, Stri
         Commands::Buffers(cmd) => buffers::run(cmd, &r).await,
         Commands::Environment(cmd) => environment::run(cmd, &r).await,
         Commands::Hooks(cmd) => super::hooks::run(cmd, &r).await,
-        other => session_command(other, r).await,
+        Commands::Session(cmd) => session_command(cmd, r).await,
+        other => panes::run(other, &r).await,
     }
 }
 
-/// Runs the session-level commands, handing the pane and window commands to `panes::run`.
-async fn session_command(command: Commands, r: Resolved) -> Result<i32, String> {
+async fn session_command(command: SessionCommands, r: Resolved) -> Result<i32, String> {
     match command {
-        Commands::Daemon => {
+        SessionCommands::Daemon => {
             run_daemon(&r.endpoint, &r.session, &r.state_dir, r.config)
                 .await
                 .map_err(|e| e.to_string())?;
             Ok(0)
         }
-        Commands::KillServer => kill_server(&r).await,
-        Commands::Attach {
+        SessionCommands::KillServer => kill_server(&r).await,
+        SessionCommands::Attach {
             target,
             force,
             detach_others,
@@ -144,23 +149,22 @@ async fn session_command(command: Commands, r: Resolved) -> Result<i32, String> 
             };
             attach(&r, target, force, attach_opts).await
         }
-        Commands::NewSession {
+        SessionCommands::NewSession {
             target: Some(group),
             ..
         } => Err(format!(
             "new-session -t {group}: session groups are not supported: each session owns its panes \
              in its own daemon, so windows cannot share windows with another session"
         )),
-        Commands::NewSession { detach, force, .. } => new_session(r, detach, force).await,
-        Commands::ListSessions { json } => list_sessions(&r, json).await,
-        Commands::ListPanes { json } => list_panes(&r, json).await,
-        Commands::HasSession { target } => has_session(&r, target.as_deref()).await,
-        Commands::RenameSession { target, name } => {
+        SessionCommands::NewSession { detach, force, .. } => new_session(r, detach, force).await,
+        SessionCommands::ListSessions { json } => list_sessions(&r, json).await,
+        SessionCommands::ListPanes { json } => list_panes(&r, json).await,
+        SessionCommands::HasSession { target } => has_session(&r, target.as_deref()).await,
+        SessionCommands::RenameSession { target, name } => {
             rename_session(&r, target.as_deref(), &name).await
         }
-        Commands::Restore => restore(&r).await,
-        Commands::ImportTmux { file } => import_tmux(file.as_deref()),
-        other => panes::run(other, &r).await,
+        SessionCommands::Restore => restore(&r).await,
+        SessionCommands::ImportTmux { file } => import_tmux(file.as_deref()),
     }
 }
 
@@ -171,7 +175,8 @@ pub async fn ensure_client(r: &Resolved) -> Result<Client, String> {
         Probe::Incompatible(pid) => return Err(incompatible(&r.endpoint, pid)),
         Probe::Down => {}
     }
-    clear_stale_socket(&r.endpoint).await;
+    // Only IpcListener::bind may reclaim a stale socket. It verifies the
+    // type and owner of the path before removing it.
     let log_from = daemon_log_len(&r.state_dir);
     spawn_daemon(r)?;
     for _ in 0..SPAWN_RETRIES {
@@ -241,21 +246,6 @@ fn incompatible(endpoint: &str, pid: Option<u32>) -> String {
     )
 }
 
-/// Removes a socket left behind by a crashed daemon; any other connect error leaves the file alone.
-#[cfg(unix)]
-async fn clear_stale_socket(endpoint: &str) {
-    let stale = matches!(
-        ipc::connect_stream(endpoint).await,
-        Err(e) if matches!(e.kind(), ErrorKind::ConnectionRefused | ErrorKind::NotFound)
-    );
-    if stale {
-        let _ = std::fs::remove_file(endpoint);
-    }
-}
-
-#[cfg(not(unix))]
-async fn clear_stale_socket(_endpoint: &str) {}
-
 /// `mpx import-tmux`: prints the mpx config fragment for a tmux config; notes go to stderr.
 fn import_tmux(file: Option<&Path>) -> Result<i32, String> {
     let path = match file {
@@ -307,6 +297,40 @@ pub fn daemon_args(r: &Resolved) -> Vec<OsString> {
     }
     args.push("daemon".into());
     args
+}
+
+/// Match only the exact argument sequence emitted by `daemon_args`.
+/// A resident daemon needn't build clap's command tree a second time.
+/// Delegate anything ambiguous (including flags in value positions) to clap.
+pub(super) fn daemon_process(argv: &[String]) -> Option<Cli> {
+    let [_, s, session, e, endpoint, d, dir, tail @ .., command] = argv else {
+        return None;
+    };
+    if command != "daemon" || s != "--session" || e != "--endpoint" || d != "--state-dir" {
+        return None;
+    }
+    let value = |s: &String| !s.is_empty() && !s.starts_with('-');
+    if ![session, endpoint, dir].into_iter().all(value) {
+        return None;
+    }
+    let (tail, no_restore) = match tail {
+        [rest @ .., flag] if flag == "--no-restore" => (rest, true),
+        _ => (tail, false),
+    };
+    let config = match tail {
+        [] => None,
+        [flag, path] if flag == "-f" && value(path) => Some(path.into()),
+        _ => return None,
+    };
+    Some(Cli {
+        session: Some(session.clone()),
+        endpoint: Some(endpoint.clone()),
+        state_dir: Some(dir.into()),
+        config,
+        no_restore,
+        idempotency_key: None,
+        command: Some(Commands::Session(SessionCommands::Daemon)),
+    })
 }
 
 fn open_daemon_log(state_dir: &Path) -> Result<std::fs::File, String> {
@@ -523,14 +547,16 @@ async fn attach(
         ));
     }
     ensure_client(&target).await?;
-    run_tui(
+    // Keep the terminal's frame buffers and event loop out of the
+    // dispatch future used by every short command and idle daemon.
+    Box::pin(run_tui(
         &target.endpoint,
         &target.session,
         AppOptions {
             attach: attach_opts,
             ..tui_options(&target)
         },
-    )
+    ))
     .await?;
     Ok(0)
 }

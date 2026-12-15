@@ -62,6 +62,21 @@ def _answer_for(query: bytes) -> bytes:
     return _DA1_ANSWER
 
 
+def _answer_queries(fd: int, buf: bytes) -> bytes:
+    """Reply to every complete query in ``buf``; return the unanswered tail."""
+    end = 0
+    answers = []
+    for match in _QUERY.finditer(buf):
+        answers.append(_answer_for(match.group()))
+        end = match.end()
+    if answers:
+        try:
+            os.write(fd, b"".join(answers))
+        except OSError:
+            return b""
+    return buf[end:][-_PARTIAL_MAX:]
+
+
 class PtyClient:
     """An interactive client attached to a pseudo-terminal we own."""
 
@@ -70,6 +85,7 @@ class PtyClient:
         self.marker_at: float | None = None
         self._tail = b""
         self._seen = threading.Event()
+        self._lock = threading.Lock()
         self.spawned_at = time.perf_counter()
         pid, fd = pty.fork()
         if pid == 0:  # child: become the client on the slave side
@@ -84,7 +100,6 @@ class PtyClient:
         self._reader.start()
 
     def _drain(self) -> None:
-        keep = 2 * len(self.marker) if self.marker else 0
         pending = b""
         while True:
             try:
@@ -93,27 +108,34 @@ class PtyClient:
                 return
             if not chunk:
                 return
-            if self.marker and not self._seen.is_set():
-                window = self._tail + chunk
-                if self.marker in window:
-                    self.marker_at = time.perf_counter()
-                    self._seen.set()
-                self._tail = window[-keep:]
-            pending = self._answer_queries(pending + chunk)
+            if not self._seen.is_set():
+                with self._lock:
+                    if self.marker and not self._seen.is_set():
+                        window = self._tail + chunk
+                        if self.marker in window:
+                            self.marker_at = time.perf_counter()
+                            self._seen.set()
+                        self._tail = window[-len(self.marker):]
+            pending = _answer_queries(self._fd, pending + chunk)
 
-    def _answer_queries(self, buf: bytes) -> bytes:
-        """Reply to every complete query in ``buf``; return the unanswered tail."""
-        end = 0
-        answers = []
-        for match in _QUERY.finditer(buf):
-            answers.append(_answer_for(match.group()))
-            end = match.end()
-        if answers:
-            try:
-                os.write(self._fd, b"".join(answers))
-            except OSError:
-                return b""
-        return buf[end:][-_PARTIAL_MAX:]
+    def expect(self, marker: bytes) -> None:
+        """Observe the next occurrence, discarding any earlier partial match."""
+        with self._lock:
+            self.marker = marker
+            self._tail = b""
+            self.marker_at = None
+            self._seen.clear()
+
+    def echo(self, key: bytes, timeout: float, *, marker: bytes | None = None) -> float:
+        """Seconds from a keypress to the corresponding output on the client PTY."""
+        self.expect(marker if marker is not None else key)
+        start = time.perf_counter()
+        os.write(self._fd, key)
+        self.wait_marker(timeout)
+        assert self.marker_at is not None
+        if self.marker_at < start:
+            raise RuntimeError("unexpected echo before keypress")
+        return self.marker_at - start
 
     def wait_marker(self, timeout: float) -> float:
         """Seconds from spawn until the marker first arrives on the PTY."""
@@ -121,6 +143,15 @@ class PtyClient:
             raise TimeoutError(f"marker {self.marker!r} not seen within {timeout}s")
         assert self.marker_at is not None
         return self.marker_at - self.spawned_at
+
+    def resize(self, cols: int, rows: int, marker: bytes, timeout: float) -> float:
+        """Seconds from resizing the PTY to the program reporting its new dimensions."""
+        self.expect(marker)
+        start = time.perf_counter()
+        fcntl.ioctl(self._fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+        self.wait_marker(timeout)
+        assert self.marker_at is not None
+        return self.marker_at - start
 
     def wait_exit(self, timeout: float) -> tuple[float, int]:
         """Seconds from spawn until the client exits, and its exit code."""

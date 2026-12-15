@@ -11,7 +11,8 @@ mod run;
 mod signals;
 mod state;
 
-pub use input::latest_of_run;
+pub use crate::tui::terminal::latest_of_run;
+pub use direct::daemon_render_enabled;
 pub use log::{ExitReason, LOG_TARGET, attach_summary};
 pub use pacing::{
     FRAME_BUDGET, FRAMES_PER_BUDGET, TYPING_FRAMES, TYPING_WINDOW, needs_redraw, next_frame,

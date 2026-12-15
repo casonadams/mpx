@@ -100,3 +100,14 @@ pub fn pane_env(pane: &PaneIdentity, extra: &[(String, String)]) -> Vec<(String,
     env.extend(extra.iter().cloned());
     env
 }
+
+pub fn prepend_path(dirs: &[String], inherited: Option<&str>) -> Result<String, String> {
+    let mut path: Vec<_> = dirs.iter().map(std::path::PathBuf::from).collect();
+    if let Some(value) = inherited.filter(|p| !p.is_empty()) {
+        path.extend(std::env::split_paths(value));
+    }
+    std::env::join_paths(path)
+        .map_err(|e| e.to_string())?
+        .into_string()
+        .map_err(|_| "PATH must be UTF-8".to_string())
+}

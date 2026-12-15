@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use tracing_subscriber::fmt::writer::BoxMakeWriter;
 
 use crate::session_log::{self, SessionLog};
@@ -67,8 +67,19 @@ fn init_tracing(verbose: bool, log: Option<SessionLog>) {
         .try_init();
 }
 
-async fn entry(argv: Vec<String>) -> i32 {
-    let cli = match Cli::try_parse_from(argv) {
+async fn entry(mut argv: Vec<String>) -> i32 {
+    if crate::rex::cli::browser(&argv) {
+        argv.insert(1, "open".into());
+        return crate::rex::cli::main(&argv[1..], true).await;
+    }
+    if let Some(args) = crate::rex::cli::arguments(&argv) {
+        let rex = argv.get(1).is_some_and(|s| s == "rex")
+            || std::path::Path::new(&argv[0])
+                .file_stem()
+                .is_some_and(|name| name.eq_ignore_ascii_case("rex"));
+        return crate::rex::cli::main(args, rex).await;
+    }
+    let cli = match Cli::parse_process(argv) {
         Ok(cli) => cli,
         Err(e) => {
             let code = e.exit_code();
@@ -93,7 +104,7 @@ async fn run_process(cli: Cli) -> Result<i32, String> {
     let log = session_log::enabled_log_path(target.config.logging, &target.state_dir)
         .map(SessionLog::new);
     let terminal = std::io::IsTerminal::is_terminal(&std::io::stderr());
-    let daemon = matches!(command, Commands::Daemon);
+    let daemon = matches!(command, Commands::Session(SessionCommands::Daemon));
     let to_log = (daemon && !terminal).then(|| log.clone()).flatten();
     init_tracing(daemon && log.is_some(), to_log);
     if let Some(log) = log {
@@ -102,13 +113,44 @@ async fn run_process(cli: Cli) -> Result<i32, String> {
     sessions::dispatch(command, target).await
 }
 
+pub type Cli = Arguments<Commands>;
+
+impl Cli {
+    /// Most invocations need only the session or window command group. Let
+    /// clap build just that part of the grammar. Fall back to the full tree
+    /// for help, errors, and when a flag value looked like a command name.
+    pub fn parse_process(argv: Vec<String>) -> Result<Self, clap::Error> {
+        if let Some(daemon) = sessions::daemon_process(&argv) {
+            return Ok(daemon);
+        }
+        let name = argv.iter().skip(1).find(|s| Commands::has_subcommand(s));
+        let parser = match name {
+            None => Some(Arguments::<SessionCommands>::command()),
+            Some(s) if SessionCommands::has_subcommand(s) => {
+                Some(Arguments::<SessionCommands>::command())
+            }
+            Some(s) if WindowCommands::has_subcommand(s) => {
+                Some(Arguments::<WindowCommands>::command())
+            }
+            _ => None,
+        };
+        if let Some(parser) = parser
+            && let Ok(mut m) = parser.try_get_matches_from(&argv)
+        {
+            return Self::from_arg_matches_mut(&mut m);
+        }
+        Self::try_parse_from(argv)
+    }
+}
+
 #[derive(Parser, Debug)]
 #[command(
     name = "mpx",
     about = "Simple, performant process and stream multiplexer",
+    after_help = "Shared workspaces\n  mpx tui [-S HOST] [-s SESSION]    Connect from a terminal\n  mpx gui [-S HOST] [-s SESSION]    Open the Native Shell app\n  mpx server --help                Run the shared server\n  mpx rex --help                   Show Rex commands and API tools",
     version
 )]
-pub struct Cli {
+pub struct Arguments<C: Subcommand> {
     /// Session name (default: $MPX_SESSION, then "0")
     #[arg(short, long, global = true)]
     pub session: Option<String>,
@@ -134,7 +176,7 @@ pub struct Cli {
     pub idempotency_key: Option<String>,
 
     #[command(subcommand)]
-    pub command: Option<Commands>,
+    pub command: Option<C>,
 }
 
 /// Direction of `mpx split`: `h` puts the new pane side by side, `v` stacks it.
@@ -145,7 +187,8 @@ pub enum SplitDirection {
 }
 
 #[derive(Subcommand, Debug)]
-pub enum Commands {
+#[command(defer = true)]
+pub enum SessionCommands {
     /// Start the mpx background daemon
     Daemon,
 
@@ -221,6 +264,23 @@ pub enum Commands {
         #[arg(short = 't', long = "target")]
         target: Option<String>,
     },
+
+    /// Rename a session (tmux rename-session)
+    #[command(name = "rename-session", alias = "rename")]
+    RenameSession {
+        /// Target session (defaults to current session)
+        #[arg(short = 't', long = "target")]
+        target: Option<String>,
+
+        name: String,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+#[command(defer = true)]
+pub enum Commands {
+    #[command(flatten)]
+    Session(SessionCommands),
 
     /// Run a task or command in a managed stream node
     Run {
@@ -364,16 +424,6 @@ pub enum Commands {
         /// Screen height in rows (defaults to current terminal height or 24)
         #[arg(long)]
         height: Option<u16>,
-    },
-
-    /// Rename a session (tmux rename-session)
-    #[command(name = "rename-session", alias = "rename")]
-    RenameSession {
-        /// Target session (defaults to current session)
-        #[arg(short = 't', long = "target")]
-        target: Option<String>,
-
-        name: String,
     },
 
     /// Paste buffers and `capture-pane`

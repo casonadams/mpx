@@ -11,6 +11,7 @@ use mpx::vt::grid::Grid;
 use mpx::vt::{CellStyle, Color as VtColor};
 
 fn pane_ctx<'a>(grid: &'a Grid, rect: Rect, dimmed: bool) -> RenderPaneContext<'a> {
+    static EMPTY: std::sync::LazyLock<Palette> = std::sync::LazyLock::new(Palette::default);
     RenderPaneContext {
         rect,
         grid,
@@ -25,7 +26,8 @@ fn pane_ctx<'a>(grid: &'a Grid, rect: Rect, dimmed: bool) -> RenderPaneContext<'
         inactive_bg: None,
         default_fg: None,
         default_bg: None,
-        palette: Default::default(),
+        palette: &EMPTY,
+        overrides: None,
     }
 }
 
@@ -42,7 +44,11 @@ fn pane_content_draws_cell_text() {
 }
 
 /// Draws `grid` in a pane that is `dimmed` or not, after `tweak` has adjusted the context.
-fn draw_with(grid: &Grid, dimmed: bool, tweak: impl FnOnce(&mut RenderPaneContext)) -> String {
+fn draw_with<'a>(
+    grid: &'a Grid,
+    dimmed: bool,
+    tweak: impl FnOnce(&mut RenderPaneContext<'a>),
+) -> String {
     let mut canvas = Canvas::default();
     canvas.begin(10, 5, None);
     let mut buf = Vec::new();
@@ -536,28 +542,14 @@ fn pane_context_takes_defaults_from_the_active_template_before_the_host() {
     let grid = Grid::new(2, 1);
     let rect = Rect::new(0, 0, 2, 1);
     let mut style = mpx::config::StyleConfig::default();
-    let ctx = RenderPaneContext::from_config(
-        &PaneColors::new(&style, host),
-        rect,
-        &grid,
-        None,
-        0,
-        None,
-        true,
-    );
+    let colors = PaneColors::new(&style, host);
+    let ctx = RenderPaneContext::from_config(&colors, rect, &grid, None, 0, None, true);
     assert_eq!((ctx.default_fg, ctx.default_bg), (host.fg, host.bg));
     assert_eq!(ctx.dim_factor, style.dim_factor);
 
     style.active.fg = "#d8dee9".into();
-    let ctx = RenderPaneContext::from_config(
-        &PaneColors::new(&style, host),
-        rect,
-        &grid,
-        None,
-        0,
-        None,
-        true,
-    );
+    let colors = PaneColors::new(&style, host);
+    let ctx = RenderPaneContext::from_config(&colors, rect, &grid, None, 0, None, true);
     assert_eq!(ctx.default_fg, Some(VtColor::Rgb(0xd8, 0xde, 0xe9)));
     assert_eq!(ctx.default_bg, host.bg);
 }
@@ -619,7 +611,8 @@ fn dimmed_ansi_colors_start_from_the_terminals_own_palette_when_it_reported_one(
     let builtin = draw_with(&grid, true, |_| {});
     assert!(builtin.contains(";38;2;103;25;25"), "{builtin:?}");
 
-    let themed = draw_with(&grid, true, |ctx| ctx.palette.set(1, (220, 50, 47)));
+    let palette = themed_palette();
+    let themed = draw_with(&grid, true, |ctx| ctx.palette = &palette);
     assert!(themed.contains(";38;2;110;25;24"), "{themed:?}");
     // Indexed colors below 16 are the same colors; RGB colors are never remapped.
     assert_eq!(

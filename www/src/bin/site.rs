@@ -43,7 +43,7 @@ impl Page {
 
     fn description(self) -> &'static str {
         match self {
-            Self::Home => "mpx is a terminal multiplexer for panes and background tasks.",
+            Self::Home => "Use tmux keys or the native desktop app to share mpx sessions over SSH.",
             Self::Docs => {
                 "Installation, keyboard shortcuts, configuration, and CLI reference for mpx."
             }
@@ -94,26 +94,46 @@ fn home() -> String {
     format!(
         r##"
     <section>
-      <p class="eyebrow">RUST / LOCAL IPC / APACHE-2.0</p>
-      <h1>A terminal multiplexer for panes and background tasks.</h1>
-      <p class="lede">Split your terminal with familiar tmux keys. Run builds, watchers, and other jobs in the background, and stream their output from scripts.</p>
+      <p class="eyebrow">RUST / NATIVE SHELL / SSH</p>
+      <h1>One workspace for your terminal and desktop.</h1>
+      <p class="lede">Use tmux keys in the terminal or open the same panes in the native NSH app. Keep jobs running on your machine and reach remote workspaces over SSH.</p>
       <div class="actions">
         <a class="button primary" href="#install">Install mpx</a>
+        <a class="button" href="{SOURCE}/REX.md">Connect with Rex</a>
         <a class="button" href="docs.html">Read the docs</a>
       </div>
     </section>
     <section id="features" class="section">
-      <h2>Inside an mpx session</h2>
+      <h2>Pick up where you left off</h2>
       <div class="cards">
-        <article class="card"><h3>Familiar controls</h3><p>Use a tmux-style prefix to split, zoom, or detach. Search scrollback in vi copy mode, or find commands with Ctrl-Space.</p></article>
-        <article class="card"><h3>Scriptable processes</h3><p>Run a command in a PTY or with piped I/O. Send input, follow logs, or wait for exit, quiet output, or a text match.</p></article>
-        <article class="card"><h3>Session recovery</h3><p>Restore windows, splits, working directories, and recent pane output. Resume rules can restart supported tools; original processes do not survive a reboot.</p></article>
+        <article class="card">
+          <h3>Terminal</h3>
+          <p>Press <kbd>Ctrl-b</kbd> then <kbd>%</kbd> to split the pane. Use <kbd>Ctrl-Space</kbd> or <code>:palette</code> in <code>mpx tui</code> to search by session, window or command.</p>
+          <a href="{SOURCE}/KEYBINDINGS.md#shared-workspace-controls">Learn the keys</a>
+        </article>
+        <article class="card">
+          <h3>Desktop</h3>
+          <p>Open the same session in the Native Shell app. Drag a divider or floating terminal to arrange your workspace. Open the command palette with <kbd>Cmd-P</kbd> or <kbd>Ctrl-Shift-P</kbd>.</p>
+          <a href="{SOURCE}/REX.md#build-from-source">Build the desktop app</a> · <a href="{SOURCE}/desktop.png">Preview</a>
+        </article>
+        <article class="card">
+          <h3>SSH</h3>
+          <p>Keep jobs on your host and attach from another machine. Search saved hosts without joining sessions. Open a Rex account host using <code>mpx rex tui -S build</code> or <code>mpx rex gui -S build</code>. Both honor <code>REX_SERVER</code> when you omit <code>-S</code>.</p>
+          <a href="{SOURCE}/REX.md#connect-the-rex-mobile-app-over-ssh">Set up Rex mobile and check compatibility</a>
+        </article>
       </div>
     </section>
     <section id="install" class="section card">
       <h2>Install mpx</h2>
-      <p>Available on macOS, Linux, and Windows. The daemon and clients communicate locally over Unix sockets or Windows named pipes.</p>
+      <p>Install the CLI on macOS or Linux with Homebrew. Choose the server archive for a macOS or Linux SSH host that needs the <code>rex</code> command. The workspace archive also includes the native desktop app for macOS, Linux or Windows.</p>
       <pre class="quick-install"><code>brew install casonadams/tap/mpx</code></pre>
+      <p>With the workspace build, create a session and open it in the terminal. Press <kbd>Ctrl-b</kbd> then <kbd>d</kbd> to detach before running the last command.</p>
+      <pre class="quick-install"><code>mpx rex new dev --window Shell
+mpx block ls -s dev -w Shell -q
+mpx tui -s dev
+mpx gui -s dev</code></pre>
+      <p>For one focused local pane, <code>mpx tui</code> can let the same mpx binary on macOS or Linux handle drawing and plain typing in the server. Use <code>MPX_DAEMON_RENDER=0</code> to keep both in the client. See <a href="{SOURCE}/BENCHMARKS.md">measurements against tmux</a>.</p>
+      <p>Use <code>mpx send-key -s dev -b BLOCK ctrl+l</code> to send a shortcut to one pane. Replace <code>BLOCK</code> with an ID from the listing. See <a href="{SOURCE}/REX.md#terminal-settings-and-events">key names and modifiers</a>.</p>
       <div class="actions">
         <a class="button primary" href="{SOURCE}/INSTALL.md">Installation guide</a>
         <a class="button" href="{GITHUB}/releases/latest">Download a release</a>
@@ -138,16 +158,22 @@ fn docs() -> String {
             "Install mpx on macOS, Linux, or Windows.",
         ),
         (
+            "rex",
+            "Desktop, TUI and SSH",
+            "REX.md",
+            "Build the Native Shell app, connect Rex over SSH, manage hosts, follow pane events and set up agent guides.",
+        ),
+        (
             "shortcuts",
             "Keyboard shortcuts",
             "KEYBINDINGS.md",
-            "Key bindings, mouse controls, copy mode, and the command palette.",
+            "Resize and move panes, search scrollback, review terminal links and use the shared command palette.",
         ),
         (
             "config",
             "Configuration",
             "CONFIG.md",
-            "Settings for <code>config.toml</code>, including key bindings and resume rules.",
+            "Configure keys and rendering, declare Rex hosts, choose which programs can resume and share Lua actions and prompts between both clients.",
         ),
         (
             "restore",
@@ -162,10 +188,16 @@ fn docs() -> String {
             "Commands, automation, and differences from tmux.",
         ),
         (
+            "benchmarks",
+            "Performance",
+            "BENCHMARKS.md",
+            "Compare startup, typing latency, log rendering, memory use and PTY throughput with tmux.",
+        ),
+        (
             "architecture",
             "Architecture",
             "ARCHITECTURE.md",
-            "How the daemon manages panes, streams, recovery, and opt-in local rendering.",
+            "How the daemon manages panes, streams, recovery and local rendering.",
         ),
     ] {
         write!(body, r#"<section class="card" id="{anchor}"><h2><a href="{SOURCE}/{file}">{title}</a></h2><p>{summary}</p></section>"#).unwrap();

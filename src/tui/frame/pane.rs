@@ -199,6 +199,7 @@ pub(super) fn draw_panes<W: Write>(app: &mut App, out: &mut W) -> io::Result<()>
                 view.dimmed,
             ),
             cache_rows,
+            0,
         )?;
     }
     Ok(())

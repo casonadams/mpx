@@ -1,6 +1,7 @@
 //! Hooks and alerts: the commands a session event runs, the bell, activity and silence alerts an
 //! output event raises, and the messages that hooks and their scripts send back to the session.
 
+use std::collections::HashSet;
 use tracing::warn;
 
 use super::{HookMsg, Reply, Session};
@@ -11,6 +12,9 @@ use crate::protocol::{ChannelOp, StreamEvent};
 impl Session {
     pub(super) async fn hook(&mut self, msg: HookMsg) {
         match msg {
+            HookMsg::Closing { reply } => {
+                let _ = reply.send(self.start_hook("session-closed", None));
+            }
             HookMsg::Channel { channel, op, reply } => self.channel(&channel, op, reply),
             HookMsg::ShellEnv { target, reply } => {
                 let env = self.shell_env(target).await;
@@ -48,9 +52,13 @@ impl Session {
 
     /// Runs the commands of hook `event` for `pane`, when any are set.
     pub(super) fn fire(&self, event: &str, pane: Option<String>) {
+        self.start_hook(event, pane);
+    }
+
+    fn start_hook(&self, event: &str, pane: Option<String>) -> Option<tokio::task::JoinHandle<()>> {
         let lines = self.hooks.commands(event);
         if lines.is_empty() {
-            return;
+            return None;
         }
         let commands = lines
             .iter()
@@ -69,7 +77,7 @@ impl Session {
             pane,
             base_index: self.config.base_index,
         };
-        hooks::spawn(self.tx.clone(), ctx, commands);
+        Some(hooks::spawn(self.tx.clone(), ctx, commands))
     }
 
     /// Fires `after-select-window` and `after-select-pane` for what a selection changed.
@@ -82,26 +90,22 @@ impl Session {
         }
     }
 
-    /// The ids of the session's indices, to tell which were added or removed by a message.
-    pub(super) fn link_ids(&self) -> Vec<usize> {
-        self.workspace.links.iter().map(|l| l.id).collect()
+    /// Capture link IDs only for changes with a hook to notify. IDs
+    /// survive reordering and renumbering, unlike the visible indices.
+    pub(super) fn link_ids(&self) -> Option<HashSet<usize>> {
+        let watching = !self.hooks.commands("window-linked").is_empty()
+            || !self.hooks.commands("window-unlinked").is_empty();
+        watching.then(|| self.workspace.links.iter().map(|l| l.id).collect())
     }
 
-    /// Fires `window-linked` for each index added since `before` and `window-unlinked` for each one
-    /// removed, unless `fire` is off.
-    pub(super) fn window_events(&self, before: &[usize], fire: bool) {
-        if !fire {
-            return;
-        }
-        for (link, window) in self.workspace.linked() {
-            if !before.contains(&link.id) {
-                self.fire("window-linked", window.focused.clone());
+    pub(super) fn window_events(&self, mut before: HashSet<usize>) {
+        for link in &self.workspace.links {
+            if !before.remove(&link.id) {
+                self.fire("window-linked", self.workspace.focused_at(link.number));
             }
         }
-        for id in before {
-            if !self.workspace.links.iter().any(|l| l.id == *id) {
-                self.fire("window-unlinked", None);
-            }
+        for _ in before {
+            self.fire("window-unlinked", None);
         }
     }
 
@@ -118,6 +122,18 @@ impl Session {
                 self.fire("alert-activity", Some(name.clone()));
             }
             self.workspace.note_output(name, std::time::Instant::now());
+        } else if let StreamEvent::Reported {
+            name,
+            pane_id,
+            kind,
+            payload,
+        } = &event
+            && kind == "program_resume_changed"
+            && let Some(entry) = self.nodes.get_mut(name)
+            && entry.handle.id() == *pane_id
+        {
+            entry.resume_reported = payload["records"].as_array().is_some_and(|a| !a.is_empty());
+            self.schedule_save();
         }
         self.fanout(event);
     }

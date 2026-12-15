@@ -1,7 +1,10 @@
 use std::path::{Path, PathBuf};
 use tokio::io::{AsyncRead, AsyncWrite};
 
-pub trait AsyncStream: AsyncRead + AsyncWrite + Unpin + Send + 'static {}
+#[cfg(unix)]
+pub(crate) mod terminal;
+
+pub trait AsyncStream: AsyncRead + AsyncWrite + Unpin + Send + std::any::Any {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send + 'static> AsyncStream for T {}
 
 /// Directory holding session sockets (unix) or mpx support files (elsewhere).
@@ -145,8 +148,8 @@ fn secure_dir(dir: &Path) -> std::io::Result<()> {
 pub struct IpcListener {
     listener: tokio::net::UnixListener,
     path: PathBuf,
-    /// Device and inode of the socket file this listener created.
-    id: (u64, u64),
+    /// Inherited listeners keep their name when this process exits.
+    id: Option<(u64, u64)>,
 }
 
 #[cfg(unix)]
@@ -165,6 +168,13 @@ impl IpcListener {
                 ));
             }
             Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => {
+                use std::os::unix::fs::FileTypeExt;
+                if !std::fs::symlink_metadata(&path)?.file_type().is_socket() {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::AlreadyExists,
+                        "endpoint is not a socket",
+                    ));
+                }
                 std::fs::remove_file(&path)?;
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -172,10 +182,85 @@ impl IpcListener {
         }
         let listener = tokio::net::UnixListener::bind(&path)?;
         let meta = std::fs::symlink_metadata(&path)?;
-        Ok(Self {
+        let bound = Self {
             listener,
             path,
-            id: (meta.dev(), meta.ino()),
+            id: Some((meta.dev(), meta.ino())),
+        };
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&bound.path, std::fs::Permissions::from_mode(0o600))?;
+        Ok(bound)
+    }
+
+    /// Adopt the first socket inherited from an account service manager.
+    /// The original descriptor remains the manager's responsibility.
+    pub(crate) fn activated(endpoint: &str) -> std::io::Result<Self> {
+        use std::io::{Error, ErrorKind};
+        use std::os::fd::{FromRawFd, OwnedFd};
+        use std::os::unix::fs::{FileTypeExt, MetadataExt};
+        const FD: libc::c_int = 3;
+        let invalid = |msg| Error::new(ErrorKind::InvalidInput, msg);
+        // SAFETY: fcntl creates an independent descriptor on success. Do
+        // not take ownership of fd 3, which could be unrelated on bad input.
+        let fd = unsafe { libc::fcntl(FD, libc::F_DUPFD_CLOEXEC, FD + 1) };
+        if fd < 0 {
+            return Err(Error::last_os_error());
+        }
+        // SAFETY: successful duplication above gives us a fresh descriptor.
+        let owned = unsafe { OwnedFd::from_raw_fd(fd) };
+        let option = |key| {
+            let mut value: libc::c_int = 0;
+            let mut len = std::mem::size_of_val(&value) as libc::socklen_t;
+            // SAFETY: value is writable for precisely len bytes.
+            if unsafe {
+                libc::getsockopt(fd, libc::SOL_SOCKET, key, (&raw mut value).cast(), &mut len)
+            } != 0
+            {
+                return Err(Error::last_os_error());
+            }
+            Ok(value)
+        };
+        if option(libc::SO_TYPE)? != libc::SOCK_STREAM {
+            return Err(invalid("expected a stream socket for activation"));
+        }
+        // Darwin reports ENOPROTOOPT for SO_ACCEPTCONN on local sockets.
+        // Linux exposes the listening state directly.
+        #[cfg(target_os = "linux")]
+        if option(libc::SO_ACCEPTCONN)? == 0 {
+            return Err(invalid("activation descriptor is not listening"));
+        }
+        let socket = std::os::unix::net::UnixListener::from(owned);
+        let path = PathBuf::from(endpoint);
+        let address = socket.local_addr()?;
+        let inherited = address
+            .as_pathname()
+            .ok_or_else(|| invalid("expected a named Unix socket"))?;
+        let meta = std::fs::symlink_metadata(&path)?;
+        if path != inherited {
+            let alias = std::fs::symlink_metadata(inherited)?;
+            if (alias.dev(), alias.ino()) != (meta.dev(), meta.ino()) {
+                return Err(invalid(
+                    "activation socket address differs from the configured endpoint",
+                ));
+            }
+        }
+        if !meta.file_type().is_socket()
+            || meta.mode() & 0o777 != 0o600
+            || meta.uid() != unsafe { libc::getuid() }
+        {
+            return Err(invalid(
+                "activation socket must have mode 0600 and belong to this account",
+            ));
+        }
+        // SAFETY: this is the validated descriptor passed to this process.
+        if unsafe { libc::fcntl(FD, libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
+            return Err(Error::last_os_error());
+        }
+        socket.set_nonblocking(true)?;
+        Ok(Self {
+            listener: tokio::net::UnixListener::from_std(socket)?,
+            path,
+            id: None,
         })
     }
 
@@ -193,8 +278,9 @@ impl IpcListener {
 impl Drop for IpcListener {
     fn drop(&mut self) {
         use std::os::unix::fs::MetadataExt;
+        let Some(id) = self.id else { return };
         let still_ours =
-            std::fs::symlink_metadata(&self.path).is_ok_and(|m| (m.dev(), m.ino()) == self.id);
+            std::fs::symlink_metadata(&self.path).is_ok_and(|m| (m.dev(), m.ino()) == id);
         if still_ours {
             let _ = std::fs::remove_file(&self.path);
         }

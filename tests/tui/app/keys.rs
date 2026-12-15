@@ -108,19 +108,44 @@ async fn prefix_twice_sends_the_prefix_byte() {
 
 #[tokio::test]
 async fn focus_reports_survive_output_beyond_what_the_log_keeps() {
-    // The request for focus events scrolls out of the pane's log before the TUI attaches, so
-    // the screen rebuilt from the log alone would not know about it.
-    let flood = r"head -c 2500000 /dev/zero | tr '\0' x";
-    let script = format!(r"printf '\033[?1004h'; {flood}; {ECHO}");
-    let config = Config {
-        terminal: TerminalOptions {
-            focus_events: true,
-            ..TerminalOptions::default()
-        },
-        ..Config::default()
-    };
-    let mut h = Harness::start(config, &script).await;
-    h.frame().await;
-    assert!(h.app.modes_of(MAIN).focus_events);
-    wait_for(&mut h.probe, MAIN, "\x1b[I").await;
+    use super::support::{SESSION, Sandbox, connect, window_opts};
+    use mpx::buffer::RING_CAPACITY;
+    use tokio::time::{Duration, sleep, timeout};
+
+    async fn wait_since(probe: &mut mpx::client::Client, from: u64, suffix: &str) -> u64 {
+        loop {
+            let (text, next) = probe.logs(MAIN, None, false, Some(from)).await.unwrap();
+            if text.ends_with(suffix) {
+                return next;
+            }
+            sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    timeout(Duration::from_millis(1800), async {
+        // Eviction needs both a complete line and enough bytes after it.
+        // A single long line can stay in the ring past RING_CAPACITY.
+        let mut config = Config::default();
+        config.terminal.focus_events = true;
+        config.session.scrollback_lines = 1;
+        let script = format!(
+            r"printf '\033[?1004h\n\n'; head -c {RING_CAPACITY} /dev/zero | tr '\0' x; {ECHO}"
+        );
+        let sandbox = Sandbox::new();
+        sandbox.serve(SESSION, &config).await;
+        let mut probe = connect(&sandbox.endpoint(SESSION)).await;
+        probe.new_window(window_opts(MAIN, &script)).await.unwrap();
+
+        // Only read the end of the flood while waiting for raw mode.
+        let ready = wait_since(&mut probe, RING_CAPACITY as u64, "READY").await;
+        let position = probe.terminal_position(MAIN).await.unwrap();
+        assert!(position.oldest >= b"\x1b[?1004h".len() as u64);
+
+        let mut h = Harness::attach(sandbox, SESSION, config).await;
+        h.frame().await;
+        assert!(h.app.modes_of(MAIN).focus_events);
+        wait_since(&mut probe, ready, "\x1b[I").await;
+    })
+    .await
+    .unwrap();
 }

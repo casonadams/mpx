@@ -204,7 +204,7 @@ fn sgr_mouse_encoding_formats_clicks_and_wheel() {
 
     let modes = TermModes {
         mouse_tracking: MouseTracking::ButtonEvent,
-        mouse_sgr: true,
+        mouse_format: mpx::keys::MouseFormat::Sgr,
         ..Default::default()
     };
 
@@ -239,7 +239,6 @@ fn x10_mouse_reports_presses_releases_and_wheel_but_not_drags_or_moves() {
 
     let modes = TermModes {
         mouse_tracking: MouseTracking::X10,
-        mouse_sgr: false,
         ..Default::default()
     };
     let at = |kind| encode_mouse_event(&modes, kind, 15, 5, NONE);
@@ -271,7 +270,6 @@ fn x10_mouse_clamps_coordinates_to_the_encodable_range() {
 
     let modes = TermModes {
         mouse_tracking: MouseTracking::X10,
-        mouse_sgr: false,
         ..Default::default()
     };
     let down = MouseEventKind::Down(MouseButton::Right);
@@ -420,4 +418,38 @@ fn xterm_keys_off_sends_function_and_cursor_keys_without_modifiers() {
         enc_with(KeyCode::Up, CTRL, &modes, modified(ExtendedKeys::Off, true)),
         b"\x1b[1;5A"
     );
+}
+
+#[test]
+fn widget_distinguishes_pastes_composition_and_extended_keystrokes() {
+    use mpx::keys::terminal_data;
+    let mut m = TermModes::default();
+    assert_eq!(terminal_data("\x03", &m), "\x03");
+    assert_eq!(terminal_data("\x1b[200~a\x03b\nλ\x1b[201~", &m), "a b\rλ");
+    m.modify_other_keys = 2;
+    assert_eq!(terminal_data("\x03", &m), "\x1b[27;5;99~");
+    m.kitty_keys = 31;
+    m.bracketed_paste = true;
+    for (input, expected) in [
+        (
+            "\x1b[200~x\x1b[201~\x03y\n\x1b[201~",
+            "\x1b[200~x [201~ y\n\x1b[201~",
+        ),
+        ("a", "\x1b[97;;97u"),
+        ("B", "\x1b[98:66;2;66u"),
+        ("\x03", "\x1b[99;5u"),
+        ("\x1b", "\x1b[27u"),
+        ("\x7f", "\x1b[127u"),
+        ("\r", "\x1b[13u"),
+        ("\t", "\x1b[9u"),
+        ("\x1b[Z", "\x1b[9;2u"),
+        ("\x1b\x7f", "\x1b[127;3u"),
+        ("\x1bx", "\x1b[120;3u"),
+        ("\x1b[D", "\x1b[D"),
+        ("\x1b[1;5D", "\x1b[1;5D"),
+        ("\x1bOP", "\x1bOP"),
+        ("e\u{301}日本語", "e\u{301}日本語"),
+    ] {
+        assert_eq!(terminal_data(input, &m), expected, "{input:?}");
+    }
 }

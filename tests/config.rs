@@ -19,6 +19,14 @@ fn status_lines_and_status_format_parse_and_validate_the_row_count() {
 }
 
 #[test]
+fn empty_file_and_comments_only_both_leave_the_builtin_bindings_and_options_intact() {
+    assert_eq!(
+        Config::parse("").unwrap(),
+        Config::parse("# no overrides\n").unwrap()
+    );
+}
+
+#[test]
 fn unknown_keys_are_rejected() {
     assert!(Config::parse("prefx = \"C-a\"").is_err());
 }
@@ -176,11 +184,7 @@ fn a_style_string_that_is_not_a_tmux_style_fails_the_load() {
 }
 
 fn env_of(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<std::ffi::OsString> {
-    let map: std::collections::HashMap<String, std::ffi::OsString> = pairs
-        .iter()
-        .map(|(k, v)| (k.to_string(), std::ffi::OsString::from(v)))
-        .collect();
-    move |key: &str| map.get(key).cloned()
+    move |key| pairs.iter().find(|(k, _)| *k == key).map(|(_, v)| v.into())
 }
 
 #[test]

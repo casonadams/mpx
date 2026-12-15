@@ -41,6 +41,11 @@ pub enum PaneRequest {
         pane: Option<String>,
         on: Option<bool>,
     },
+    /// Zoom the focused pane in its own window without selecting it.
+    ZoomWindow {
+        pane: String,
+        on: Option<bool>,
+    },
     /// Move the split border of a pane by `cells` towards `side` (tmux resize-pane -L/-R/-U/-D).
     ResizeSplit {
         name: String,
@@ -55,6 +60,11 @@ pub enum PaneRequest {
         b: Option<String>,
         #[serde(default)]
         keep_zoom: bool,
+    },
+    /// Exchange positions while keeping input and zoom on the same shell.
+    SwapBlocks {
+        a: String,
+        b: String,
     },
     /// Mark or unmark a pane. If `name` is None, targets the currently active pane.
     /// If `clear` is true (-M), clears the marked pane unconditionally.

@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -89,6 +90,8 @@ class Sandbox:
             "SHELL": "/bin/sh",
             "TERM": "xterm-256color",
             "XDG_RUNTIME_DIR": str(self.runtime),
+            "XDG_CONFIG_HOME": str(self.home),
+            "XDG_STATE_HOME": str(self.state),
             "MPX_STATE_DIR": str(self.state),
             "MPX_CONFIG": "/dev/null",
             "TMUX_TMPDIR": str(self.tmpdir),
@@ -269,7 +272,7 @@ class TmuxEngine(Engine):
 
 # --- measurements -----------------------------------------------------------
 # Each sampler runs one repetition against a fresh sandbox and returns a dict of
-# metric key -> value. Units: seconds for flood, ms for latency, MB for RSS.
+# metric key -> value. Units: seconds for flood, ms for latency, MiB for RSS.
 
 
 def sample_flood(engine_cls, binary: str) -> dict[str, float]:
@@ -351,24 +354,179 @@ def sample_idle(engine_cls, binary: str) -> dict[str, float]:
         sandbox.close()
 
 
+def list_latency(eng: Engine) -> tuple[float, float]:
+    per_call = []
+    loop_start = time.perf_counter()
+    for _ in range(LATENCY_CALLS):
+        t = time.perf_counter()
+        eng.list_panes()
+        per_call.append(time.perf_counter() - t)
+    elapsed = time.perf_counter() - loop_start
+    return elapsed * 1000, statistics.median(per_call) * 1000
+
+
 def sample_latency(engine_cls, binary: str) -> dict[str, float]:
     sandbox = Sandbox()
     eng = engine_cls(binary, sandbox)
     try:
         eng.start_detached()
-        per_call = []
-        loop_start = time.perf_counter()
-        for _ in range(LATENCY_CALLS):
-            t = time.perf_counter()
-            eng.list_panes()
-            per_call.append(time.perf_counter() - t)
-        total = time.perf_counter() - loop_start
-        return {
-            "list_total": total * 1000,
-            "list_per_call": statistics.median(per_call) * 1000,
-        }
+        total, median = list_latency(eng)
+        return {"list_total": total, "list_per_call": median}
     finally:
         eng.stop()
+        sandbox.close()
+
+
+# A fresh, single-character line prevents a redraw of the previous frame
+# from satisfying a later key. Both multiplexers run this same foreground
+# program and the same sustained output producer beside it.
+ECHO = """
+import os, tty
+tty.setraw(0)
+os.write(1, b'typing-ready')
+while key := os.read(0, 1):
+    os.write(1, b'\\r\\x1b[2K' + key)
+"""
+
+
+LOGS = r"""
+import os, tty
+tty.setraw(0)
+plain = b"2026-04-15 11:05:18.317 INFO "
+styled = b"\x1b[2m2026-04-15 11:05:18.317\x1b[0m \x1b[1;32mINFO\x1b[0m "
+order = b"ledger order_id=%05d customer_id=5506 status=ok\r\n"
+international = "パッケージ %05d 実行中 状態=成功\r\n".encode()
+# Precompute the lines so time spent formatting numbers is outside the sample.
+streams = [
+    [b"".join(prefix + body % n for n in range(i, i + 100)) for i in range(0, 50000, 100)]
+    for prefix, body in [(plain, order), (styled, order), (styled, international)]
+]
+def emit(data):
+    pending = memoryview(data)
+    while pending:
+        pending = pending[os.write(1, pending):]
+emit(b"typing-ready")
+for i, stream in enumerate(streams):
+    assert os.read(0, 1) == b"g"
+    for batch in stream:
+        emit(batch)
+    emit(b"LOG-COMPLETE-%d" % i)
+os.read(0, 1)
+"""
+
+
+def measure_logs(client: PtyClient, name: str) -> dict[str, float]:
+    results = {}
+    for i, kind in enumerate(("plain", "styled", "unicode")):
+        time.sleep(0.05)
+        try:
+            delay = client.echo(b"g", timeout=15, marker=b"LOG-COMPLETE-%d" % i)
+        except TimeoutError as err:
+            raise BenchError(f"{name}: missing last line of {kind} log") from err
+        results[f"logs_{kind}"] = delay * 1000
+    return results
+
+
+def sample_logs(engine_cls, binary: str) -> dict[str, float]:
+    """Compare both TUI paths to the same tmux sample, including final paint."""
+    result = sample_typing(engine_cls, binary, logs=True)
+    workspace = result if engine_cls is TmuxEngine else workspace_echo(binary, logs=True)
+    return {**result, **{f"workspace_{key}": value for key, value in workspace.items()}}
+
+
+def sample_typing(engine_cls, binary: str, *, logs: bool = False) -> dict[str, float]:
+    sandbox = Sandbox()
+    eng = engine_cls(binary, sandbox)
+    client = None
+    try:
+        client = PtyClient(eng.client_argv(), sandbox.env, marker=STATUS_MARKER)
+        client.wait_marker(STARTUP_TIMEOUT)
+        client.expect(b"typing-ready")
+        eng.new_pane("input", [sys.executable, "-I", "-c", LOGS if logs else ECHO], detached=False)
+        client.wait_marker(STARTUP_TIMEOUT)
+        if logs:
+            return measure_logs(client, eng.name)
+
+        def split() -> None:
+            if isinstance(eng, MpxEngine):
+                eng.cli("split", "-h", "-d", "-n", "busy", "--pty", "--", "yes")
+            else:
+                eng.cli("split-window", "-d", "-h", "yes")
+
+        return measure_echo(client, eng.name, split)
+    finally:
+        if client is not None:
+            client.close()
+        eng.stop()
+        sandbox.close()
+
+
+def measure_echo(client: PtyClient, name: str, split: Callable[[], None]) -> dict[str, float]:
+    results = {}
+    for state in ("idle", "busy"):
+        if state == "busy":
+            split()
+        time.sleep(0.12)
+        samples = []
+        for i in range(126):
+            try:
+                delay = client.echo(b"!" if i % 2 else b"@", timeout=2)
+            except TimeoutError as err:
+                raise BenchError(f"{name}: no echo in {state} at key {i}") from err
+            if i >= 6:
+                samples.append(delay * 1000)
+            time.sleep(0.005 + (i % 5) * 0.00075)
+        results[f"typing_{state}"] = statistics.median(samples)
+        results[f"typing_{state}_p95"] = sorted(samples)[len(samples) * 95 // 100 - 1]
+    return results
+
+
+def sample_workspace(engine_cls, binary: str) -> dict[str, float]:
+    """Same key-to-echo workload through the shared server and workspace TUI."""
+    if engine_cls is TmuxEngine:
+        sample = sample_typing(engine_cls, binary)
+    else:
+        sample = workspace_echo(binary)
+    return {k.replace("typing_", "workspace_"): v for k, v in sample.items()}
+
+
+def workspace_echo(binary: str, *, logs: bool = False) -> dict[str, float]:
+    sandbox = Sandbox()
+    server = client = None
+    path = sandbox.root / "control"
+    endpoint = f"unix://{path}"
+    base = [binary, "-S", endpoint, "--autostart=false"]
+    try:
+        server = subprocess.Popen(
+            [binary, "server", "run", "--listen", endpoint, "--state-dir", str(sandbox.state), "--restore=false"],
+            env=sandbox.env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        )
+        deadline = time.monotonic() + STARTUP_TIMEOUT
+        while not path.is_socket():
+            if server.poll() is not None or time.monotonic() >= deadline:
+                raise BenchError("shared workspace server failed to start")
+            time.sleep(0.005)
+        run(base + ["new", SESSION, "--shell=none", "--", sys.executable, "-I", "-c", LOGS if logs else ECHO], sandbox.env)
+        client = PtyClient(base + ["tui", "-s", SESSION], sandbox.env, marker=b"typing-ready")
+        client.wait_marker(STARTUP_TIMEOUT)
+        if logs:
+            return measure_logs(client, "mpx tui")
+
+        def split() -> None:
+            run(base + ["split", "-s", SESSION, "--split", "right", "--focus=false",
+                        "--shell=none", "--", "yes"], sandbox.env)
+
+        return measure_echo(client, "mpx tui", split)
+    finally:
+        if client is not None:
+            client.close()
+        if server is not None and server.poll() is None:
+            server.terminate()
+            try:
+                server.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                server.kill()
+                server.wait(timeout=2)
         sandbox.close()
 
 
@@ -383,7 +541,9 @@ def sample_spawn(engine_cls, binary: str) -> dict[str, float]:
         elapsed = time.perf_counter() - start
         if eng.pane_count() != SPAWN_PANES + 1:
             raise BenchError(f"{eng.name}: spawn count mismatch")
-        return {"spawn_50": elapsed * 1000}
+        # Reuse these PTYs after the creation timer has stopped.
+        _, median = list_latency(eng)
+        return {"spawn_50": elapsed * 1000, "list_many": median}
     finally:
         eng.stop()
         sandbox.close()
@@ -393,12 +553,27 @@ METRICS = [
     # key, label, decimals, unit
     ("flood_attached", "Flood 100 MB, client attached (time to pane exit)", 2, "s"),
     ("flood_detached", "Flood 100 MB, detached (time to pane exit)", 2, "s"),
-    ("idle_rss_1", "Daemon RSS idle, 1 pane", 1, "MB"),
-    ("idle_rss_20", "Daemon RSS idle, 20 panes", 1, "MB"),
-    ("startup", "Startup: launch to first status-bar bytes (cold server)", 1, "ms"),
+    ("idle_rss_1", "Daemon RSS idle, 1 pane", 1, "MiB"),
+    ("idle_rss_20", "Daemon RSS idle, 20 panes", 1, "MiB"),
+    ("startup", "Cold launch to first status-bar bytes (cold server)", 1, "ms"),
     ("list_total", "200 sequential `list-panes`, total", 1, "ms"),
     ("list_per_call", "`list-panes` per-call median", 2, "ms"),
     ("spawn_50", "Create 50 panes via `new-window -d`", 1, "ms"),
+    ("list_many", f"`list-panes` with {SPAWN_PANES + 1} panes, median", 2, "ms"),
+    ("typing_idle", "Keypress to screen, idle median", 3, "ms"),
+    ("typing_idle_p95", "Keypress to screen, idle p95", 3, "ms"),
+    ("typing_busy", "Keypress to screen, busy split median", 3, "ms"),
+    ("typing_busy_p95", "Keypress to screen, busy split p95", 3, "ms"),
+    ("workspace_idle", "Shared server TUI, idle median", 3, "ms"),
+    ("workspace_idle_p95", "Shared server TUI, idle p95", 3, "ms"),
+    ("workspace_busy", "Shared server TUI, busy split median", 3, "ms"),
+    ("workspace_busy_p95", "Shared server TUI, busy split p95", 3, "ms"),
+    ("logs_plain", "50k plain lines to last visible line", 1, "ms"),
+    ("logs_styled", "50k colored lines to last visible line", 1, "ms"),
+    ("logs_unicode", "50k colored UTF-8 lines to last visible line", 1, "ms"),
+    ("workspace_logs_plain", "Shared server TUI, 50k plain lines", 1, "ms"),
+    ("workspace_logs_styled", "Shared server TUI, 50k colored lines", 1, "ms"),
+    ("workspace_logs_unicode", "Shared server TUI, 50k colored UTF-8 lines", 1, "ms"),
 ]
 
 PLAIN = "plain"  # result column for the engine-independent flood baseline
@@ -410,7 +585,11 @@ GROUPS = [
     ("idle", ["idle_rss_1", "idle_rss_20"], sample_idle, True),
     ("startup", ["startup"], sample_startup, True),
     ("latency", ["list_total", "list_per_call"], sample_latency, True),
-    ("spawn", ["spawn_50"], sample_spawn, True),
+    ("spawn", ["spawn_50", "list_many"], sample_spawn, True),
+    ("typing", ["typing_idle", "typing_idle_p95", "typing_busy", "typing_busy_p95"], sample_typing, True),
+    ("workspace", ["workspace_idle", "workspace_idle_p95", "workspace_busy", "workspace_busy_p95"], sample_workspace, True),
+    ("logs", ["logs_plain", "logs_styled", "logs_unicode", "workspace_logs_plain",
+              "workspace_logs_styled", "workspace_logs_unicode"], sample_logs, True),
 ]
 
 
@@ -492,7 +671,7 @@ def main() -> int:
     parser.add_argument("--tmux", default="", help="path to tmux; empty skips tmux columns")
     parser.add_argument("--reps", type=int, default=5, help="repetitions per metric (>= 5)")
     parser.add_argument("--out", required=True, help="output directory for results.json/results.md")
-    parser.add_argument("--only", default="", help="comma-separated groups: flood,baseline,idle,startup,latency,spawn")
+    parser.add_argument("--only", default="", help="comma-separated groups: " + ",".join(g[0] for g in GROUPS))
     args = parser.parse_args()
     if args.reps < 5:
         parser.error("--reps must be at least 5")

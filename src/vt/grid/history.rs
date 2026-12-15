@@ -4,9 +4,13 @@ use super::Grid;
 use super::cell::{BLANK, Cell, CellStyle};
 use crate::vt::combining::Combining;
 
+// Fit short lines in the space already occupied by RowText on 64-bit platforms.
+const INLINE: usize = 22;
+
 /// Text of a history row: one byte per character when it is all ASCII.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum RowText {
+    Short { len: u8, bytes: [u8; INLINE] },
     Ascii(Box<[u8]>),
     Wide(Box<[char]>),
 }
@@ -17,7 +21,7 @@ enum RowText {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HistoryRow {
     text: RowText,
-    /// First column and style of each run, in column order; the first run starts at column 0.
+    /// Style changes in column order. Until the first change, cells have the default style.
     runs: Box<[(u16, CellStyle)]>,
     /// Column and zero-width characters of each cell that has some, in column order.
     combining: Box<[(u16, Combining)]>,
@@ -26,24 +30,57 @@ pub struct HistoryRow {
 }
 
 impl HistoryRow {
+    /// A complete, unwrapped ASCII line with the default style. Spaces
+    /// came from the PTY and remain significant, including trailing spaces.
+    pub(super) fn plain(bytes: &[u8]) -> Self {
+        let text = if bytes.len() <= INLINE {
+            let mut small = [0; INLINE];
+            small[..bytes.len()].copy_from_slice(bytes);
+            RowText::Short {
+                len: bytes.len() as u8,
+                bytes: small,
+            }
+        } else {
+            RowText::Ascii(bytes.into())
+        };
+        Self {
+            text,
+            runs: Box::default(),
+            combining: Box::default(),
+            wrapped: false,
+        }
+    }
+
     pub fn from_cells(cells: &[Cell]) -> Self {
-        let used = cells.iter().rposition(|c| *c != BLANK).map_or(0, |i| i + 1);
+        let used = cells
+            .iter()
+            .rposition(|c| c.printed_space || *c != BLANK)
+            .map_or(0, |i| i + 1);
         let cells = &cells[..used];
         let mut ascii = true;
         let mut runs: Vec<(u16, CellStyle)> = Vec::new();
         let mut combining = Vec::new();
-        let mut style = None;
+        let mut style = CellStyle::default();
         for (x, cell) in cells.iter().enumerate() {
             ascii &= cell.c.is_ascii();
-            if style != Some(cell.style) {
-                style = Some(cell.style);
+            if style != cell.style {
+                style = cell.style;
                 runs.push((x as u16, cell.style));
             }
             if let Some(run) = cell.combining {
                 combining.push((x as u16, run));
             }
         }
-        let text = if ascii {
+        let text = if ascii && cells.len() <= INLINE {
+            let mut bytes = [0; INLINE];
+            for (byte, cell) in bytes.iter_mut().zip(cells) {
+                *byte = cell.c as u8;
+            }
+            RowText::Short {
+                len: cells.len() as u8,
+                bytes,
+            }
+        } else if ascii {
             RowText::Ascii(cells.iter().map(|c| c.c as u8).collect())
         } else {
             RowText::Wide(cells.iter().map(|c| c.c).collect())
@@ -59,6 +96,7 @@ impl HistoryRow {
     /// Stored cells; every column past them is a default blank.
     pub fn len(&self) -> usize {
         match &self.text {
+            RowText::Short { len, .. } => *len as usize,
             RowText::Ascii(bytes) => bytes.len(),
             RowText::Wide(chars) => chars.len(),
         }
@@ -71,11 +109,16 @@ impl HistoryRow {
     /// The cell at column `x`, if stored.
     pub fn cell(&self, x: usize) -> Option<Cell> {
         let c = match &self.text {
+            RowText::Short { len, bytes } => *bytes[..*len as usize].get(x)? as char,
             RowText::Ascii(bytes) => *bytes.get(x)? as char,
             RowText::Wide(chars) => *chars.get(x)?,
         };
         let run = self.runs.partition_point(|(start, _)| *start as usize <= x);
-        let style = self.runs[run.saturating_sub(1)].1;
+        let style = if run == 0 {
+            CellStyle::default()
+        } else {
+            self.runs[run - 1].1
+        };
         let combining = if self.combining.is_empty() {
             None
         } else {
@@ -88,6 +131,7 @@ impl HistoryRow {
             c,
             style,
             combining,
+            printed_space: c == ' ',
         })
     }
 
@@ -102,6 +146,17 @@ impl HistoryRow {
 }
 
 impl Grid {
+    /// Snapshot history arrives newest page first. Preserve absolute row
+    /// numbering even when the local history limit drops the oldest rows.
+    pub(crate) fn prepend_history(&mut self, cells: &[Cell], wrapped: bool) {
+        self.scrolled_off += 1;
+        if self.history.len() < self.history_limit {
+            let mut row = HistoryRow::from_cells(cells);
+            row.wrapped = wrapped;
+            self.history.push_front(row);
+        }
+    }
+
     /// Whether row changes may move rows to or from history: never on the alternate screen, whose
     /// apps redraw, and never without scrollback.
     pub(super) fn moves_history(&self) -> bool {
@@ -140,6 +195,20 @@ impl Grid {
 
     pub fn history_len(&self) -> usize {
         self.history.len()
+    }
+
+    /// OSC 8 links in display order. Walk style runs directly to avoid
+    /// expanding every retained row when a client requests a link list.
+    pub fn link_ids(&self) -> impl DoubleEndedIterator<Item = crate::vt::LinkId> + '_ {
+        let history = self
+            .history
+            .iter()
+            .flat_map(|row| row.runs.iter().map(|(_, s)| s));
+        let visible = self.screen_lines().flatten().map(|c| &c.style);
+        history
+            .chain(visible)
+            .filter(|s| !s.conceal)
+            .filter_map(|s| s.link)
     }
 
     /// Rows that have scrolled off the top, kept in history or not. With no scrollback limit

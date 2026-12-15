@@ -1,6 +1,6 @@
 //! Panes. Each pane is an actor (`pane`) that owns its process handle, output buffer, screen,
-//! agent state, subscribers and waiters. Blocking PTY reads and child waits run on threads that
-//! only forward messages to the actor.
+//! agent state, subscribers and waiters. PTY and pipe drivers forward output and exits to
+//! the actor. Linux and macOS use nonblocking PTYs on the existing event loop.
 pub mod actor;
 #[cfg(unix)]
 pub(crate) mod direct_render;
@@ -8,6 +8,10 @@ pub mod input_gate;
 pub mod pacing;
 pub mod pane;
 pub mod process;
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+pub mod pty;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "pty/unix.rs"]
 pub mod pty;
 #[cfg(unix)]
 pub(crate) mod render_terminal;
@@ -32,6 +36,13 @@ pub enum NodeError {
     Internal(String),
 }
 
+/// The waiter owns the child and reaps it. Subsequent stop requests are harmless.
+fn request_stop(kill: &std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>) {
+    if let Some(tx) = kill.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        let _ = tx.send(());
+    }
+}
+
 /// Everything needed to start a node process.
 #[derive(Debug, Clone)]
 pub struct SpawnSpec {
@@ -53,6 +64,8 @@ pub struct SpawnSpec {
     /// The pane's size (cols, rows) in its window's layout: the terminal starts at it, so the
     /// program never draws for a size it is about to leave.
     pub size: (u16, u16),
+    /// Physical cell size when the display supplies pixel measurements.
+    pub cell: Option<(u16, u16)>,
 }
 
 /// Resolves at `at`, or never without a deadline: a `select!` arm for an optional timer.

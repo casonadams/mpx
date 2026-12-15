@@ -170,6 +170,7 @@ impl VtHandler {
         let ps = params.iter().next().map_or(0, |p| p[0]);
         if let Some(shape) = CursorShape::from_param(ps) {
             self.grid.cursor_shape = shape;
+            self.remember_mode(false, 12, matches!(ps, 1 | 3 | 5));
         }
     }
 

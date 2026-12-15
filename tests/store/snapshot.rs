@@ -26,6 +26,8 @@ fn sample() -> SessionSnapshot {
             focused: Some("claude".into()),
             panes: vec![
                 PaneSnapshot {
+                    program: None,
+                    startup: None,
                     name: "shell".into(),
                     command: "bash".into(),
                     args: vec!["-l".into()],
@@ -37,6 +39,8 @@ fn sample() -> SessionSnapshot {
                     session_id: None,
                 },
                 PaneSnapshot {
+                    program: None,
+                    startup: None,
                     name: "claude".into(),
                     command: "claude".into(),
                     args: vec![],
@@ -69,8 +73,15 @@ fn snapshot_file(dir: &tempfile::TempDir) -> std::path::PathBuf {
 fn save_then_load_round_trips() {
     let dir = tempfile::tempdir().unwrap();
     let store = SnapshotStore::in_dir(&session_dir(&dir));
-    store.save(&sample()).unwrap();
-    assert_eq!(store.load().unwrap(), Some(sample()));
+    let mut session = sample();
+    session.windows[0].panes[0].startup = Some(Box::new(mpx::protocol::PaneStartup {
+        unset: vec!["TMUX".into()],
+        path_prepend: vec!["/opt/bin".into()],
+        quick_exit_threshold_ms: 250,
+        ..Default::default()
+    }));
+    store.save(&session).unwrap();
+    assert_eq!(store.load().unwrap(), Some(session));
 }
 
 #[test]
@@ -91,11 +102,12 @@ fn resave_replaces_contents_without_leaving_temp_files() {
     store.save(&newer).unwrap();
 
     assert_eq!(store.load().unwrap(), Some(newer));
-    let names: Vec<String> = std::fs::read_dir(dir.path().join("session"))
-        .unwrap()
-        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .collect();
-    assert_eq!(names, vec!["snapshot.json".to_string()]);
+    let mut files = std::fs::read_dir(session_dir(&dir)).unwrap();
+    assert_eq!(files.next().unwrap().unwrap().path(), snapshot_file(&dir));
+    assert!(
+        files.next().is_none(),
+        "temporary snapshot remained after a successful save"
+    );
 }
 
 #[test]

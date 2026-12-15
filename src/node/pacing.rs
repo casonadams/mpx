@@ -42,9 +42,24 @@ pub fn pane_full(unparsed: usize) -> bool {
 
 /// Output chunks a pane's reader handed over that its actor has not processed yet.
 #[derive(Debug, Default)]
-pub struct Inflight(AtomicUsize);
+pub struct Inflight(
+    AtomicUsize,
+    // No lock or reference-count traffic on readers that never move.
+    std::sync::OnceLock<Mutex<Arc<Pacing>>>,
+);
 
 impl Inflight {
+    pub(super) fn moved(&self, target: Arc<Pacing>) {
+        let lock = self.1.get_or_init(|| Mutex::new(target.clone()));
+        *lock.lock().unwrap_or_else(|e| e.into_inner()) = target;
+    }
+
+    pub(super) fn destination(&self) -> Option<Arc<Pacing>> {
+        self.1
+            .get()
+            .map(|p| p.lock().unwrap_or_else(|e| e.into_inner()).clone())
+    }
+
     /// A chunk is about to be handed to the actor.
     pub fn add(&self) {
         self.0.fetch_add(1, Ordering::Relaxed);
@@ -55,11 +70,6 @@ impl Inflight {
         let _ = self
             .0
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1));
-    }
-
-    #[cfg(unix)]
-    pub(super) fn pending(&self) -> usize {
-        self.0.load(Ordering::Relaxed)
     }
 
     pub fn full(&self) -> bool {

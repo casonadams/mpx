@@ -7,6 +7,16 @@ use mpx::cli::{Cli, main_entry, run_cli};
 use mpx::client::Client;
 use mpx::protocol::{NodeInfo, SessionInfo};
 
+/// Run the same checked-in program in each private test PATH. macOS
+/// can take most of a test's deadline to check a freshly written script.
+#[cfg(unix)]
+pub fn link_tool(name: &str, path: &Path) {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/cli/fixtures")
+        .join(name);
+    std::os::unix::fs::symlink(fixture, path).unwrap();
+}
+
 /// Upper bound for every wait in these tests.
 pub const TIMEOUT: Duration = Duration::from_secs(5);
 

@@ -1,6 +1,7 @@
 use super::Client;
 use crate::protocol::{
-    NodeInfo, NodeRequest, Request, Response, SpawnOpts, WaitCondition, WaitOutcome,
+    NodeInfo, NodeRequest, Request, ResizeSource, Response, SpawnOpts, TerminalOp,
+    TerminalPosition, WaitCondition, WaitOutcome,
 };
 use crate::vt::capture::CaptureSpec;
 
@@ -49,6 +50,15 @@ impl Client {
             data: data.to_string(),
         });
         self.call_ok("Send", req).await
+    }
+
+    /// Send a binary terminal report without reinterpreting its bytes as text.
+    pub async fn send_bytes(&mut self, name: &str, data: Vec<u8>) -> Result<(), String> {
+        let req = Request::Node(NodeRequest::SendBytes {
+            name: name.into(),
+            data,
+        });
+        self.call_ok("SendBytes", req).await
     }
 
     pub async fn send_keys(
@@ -115,6 +125,27 @@ impl Client {
         .await
     }
 
+    /// A binary checkpoint and the first output byte following it.
+    pub async fn terminal_snapshot(
+        &mut self,
+        name: &str,
+        cell: (u16, u16),
+    ) -> Result<(Vec<u8>, TerminalPosition), String> {
+        let req = Request::Node(NodeRequest::TerminalSnapshot {
+            name: name.into(),
+            cell,
+        });
+        request!(self, "TerminalSnapshot", req, Response::TerminalSnapshot { data, position } => (data, position))
+    }
+
+    pub async fn terminal_position(&mut self, name: &str) -> Result<TerminalPosition, String> {
+        let req = Request::Node(NodeRequest::Terminal {
+            name: name.into(),
+            op: TerminalOp::Position,
+        });
+        request!(self, "TerminalPosition", req, Response::TerminalPosition(position) => position)
+    }
+
     /// Text of a pane's history and screen, as `capture-pane` reads it.
     pub async fn capture_pane(&mut self, name: &str, spec: CaptureSpec) -> Result<String, String> {
         let req = Request::Node(NodeRequest::Capture {
@@ -143,7 +174,18 @@ impl Client {
     }
 
     pub async fn resize_pane(&mut self, name: &str, cols: u16, rows: u16) -> Result<(), String> {
+        self.resize_from(name, cols, rows, None).await
+    }
+
+    pub(crate) async fn resize_from(
+        &mut self,
+        name: &str,
+        cols: u16,
+        rows: u16,
+        source: Option<ResizeSource>,
+    ) -> Result<(), String> {
         let req = Request::Node(NodeRequest::Resize {
+            source,
             name: name.to_string(),
             cols,
             rows,

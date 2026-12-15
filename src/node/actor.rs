@@ -1,7 +1,7 @@
 //! The pane actor: sole owner of a pane's process handle, output, screen, subscribers
 //! and waiters. Message handlers run synchronously without waiting on readers or the session.
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -12,8 +12,8 @@ use super::direct_render::DirectRender;
 use super::input_gate::InputGate;
 use super::pacing::{Inflight, Pacing};
 use super::pane::{
-    InputBuild, LogQuery, Notifier, PaneCtx, PaneMsg, PaneNotice, Reply, SavedScrollback, TermView,
-    render_logs,
+    InputBuild, LogQuery, Notifier, PaneCtx, PaneMsg, PaneNotice, PaneQuery, Reply,
+    SavedScrollback, TermView, render_logs,
 };
 use super::process::{self, foreground_name as fg_name};
 use super::pty::PtyTerminal;
@@ -22,11 +22,17 @@ use super::sleep_until_opt;
 use super::waits::{self, Cond, Observed};
 use super::{Process, SpawnSpec, now_ms};
 use crate::buffer::{PlainStream, RING_CAPACITY, RingBuffer, Utf8Stream, lossy};
-use crate::protocol::{NodeInfo, NodeState, PaneId, StreamEvent, WaitOutcome};
+use crate::protocol::{
+    NodeInfo, NodeState, PaneId, ResizeSource, Response, StreamEvent, TerminalOp, WaitOutcome,
+};
+use crate::rex::program::{Change, Records};
 use crate::stall::{is_slow, warn_if_slow};
-use crate::vt::VtScreen;
 use crate::vt::capture::{CaptureSpec, capture_pane_text};
+use crate::vt::continuation::Continuation;
 use crate::vt::keyframe::keyframe;
+use crate::vt::{Report, VtScreen};
+
+mod replay;
 
 const ATTACHED_OUTPUT_BUDGET: usize = 2 * 1024;
 
@@ -50,7 +56,7 @@ const MAX_MATCH_TEXT: usize = 256 * 1024;
 
 struct Waiter {
     cond: Cond,
-    /// Text a `Match` searches: the screen at the request plus the plain output since.
+    /// Recent plain output since the request, independent of the live screen.
     text: String,
     /// Whether `text` changed since the last search.
     unsearched: bool,
@@ -74,12 +80,25 @@ impl Waiter {
         }
     }
 
-    fn outcome(&mut self, obs: &Observed) -> Option<WaitOutcome> {
+    fn outcome<'a>(
+        &mut self,
+        obs: &Observed,
+        screen: impl FnOnce() -> &'a str,
+    ) -> Option<WaitOutcome> {
         if matches!(self.cond, Cond::Match(_)) {
             if !self.unsearched {
                 return None;
             }
             self.unsearched = false;
+            // A prompt may be completed in place, even across a wait
+            // request. Keep the terminal's line breaks out of the byte
+            // stream and look at the current display on a stream miss.
+            if !self.text.is_empty()
+                && let Some(found) = waits::satisfied(&self.cond, obs, &self.text)
+            {
+                return Some(found);
+            }
+            return waits::satisfied(&self.cond, obs, screen());
         }
         waits::satisfied(&self.cond, obs, &self.text)
     }
@@ -96,6 +115,7 @@ struct Probed {
     at: Instant,
     pid: Option<u32>,
     foreground: Option<String>,
+    comm: Option<String>,
     cwd: Option<String>,
     tty: Option<String>,
 }
@@ -110,6 +130,7 @@ pub struct PaneActor {
     pid: Option<u32>,
     spawn_cwd: Option<String>,
     started_ms: u64,
+    generation: u64,
     process: Option<Box<dyn Process>>,
     /// Terminal control while a PTY process runs; `None` for task panes and after exit.
     terminal: Option<PtyTerminal>,
@@ -121,6 +142,9 @@ pub struct PaneActor {
     screen: VtScreen,
     #[cfg(unix)]
     direct: Option<Box<DirectRender>>,
+    program: Option<Box<Records>>,
+    resume_due: Option<Instant>,
+    resume_token: Option<String>,
     utf8: Utf8Stream,
     last_output_ms: u64,
     /// Size the retained output was last replayed from before a resize that changed the grid size.
@@ -129,7 +153,9 @@ pub struct PaneActor {
     /// before it is replayed at `resized_from`, the output after it at the new size.
     resized_at: Option<u64>,
     /// The retained output replayed with scrollback; `None` until first needed and after a resize.
-    replay: Option<Replay>,
+    replay: Option<Box<Replay>>,
+    /// End offset and original height of each retained run between resizes.
+    heights: Vec<(u64, usize)>,
     /// Output offset up to which the retained output was last handed out to be saved.
     saved_at: u64,
     /// When that happened.
@@ -153,37 +179,66 @@ impl PaneActor {
         terminal: Option<PtyTerminal>,
         ctx: PaneCtx,
     ) -> Self {
+        Self::build(spec, Some(process), terminal, ctx)
+    }
+
+    pub(super) fn display(spec: &SpawnSpec, ctx: PaneCtx) -> Self {
+        Self::build(spec, None, None, ctx)
+    }
+
+    fn build(
+        spec: &SpawnSpec,
+        process: Option<Box<dyn Process>>,
+        terminal: Option<PtyTerminal>,
+        ctx: PaneCtx,
+    ) -> Self {
         let pty = terminal.is_some();
         let command = if spec.args.is_empty() {
             spec.command.clone()
         } else {
             format!("{} {}", spec.command, spec.args.join(" "))
         };
+        static GENERATION: AtomicU64 = AtomicU64::new(1);
         let started_ms = now_ms();
         let mut ring = RingBuffer::for_scrollback(spec.scrollback);
         let mut screen = VtScreen::live(spec.size.0.max(1).into(), spec.size.1.max(1).into());
+        screen.set_cell_size(spec.cell);
         ring.write(&spec.restored);
         screen.feed(&spec.restored);
+        // Restored screen queries belonged to the previous process.
+        let _ = screen.take_responses();
+        if pty {
+            screen.listen_reports()
+        }
         Self {
             inflight: Arc::default(),
             name: spec.name.clone(),
             id: spec.id,
             pty,
             command,
-            pid: process.pid(),
+            pid: process.as_ref().and_then(|p| p.pid()),
             spawn_cwd: spec.cwd.clone(),
             started_ms,
-            process: Some(process),
+            generation: GENERATION.fetch_add(1, Ordering::Relaxed),
+            process,
             terminal,
             input_gate: InputGate::default(),
             ring,
             scrollback: spec.scrollback,
             screen,
+            program: None,
+            resume_due: None,
+            resume_token: spec
+                .env
+                .iter()
+                .find(|(key, _)| key == "OSC7577_TOKEN")
+                .map(|(_, v)| v.clone()),
             #[cfg(unix)]
             direct: None,
             utf8: Utf8Stream::default(),
             last_output_ms: started_ms,
             replay: None,
+            heights: Vec::new(),
             saved_at: 0,
             saved_ms: started_ms,
             resized_from: None,
@@ -199,7 +254,7 @@ impl PaneActor {
         }
     }
 
-    pub(super) async fn run(mut self, mut rx: UnboundedReceiver<PaneMsg>) {
+    pub(super) async fn run(&mut self, mut rx: UnboundedReceiver<PaneMsg>) {
         let mut output_bytes = 0;
         loop {
             let mut yield_for_output = false;
@@ -274,47 +329,33 @@ impl PaneActor {
 
     pub fn handle(&mut self, msg: PaneMsg) {
         match msg {
+            PaneMsg::Move { id, ctx } => self.moved(id, *ctx),
             PaneMsg::Output(bytes) => {
                 self.on_output(&bytes);
                 self.inflight.done();
             }
             PaneMsg::Exited(code) => self.on_exit(code),
-            PaneMsg::Info { full, reply } => {
-                let _ = reply.send(self.info(full));
-            }
-            PaneMsg::Label { reply } => {
-                let _ = reply.send(self.label());
-            }
-            PaneMsg::Logs { query, reply } => self.logs(query, reply),
-            PaneMsg::Screen { reply } => {
-                let _ = reply.send(self.screen.snapshot());
-            }
-            PaneMsg::Keyframe { reply } => {
-                let grid = self.screen.grid();
-                let size = (grid.cols as u16, grid.rows as u16);
-                let _ = reply.send((keyframe(grid), self.ring.total_written(), size));
-            }
-            PaneMsg::Capture { spec, reply } => {
-                let _ = reply.send(self.capture(&spec));
-            }
-            PaneMsg::UnsavedScrollback { force, reply } => {
-                let _ = reply.send(self.unsaved_scrollback(force));
-            }
-            PaneMsg::Cwd { reply } => {
-                let _ = reply.send(self.cwd());
+            PaneMsg::Query(query) => self.query(query),
+            PaneMsg::Terminal { op, reply } => {
+                let _ = reply.send(self.terminal_op(op));
             }
             PaneMsg::Input { build, reply } => {
                 let _ = reply.send(self.input(build));
             }
-            PaneMsg::Resize { cols, rows, reply } => {
-                let _ = reply.send(self.resize(cols, rows));
+            PaneMsg::Resize {
+                cols,
+                rows,
+                source,
+                reply,
+            } => {
+                let _ = reply.send(self.resize(cols, rows, source));
             }
             #[cfg(unix)]
             PaneMsg::DirectRender(renderer, reply) => {
                 let accepted = self.exit.is_none() && renderer.fits(&self.screen);
                 if accepted && !reply.is_closed() {
                     self.direct = Some(renderer);
-                    self.render_direct(0);
+                    self.render_direct();
                 }
                 let _ = reply.send(accepted);
             }
@@ -331,12 +372,162 @@ impl PaneActor {
         }
     }
 
+    fn moved(&mut self, id: PaneId, ctx: PaneCtx) {
+        #[cfg(unix)]
+        self.stop_direct();
+        self.subs.clear();
+        self.waiters.clear();
+        self.id = id;
+        self.notify = ctx.notify;
+        self.relay = ctx.relay;
+        self.inflight.moved(ctx.pacing.clone());
+        self.pacing = ctx.pacing;
+        self.saved_at = 0;
+        // Exit might have raced the move or happened while held.
+        if let Some(code) = self.exit {
+            (self.notify)(PaneNotice::Exited {
+                name: self.name.clone(),
+                id,
+                code,
+            });
+        }
+    }
+
+    fn query(&mut self, query: PaneQuery) {
+        match query {
+            PaneQuery::Info { full, reply } => {
+                let _ = reply.send(self.info(full));
+            }
+            PaneQuery::Label(reply) => {
+                let _ = reply.send(self.label());
+            }
+            PaneQuery::Logs { query, reply } => self.logs(query, reply),
+            PaneQuery::Screen(reply) => {
+                let _ = reply.send(self.screen.snapshot());
+            }
+            PaneQuery::Keyframe(reply) => {
+                let grid = self.screen.grid();
+                let size = (grid.cols as u16, grid.rows as u16);
+                let mut frame = keyframe(grid);
+                frame.push_str(Continuation::capture(&self.ring).as_str());
+                let _ = reply.send((frame, self.ring.total_written(), size));
+            }
+            PaneQuery::TerminalSnapshot { cell, reply } => {
+                let position = self.terminal_position();
+                let pending = Continuation::capture(&self.ring);
+                let (history, live) = self.replay();
+                let snapshot =
+                    crate::rex::snapshot::encode_at(live, history.grid(), cell, &pending);
+                let _ = reply.send((snapshot, position));
+            }
+            PaneQuery::Capture { spec, reply } => {
+                let _ = reply.send(self.capture(&spec));
+            }
+            PaneQuery::UnsavedScrollback { force, reply } => {
+                let _ = reply.send(self.unsaved_scrollback(force));
+            }
+            PaneQuery::Cwd(reply) => {
+                let _ = reply.send(self.cwd());
+            }
+        }
+    }
+
+    fn terminal_position(&self) -> crate::protocol::TerminalPosition {
+        let grid = self.screen.grid();
+        crate::protocol::TerminalPosition {
+            generation: self.generation,
+            oldest: self.ring.oldest_offset(),
+            next: self.ring.total_written(),
+            size: (grid.cols as u16, grid.rows as u16),
+            resized_at: self.resized_at,
+            boundary: crate::vt::continuation::Boundary::at(&self.ring),
+        }
+    }
+
+    fn terminal_op(&mut self, op: TerminalOp) -> Response {
+        match op {
+            TerminalOp::Theme(input) => {
+                let theme = match crate::rex::layout::theme(&input) {
+                    Ok(v) => Arc::new(v),
+                    Err(e) => return Response::Error(e.message),
+                };
+                self.set_theme(crate::rex::layout::resolved_theme(&theme));
+                #[cfg(unix)]
+                self.render_direct();
+                self.subs.retain_mut(|sink| {
+                    sink.push_with(|| StreamEvent::Themed {
+                        name: self.name.clone(),
+                        theme: theme.clone(),
+                    })
+                });
+                Response::Ok
+            }
+            TerminalOp::Position => Response::TerminalPosition(self.terminal_position()),
+            TerminalOp::Format(spec) => {
+                let (history, live) = self.replay();
+                match spec.render(history.grid(), live) {
+                    Ok(text) => Response::Capture(text),
+                    Err(message) => Response::Error(message),
+                }
+            }
+            TerminalOp::Modes => {
+                Response::TerminalReport(Some(crate::rex::format::modes(&self.screen)))
+            }
+            TerminalOp::Selection(selection) => {
+                Response::TerminalReport(selection.resolve(self.screen.grid()))
+            }
+            TerminalOp::Title => {
+                Response::TerminalReport(Some(self.program.get_or_insert_default().title()))
+            }
+            TerminalOp::Pwd => {
+                Response::TerminalReport(Some(self.program.get_or_insert_default().pwd()))
+            }
+            TerminalOp::ProgramStatus => {
+                Response::TerminalReport(Some(self.program.get_or_insert_default().status()))
+            }
+            TerminalOp::ProgramResume => {
+                if self.resume_due.is_some() {
+                    self.check_reports();
+                }
+                Response::TerminalReport(Some(self.program.as_deref().map_or_else(
+                    || serde_json::json!({"records":[]}),
+                    Records::resume_records,
+                )))
+            }
+            TerminalOp::ClipboardRead { id, offset, max } => Response::TerminalReport(
+                self.program
+                    .as_mut()
+                    .and_then(|p| p.clipboard(now_ms(), id, offset, max)),
+            ),
+            TerminalOp::InputMode => match self.terminal.as_ref().and_then(|t| t.input_mode()) {
+                Some((echo, canonical, signals)) => Response::InputMode {
+                    echo,
+                    canonical,
+                    signals,
+                },
+                None => Response::Error("terminal input mode unavailable".into()),
+            },
+            TerminalOp::Clear | TerminalOp::Reset => {
+                self.on_output(if op == TerminalOp::Clear {
+                    b"\x1b[2J\x1b[3J\x1b[H"
+                } else {
+                    b"\x1bc"
+                });
+                Response::Ok
+            }
+        }
+    }
+
+    pub(super) fn set_theme(&mut self, theme: Arc<crate::vt::Theme>) {
+        if let Some(report) = self.screen.set_theme(theme) {
+            self.write_raw(report);
+        }
+    }
+
     fn on_output(&mut self, bytes: &[u8]) {
         self.screen.feed(bytes);
         #[cfg(unix)]
-        if self.direct.is_some() {
-            self.render_direct(self.inflight.pending().saturating_sub(1));
-        }
+        self.render_direct();
         for reply in self.screen.take_responses() {
             self.write_raw(&reply);
         }
@@ -346,6 +537,9 @@ impl PaneActor {
         let _ = self.screen.take_passthroughs();
         let _ = self.screen.take_alerts();
         self.last_output_ms = now_ms();
+        for report in self.screen.take_reports() {
+            self.report(report);
+        }
         self.emit_text(bytes);
         for waiter in &mut self.waiters {
             waiter.feed(bytes);
@@ -354,9 +548,9 @@ impl PaneActor {
     }
 
     #[cfg(unix)]
-    fn render_direct(&mut self, queued: usize) {
+    fn render_direct(&mut self) {
         if let Some(renderer) = self.direct.as_mut() {
-            let result = renderer.change(&mut self.screen, queued);
+            let result = renderer.change(&mut self.screen);
             self.check_direct(result);
         }
     }
@@ -411,6 +605,75 @@ impl PaneActor {
         }
     }
 
+    fn report(&mut self, report: Report) {
+        if self.program.is_none() && matches!(report, Report::Reset | Report::Prompt) {
+            return;
+        }
+        if matches!(report, Report::Resume(_)) {
+            // A new foreground job can report before a cached observation expires.
+            self.probed = None;
+        }
+        let owner = if matches!(
+            report,
+            Report::Status(_) | Report::Resume(_) | Report::Title(_) | Report::Directory(_)
+        ) {
+            let p = self.probed();
+            p.pid.map(|pid| {
+                (
+                    pid,
+                    p.comm
+                        .as_ref()
+                        .or(p.foreground.as_ref())
+                        .cloned()
+                        .unwrap_or_default(),
+                )
+            })
+        } else {
+            None
+        };
+        let owner = owner.as_ref().map(|(pid, name)| (*pid, name.as_str()));
+        if let Report::Resume(body) = report {
+            if let (Some(token), Some(owner)) = (&self.resume_token, owner) {
+                let program = self.program.get_or_insert_default();
+                if let Some(change) =
+                    program.resume(&body, token, self.last_output_ms, owner, self.pid)
+                {
+                    self.publish_reports(vec![change]);
+                    self.check_reports();
+                }
+            }
+            return;
+        }
+        let changes =
+            self.program
+                .get_or_insert_default()
+                .apply(report, self.last_output_ms, owner);
+        self.publish_reports(changes);
+    }
+
+    fn publish_reports(&self, changes: Vec<Change>) {
+        for (kind, payload) in changes {
+            (self.notify)(PaneNotice::Event(StreamEvent::Reported {
+                pane_id: self.id,
+                name: self.name.clone(),
+                kind: kind.into(),
+                payload: Arc::new(payload),
+            }));
+        }
+    }
+
+    fn check_reports(&mut self) {
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if let Some(program) = &mut self.program {
+            let (watch, change) = program.check_owners(self.pid, crate::rex::runtime::start_id);
+            self.resume_due = watch.then(|| Instant::now() + PROBE_EVERY);
+            if let Some(change) = change {
+                self.probed = None;
+                self.publish_reports(vec![change]);
+            }
+        }
+    }
+
     fn on_exit(&mut self, code: Option<i32>) {
         if self.exit.is_some() {
             return;
@@ -418,6 +681,12 @@ impl PaneActor {
         #[cfg(unix)]
         self.stop_direct();
         self.exit = Some(code);
+        if let Some(program) = &mut self.program {
+            let changes = program.exited();
+            self.publish_reports(changes);
+        }
+        self.resume_token = None;
+        self.resume_due = None;
         self.process = None;
         self.terminal = None;
         self.probed = None;
@@ -443,10 +712,13 @@ impl PaneActor {
             let _ = reply.send(());
             return;
         }
+        self.kill_waiters.push(reply);
         if let Some(process) = &self.process {
             let _ = process.kill();
+        } else {
+            // A display-only pane has no waiter to report child termination.
+            self.on_exit(None);
         }
-        self.kill_waiters.push(reply);
     }
 
     fn write_raw(&self, data: &[u8]) {
@@ -464,10 +736,15 @@ impl PaneActor {
         let Some(bytes) = self.input_gate.pass(build(&view)) else {
             return Ok(());
         };
-        process.send_input(&bytes).map_err(|e| e.to_string())
+        process.send_input(&bytes).map_err(|e| e.to_string())?;
+        #[cfg(unix)]
+        if let Some(renderer) = self.direct.as_mut() {
+            renderer.key_pressed();
+        }
+        Ok(())
     }
 
-    fn resize(&mut self, cols: u16, rows: u16) -> Result<(), String> {
+    fn resize(&mut self, cols: u16, rows: u16, source: Option<ResizeSource>) -> Result<(), String> {
         crate::clients::check_size(cols, rows)?;
         let grid = self.screen.grid();
         let from = (grid.cols, grid.rows);
@@ -475,19 +752,39 @@ impl PaneActor {
         if from != to {
             #[cfg(unix)]
             self.stop_direct();
+            self.record_height(from.1, to.1);
             if !self.screen.resize_in_place(to) {
                 // Rebuilt from the newest `RING_CAPACITY` bytes of the retained output: the lines
                 // reflow, or a grow pulls rows back from scrollback the live screen does not keep.
                 // A longer log (kept for scrollback) would make every resize replay all of it.
                 let log = self.ring.tail(RING_CAPACITY);
-                *self.screen.grid_mut() = VtScreen::resized_grid(&log, &[], from, to, 0);
+                let mut rebuilt = self.rebuild(&log, to, 0);
+                std::mem::swap(self.screen.grid_mut(), rebuilt.grid_mut());
             }
             self.resized_from = Some(from);
             self.resized_at = Some(self.ring.total_written());
             self.replay = None;
         }
+        if let Some(viewer) = &source {
+            self.screen.set_cell_size(Some(viewer.cell));
+        }
+        // Each explicit viewer request has its own acknowledgement in the
+        // data stream, even when the terminal is already the requested size.
+        if from != to || source.is_some() {
+            self.subs.retain_mut(|sink| {
+                sink.push_with(|| StreamEvent::Resized {
+                    name: self.name.clone(),
+                    cols,
+                    rows,
+                    source: source.clone(),
+                })
+            });
+        }
         if let Some(terminal) = &self.terminal {
-            terminal.resize(cols, rows);
+            terminal.resize(cols, rows, self.screen.cell_size());
+        }
+        if let Some(report) = self.screen.in_band_size_report() {
+            self.write_raw(&report);
         }
         Ok(())
     }
@@ -496,10 +793,11 @@ impl PaneActor {
         if let Some(since) = since {
             let (bytes, next) = self.ring.since(since);
             if !bytes.is_empty() {
+                let offset = next.saturating_sub(bytes.len() as u64);
                 sink.push(StreamEvent::Output {
                     name: self.name.clone(),
                     data: lossy(bytes).into(),
-                    offset: since,
+                    offset,
                     next,
                 });
             }
@@ -599,6 +897,7 @@ impl PaneActor {
             last_output_ms: self.last_output_ms,
             window: None,
             modes,
+            alternate_screen: self.screen.grid().alternate_screen(),
             cursor,
             history_size,
             size,
@@ -607,29 +906,6 @@ impl PaneActor {
             marked: None,
             resized_at: self.resized_at,
         }
-    }
-
-    /// The retained output replayed with scrollback at the pane's size, brought up to date by
-    /// feeding it only the output since its last use, and the live screen. The replay supplies the
-    /// history; the visible rows are the live screen's, which took each resize where it happened.
-    /// A resize drops the replay.
-    fn replay(&mut self) -> (&VtScreen, &VtScreen) {
-        let replay = self.replay.get_or_insert_with(|| {
-            let grid = self.screen.grid();
-            let mut screen = VtScreen::new(grid.cols, grid.rows);
-            screen.grid_mut().set_history_limit(self.scrollback);
-            Replay {
-                screen,
-                fed: self.ring.oldest_offset(),
-            }
-        });
-        let (bytes, next) = self.ring.since(replay.fed);
-        replay.screen.feed(&bytes);
-        let _ = replay.screen.take_responses();
-        let _ = replay.screen.take_passthroughs();
-        let _ = replay.screen.take_alerts();
-        replay.fed = next;
-        (&replay.screen, &self.screen)
     }
 
     fn cwd(&self) -> Option<String> {
@@ -643,35 +919,27 @@ impl PaneActor {
     }
 
     fn add_waiter(&mut self, cond: Cond, timeout: Option<Duration>, reply: Reply<WaitOutcome>) {
-        let text = match cond {
-            Cond::Match(_) => format!("{}\n", self.screen.snapshot()),
-            _ => String::new(),
-        };
         let deadline = timeout.map(|d| Instant::now() + d);
-        let mut waiter = Waiter {
+        self.waiters.push(Waiter {
             cond,
-            text,
+            text: String::new(),
             unsearched: true,
             plain: PlainStream::default(),
             deadline,
             reply: Some(reply),
-        };
-        let obs = self.observed();
-        if let Some(outcome) = waiter.outcome(&obs) {
-            if let Some(reply) = waiter.reply {
-                let _ = reply.send(outcome);
-            }
-            return;
-        }
-        self.waiters.push(waiter);
+        });
+        self.check_waiters();
     }
 
     fn check_waiters(&mut self) {
-        self.settle_waiters(Waiter::outcome);
+        let screen = std::cell::OnceCell::new();
+        self.settle_waiters(|waiter, obs, vt| {
+            waiter.outcome(obs, || screen.get_or_init(|| vt.snapshot()))
+        });
     }
 
     fn expire_waiters(&mut self, now: Instant) {
-        self.settle_waiters(|waiter, obs| {
+        self.settle_waiters(|waiter, obs, _| {
             waiter
                 .deadline
                 .is_some_and(|d| now >= d)
@@ -682,14 +950,14 @@ impl PaneActor {
     /// Answers and drops each waiter for which `outcome` yields a result.
     fn settle_waiters(
         &mut self,
-        mut outcome: impl FnMut(&mut Waiter, &Observed) -> Option<WaitOutcome>,
+        mut outcome: impl FnMut(&mut Waiter, &Observed, &VtScreen) -> Option<WaitOutcome>,
     ) {
         if self.waiters.is_empty() {
             return;
         }
         let obs = self.observed();
         self.waiters
-            .retain_mut(|waiter| match outcome(waiter, &obs) {
+            .retain_mut(|waiter| match outcome(waiter, &obs, &self.screen) {
                 Some(outcome) => {
                     if let Some(reply) = waiter.reply.take() {
                         let _ = reply.send(outcome);
@@ -715,10 +983,13 @@ impl PaneActor {
                 due = soonest(due, Some(instant_at(t_ms)));
             }
         }
-        due
+        soonest(due, self.resume_due)
     }
 
     pub fn on_timer(&mut self, now: Instant) {
+        if self.resume_due.is_some_and(|when| when <= now) {
+            self.check_reports();
+        }
         self.expire_waiters(now);
         self.check_waiters();
     }
@@ -737,10 +1008,12 @@ impl PaneActor {
 
     fn lookup(&self) -> Probed {
         let pid = self.fg_pid();
+        let identity = pid.map(process::identity);
         Probed {
             at: Instant::now(),
             pid,
-            foreground: pid.map(process::identity).and_then(|id| fg_name(&id)),
+            foreground: identity.as_ref().and_then(fg_name),
+            comm: identity.and_then(|id| id.comm),
             cwd: pid
                 .and_then(process::cwd_of)
                 .or_else(|| self.spawn_cwd.clone()),

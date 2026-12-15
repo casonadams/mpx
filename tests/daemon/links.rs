@@ -113,6 +113,12 @@ async fn a_linked_window_shows_the_same_panes_at_both_indices() {
     );
     client.select_window(1).await.unwrap();
     assert_eq!(panes_shown(&mut client).await, ["pa", "pb"]);
+    for number in [1, 0] {
+        client.select_window(number).await.unwrap();
+        let panes = client.list().await.unwrap();
+        assert_eq!(panes.len(), 2);
+        assert!(panes.iter().all(|p| p.window == Some(number)));
+    }
 }
 
 #[tokio::test]

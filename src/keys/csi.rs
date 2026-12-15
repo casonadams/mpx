@@ -22,7 +22,11 @@ pub(super) fn modifier_param(mods: KeyModifiers) -> u8 {
 
 /// The `modifiers[:event]` field of a CSI sequence, or `None` when both are at their defaults.
 pub(super) fn param_field(mods: KeyModifiers, event: u8) -> Option<String> {
-    match (modifier_param(mods), event) {
+    raw_field(modifier_param(mods), event)
+}
+
+pub(super) fn raw_field(param: u8, event: u8) -> Option<String> {
+    match (param, event) {
         (1, 0) => None,
         (m, 0) => Some(m.to_string()),
         (m, e) => Some(format!("{m}:{e}")),

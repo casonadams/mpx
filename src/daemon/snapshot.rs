@@ -2,7 +2,7 @@
 //! gathers the pane facts (live cwd, process) and the clock.
 use std::collections::HashMap;
 
-use crate::layout::Workspace;
+use crate::layout::{LayoutNode, Window, Workspace};
 use crate::protocol::SpawnOpts;
 use crate::store::{PaneSnapshot, SNAPSHOT_VERSION, SessionSnapshot, WindowSnapshot};
 
@@ -30,29 +30,28 @@ pub fn build_snapshot(
     ws: &Workspace,
     panes: &[PaneRecord],
 ) -> SessionSnapshot {
-    let live = |name: &str| panes.iter().find(|p| p.name == name && p.running);
+    let live: HashMap<_, _> = panes
+        .iter()
+        .rev()
+        .filter(|p| p.running)
+        .map(|p| (p.name.as_str(), p))
+        .collect();
     let mut windows: Vec<WindowSnapshot> = Vec::new();
     let mut first_entry: HashMap<usize, usize> = HashMap::new();
     let mut active_window = None;
     let mut last_window = None;
     for (idx, (link, win)) in ws.linked().enumerate() {
-        let mut root = win.root.clone();
-        for leaf in win.leaves() {
-            if live(&leaf).is_none() {
-                root = root.and_then(|r| r.remove_leaf(&leaf));
-            }
-        }
-        let Some(layout) = root else { continue };
-        let names = layout.all_leaves();
-        let focused = win.focused.clone().filter(|f| names.contains(f));
         let shares = first_entry.get(&link.window).copied();
-        let window_panes = match shares {
-            Some(_) => Vec::new(),
-            None => names
-                .iter()
-                .filter_map(|n| live(n))
-                .map(pane_snapshot)
-                .collect(),
+        let mut window_panes = Vec::new();
+        let (layout, focused) = if let Some(first) = shares {
+            let saved = &windows[first];
+            (saved.layout.clone(), saved.focused.clone())
+        } else {
+            let Some(layout) = live_layout(win, &live, &mut window_panes) else {
+                continue;
+            };
+            let focused = win.focused.clone().filter(|name| layout.has_leaf(name));
+            (layout, focused)
         };
         let entry = windows.len();
         first_entry.entry(link.window).or_insert(entry);
@@ -84,8 +83,24 @@ pub fn build_snapshot(
     }
 }
 
+fn live_layout(
+    window: &Window,
+    live: &HashMap<&str, &PaneRecord>,
+    panes: &mut Vec<PaneSnapshot>,
+) -> Option<LayoutNode> {
+    window.root.clone()?.retain_leaves(&mut |name| {
+        let Some(record) = live.get(name) else {
+            return false;
+        };
+        panes.push(pane_snapshot(record));
+        true
+    })
+}
+
 fn pane_snapshot(pane: &PaneRecord) -> PaneSnapshot {
     PaneSnapshot {
+        program: None,
+        startup: pane.opts.startup.clone(),
         name: pane.name.clone(),
         command: pane.opts.command.clone(),
         args: pane.opts.args.clone(),

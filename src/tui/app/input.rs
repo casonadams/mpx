@@ -1,44 +1,12 @@
 use std::time::{Duration, Instant};
 
-use super::pacing::TYPING_FRAMES;
 use super::state::{App, Flow, Mode};
-use crate::keys::{Event, KeyEvent, KeyEventKind, MouseEventKind};
+use crate::keys::{Event, KeyEvent, KeyEventKind};
+use crate::tui::keymap::REPEAT_WINDOW;
 
-const REPEAT_WINDOW: Duration = Duration::from_millis(500);
 const HISTORY_CAP: usize = 100;
 /// Status-row messages kept for `show-messages`.
 const MESSAGE_LOG_CAP: usize = 100;
-
-/// The last of a run of events already queued after `first` that only the latest of matters, and
-/// the first queued event that is not part of the run, to handle next. A fast mouse drag sends many
-/// motions, and dragging the terminal window's edge many sizes: only the latest position or size
-/// is handled, so a burst costs one layout and one resize of each pane, not one per event.
-pub fn latest_of_run(
-    first: Event,
-    mut queued: impl FnMut() -> Option<Event>,
-) -> (Event, Option<Event>) {
-    #[derive(PartialEq)]
-    enum Run {
-        Drag,
-        Resize,
-    }
-    let run = |ev: &Event| match ev {
-        Event::Mouse(m) if matches!(m.kind, MouseEventKind::Drag(_)) => Some(Run::Drag),
-        Event::Resize(..) => Some(Run::Resize),
-        _ => None,
-    };
-    let Some(kind) = run(&first) else {
-        return (first, None);
-    };
-    let mut last = first;
-    while let Some(next) = queued() {
-        if run(&next).as_ref() != Some(&kind) {
-            return (last, Some(next));
-        }
-        last = next;
-    }
-    (last, None)
-}
 
 impl App {
     pub async fn on_event(&mut self, ev: Event) -> Flow {
@@ -66,8 +34,7 @@ impl App {
     async fn handle_event(&mut self, ev: Event) -> Flow {
         match ev {
             Event::Key(key) if key.kind != KeyEventKind::Release => {
-                self.pacing.last_key = Some(Instant::now());
-                self.pacing.key_frames = TYPING_FRAMES;
+                self.pacing.key_pressed(Instant::now());
                 self.on_key(key).await
             }
             Event::Mouse(mouse) => self.on_mouse(mouse).await,

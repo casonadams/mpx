@@ -50,12 +50,13 @@ jobs:
       - name: Sync Cargo.lock
         run: |
           cargo check
-          if git diff --quiet -- Cargo.lock; then
+          cargo metadata --manifest-path desktop/Cargo.toml --format-version 1 > /dev/null
+          if git diff --quiet -- Cargo.lock desktop/Cargo.lock; then
             echo "Cargo.lock is already up to date"
           else
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add Cargo.lock
+            git add Cargo.lock desktop/Cargo.lock
             git commit -m "chore: update Cargo.lock for release"
             git push
           fi
@@ -132,8 +133,24 @@ jobs:
         with:
           key: ${{ matrix.target }}
 
-      - name: Build
-        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Record build provenance
+        shell: bash
+        run: |
+          {
+            echo "MPX_BUILD_COMMIT=$(git rev-parse HEAD)"
+            echo "MPX_BUILD_EPOCH=$(date +%s)"
+            echo "MPX_BUILD_DIRTY=false"
+          } >> "$GITHUB_ENV"
+
+      - name: Build CLI and SSH command
+        run: cargo build --release --locked --features rex-cli --bins --target ${{ matrix.target }}
+
+      - name: Install NSH dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev
+
+      - name: Build NSH desktop
+        run: cargo build --locked --release --manifest-path desktop/Cargo.toml --target ${{ matrix.target }}
 
       - name: Package and upload
         if: runner.os != 'Windows'
@@ -146,7 +163,13 @@ jobs:
           trap 'rm -rf "$package_dir"' EXIT
           install -m 755 "target/${{ matrix.target }}/release/mpx" "$package_dir/mpx"
           tar czf "$name.tar.gz" -C "$package_dir" mpx
-          gh release upload "$TAG" "$name.tar.gz" --clobber
+          server="mpx-server-${version}-${{ matrix.target }}"
+          install -m 755 "target/${{ matrix.target }}/release/rex" "$package_dir/rex"
+          tar czf "$server.tar.gz" -C "$package_dir" mpx rex
+          workspace="mpx-workspace-${version}-${{ matrix.target }}"
+          install -m 755 "desktop/target/${{ matrix.target }}/release/mpx-gui" "$package_dir/mpx-gui"
+          tar czf "$workspace.tar.gz" -C "$package_dir" mpx rex mpx-gui
+          gh release upload "$TAG" "$name.tar.gz" "$server.tar.gz" "$workspace.tar.gz" --clobber
 
       - name: Build and upload Linux .deb and .rpm packages
         if: runner.os == 'Linux'
@@ -221,7 +244,14 @@ jobs:
           $version = $env:TAG -replace '^.*v', ''
           $name = "mpx-$version-${{ matrix.target }}"
           Compress-Archive -Path "target/${{ matrix.target }}/release/mpx.exe" -DestinationPath "$name.zip"
-          gh release upload $env:TAG "$name.zip" --clobber
+          $workspace = "mpx-workspace-$version-${{ matrix.target }}"
+          $files = @(
+            "target/${{ matrix.target }}/release/mpx.exe",
+            "target/${{ matrix.target }}/release/rex.exe",
+            "desktop/target/${{ matrix.target }}/release/mpx-gui.exe"
+          )
+          Compress-Archive -Path $files -DestinationPath "$workspace.zip"
+          gh release upload $env:TAG "$name.zip" "$workspace.zip" --clobber
 
   checksums:
     name: "Generate SHA256SUMS"
@@ -265,12 +295,13 @@ jobs:
           TAG: ${{ needs.release-please.outputs.tag_name }}
         run: |
           cargo check
-          if git diff --quiet -- Cargo.lock; then
+          cargo metadata --manifest-path desktop/Cargo.toml --format-version 1 > /dev/null
+          if git diff --quiet -- Cargo.lock desktop/Cargo.lock; then
             echo "Cargo.lock is already up to date"
           else
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add Cargo.lock
+            git add Cargo.lock desktop/Cargo.lock
             git commit -m "chore: sync Cargo.lock after $TAG"
             git push
           fi

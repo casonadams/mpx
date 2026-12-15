@@ -1,0 +1,9 @@
+{
+  "name": "mpx",
+  "id": "com.casonadams.mpx",
+  "version": "0.4.1",
+  "build": 1,
+  "icon": "icon.png",
+  "rust": ".",
+  "root": "App"
+}

@@ -90,7 +90,7 @@ impl Session {
     /// Hands the output each running terminal pane wrote since its last save to the writer, once
     /// enough of it is due or `force` says to.
     pub(super) async fn flush_scrollback(&self, force: bool) {
-        if !self.config.session.restore || self.shutting_down {
+        if !self.durable || !self.config.session.restore || self.shutting_down {
             return;
         }
         let handles: Vec<PaneHandle> = self

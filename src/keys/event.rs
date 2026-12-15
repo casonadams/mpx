@@ -91,6 +91,20 @@ pub struct KeyEvent {
 }
 
 impl KeyEvent {
+    /// The key a raw terminal reports for a printable ASCII byte.
+    pub fn printable(byte: u8) -> Option<Self> {
+        (b' '..=b'~').contains(&byte).then(|| {
+            Self::new(
+                KeyCode::Char(char::from(byte)),
+                if byte.is_ascii_uppercase() {
+                    KeyModifiers::SHIFT
+                } else {
+                    KeyModifiers::NONE
+                },
+            )
+        })
+    }
+
     /// A key press.
     pub const fn new(code: KeyCode, modifiers: KeyModifiers) -> Self {
         Self::new_with_kind(code, modifiers, KeyEventKind::Press)

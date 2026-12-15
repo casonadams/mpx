@@ -1,4 +1,4 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -120,6 +120,7 @@ pub struct App {
     pub launch: Launch,
     /// The status line as last drawn: its clickable items and the columns its zones end at.
     pub status_hits: StatusHits,
+    pub(crate) status_cache: Option<Box<crate::tui::frame::StatusCache>>,
     /// Yanked text and where yanks go.
     pub yank: YankState,
     /// The host terminal's colors, as reported at attach and as panes' color sequences changed them.
@@ -139,9 +140,8 @@ pub struct App {
 pub struct FramePacing {
     /// When the last frame was drawn; paces `status-interval`.
     pub drawn_at: Option<Instant>,
-    /// When the latest frames that showed new pane output were drawn, oldest first, at most
-    /// `FRAMES_PER_BUDGET` of them.
-    pub output_frames: VecDeque<Instant>,
+    /// When all four output frames will be available again after a burst.
+    pub replenished_at: Option<Instant>,
     /// When the frame that shows pending pane output is drawn.
     pub frame_due: Option<Instant>,
     /// The last key only went to the active pane: nothing on screen changed until it answers.
@@ -366,6 +366,7 @@ impl App {
                 fixed_size: opts.size,
             },
             status_hits: StatusHits::default(),
+            status_cache: None,
             yank: YankState {
                 clipboard: Clipboard::System,
                 last_copy: None,

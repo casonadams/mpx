@@ -1,0 +1,6 @@
+#!/bin/sh
+printf '%s\n' "$*" >> "$HOME/calls"
+case "$*" in
+    *enable\ --now*) if [ -f "$HOME/reject" ]; then exit 1; fi ;;
+esac
+exit 0

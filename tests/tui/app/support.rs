@@ -150,7 +150,7 @@ pub async fn window(client: &mut Client, name: &str, script: &str) {
     wait_for(client, name, "READY").await;
 }
 
-fn window_opts(name: &str, script: &str) -> NewWindowOpts {
+pub(super) fn window_opts(name: &str, script: &str) -> NewWindowOpts {
     NewWindowOpts {
         name: Some(name.to_string()),
         spawn: pane(name, script),

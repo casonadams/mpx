@@ -14,6 +14,7 @@ mod session_id;
 mod snapshot;
 
 pub use files::{adopt_legacy_dir, component, state_dir_with};
+pub(crate) use files::{case_safe_component, check_private_file, create_private_dir, write_atomic};
 pub use restore::plan_restore;
 pub use scrollback::{PaneScrollback, ScrollbackStore};
 pub use session_id::{
@@ -71,6 +72,10 @@ pub struct WindowSnapshot {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PaneSnapshot {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<Box<crate::rex::resume::Saved>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub startup: Option<Box<crate::protocol::PaneStartup>>,
     pub name: String,
     pub command: String,
     pub args: Vec<String>,

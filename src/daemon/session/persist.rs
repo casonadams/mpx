@@ -42,7 +42,7 @@ impl Session {
     }
 
     pub(super) fn schedule_save(&mut self) {
-        if !self.shutting_down && self.save_due.is_none() {
+        if self.durable && !self.shutting_down && self.save_due.is_none() {
             self.save_due = Some(Instant::now() + SAVE_DEBOUNCE);
         }
     }
@@ -50,7 +50,7 @@ impl Session {
     /// Queues the snapshot to be written, then the scrollback its panes have to restore. An unclean save is
     /// dropped once shutdown has begun.
     pub(super) async fn save(&mut self, clean: bool) {
-        if self.shutting_down && !clean {
+        if !self.durable || (self.shutting_down && !clean) {
             return;
         }
         let snapshot = self.snapshot(clean).await;
@@ -78,18 +78,54 @@ impl Session {
                 .into_iter()
                 .map(Result::ok)
                 .collect();
-        let lookups: Vec<(String, Option<NodeInfo>)> = panes
-            .iter()
-            .zip(&infos)
-            .map(|((_, entry), info)| {
-                let foreground = info.as_ref().and_then(|i| i.foreground.clone());
-                (
-                    foreground.unwrap_or_else(|| entry.opts.command.clone()),
-                    info.clone(),
-                )
-            })
-            .collect();
-        let resumes = self.resolve_resumes(lookups).await;
+        let mut facts = std::collections::HashMap::new();
+        if let Some(restore) = &self.shared_restore
+            && !restore.rules.borrow().is_empty()
+        {
+            let detect = restore.rules.borrow().iter().any(|r| r.detect);
+            let probes = panes
+                .iter()
+                .zip(&infos)
+                .filter_map(|((name, entry), info)| {
+                    if !entry.resume_reported && !detect {
+                        return None;
+                    }
+                    let info = info.as_ref().filter(|i| i.pty && i.pid.is_some())?;
+                    Some(async move {
+                        if !entry.resume_reported {
+                            return Some((
+                                name.clone(),
+                                (info.clone(), serde_json::json!({"records":[]})),
+                            ));
+                        }
+                        let reply = entry
+                            .handle
+                            .terminal(crate::protocol::TerminalOp::ProgramResume)
+                            .await;
+                        if let crate::protocol::Response::TerminalReport(Some(v)) = reply {
+                            return Some((name.clone(), (info.clone(), v)));
+                        }
+                        None
+                    })
+                });
+            facts.extend(join_all(probes).await.into_iter().flatten());
+        }
+        let resumes = if self.shared_restore.is_some() || self.config.resume.is_empty() {
+            vec![(None, None); panes.len()]
+        } else {
+            let lookups = panes
+                .iter()
+                .zip(&infos)
+                .map(|((_, entry), info)| {
+                    let foreground = info.as_ref().and_then(|i| i.foreground.clone());
+                    (
+                        foreground.unwrap_or_else(|| entry.opts.command.clone()),
+                        info.clone(),
+                    )
+                })
+                .collect();
+            self.resolve_resumes(lookups).await
+        };
         let records: Vec<PaneRecord> = panes
             .into_iter()
             .zip(infos)
@@ -107,6 +143,10 @@ impl Session {
             .collect();
         let mut snapshot =
             build_snapshot(&self.session, now_ms(), clean, &self.workspace, &records);
+        if let Some(policy) = &self.shared_restore {
+            policy.shells(&mut snapshot, false);
+            policy.capture(&mut snapshot, facts).await;
+        }
         snapshot.environment = self.stores.environment();
         snapshot
     }

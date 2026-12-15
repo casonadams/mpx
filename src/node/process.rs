@@ -13,29 +13,49 @@ pub fn is_runtime(name: &str) -> bool {
     matches!(name, "node" | "bun" | "deno") || name.starts_with("python")
 }
 
-/// Basename of the first argument of a NUL-separated argv blob (Linux `/proc/<pid>/cmdline`).
+/// Parse a Linux cmdline. Empty operands can change which option consumes
+/// the next word, so only discard the terminating separator.
 pub fn parse_cmdline(bytes: &[u8]) -> Vec<String> {
+    if bytes.is_empty() {
+        return vec![];
+    }
     bytes
+        .strip_suffix(&[0])
+        .unwrap_or(bytes)
         .split(|&b| b == 0)
-        .filter(|part| !part.is_empty())
         .map(|part| String::from_utf8_lossy(part).into_owned())
         .collect()
 }
 
 /// Parses a macOS `KERN_PROCARGS2` blob: argc, exec path, NUL padding, then argv.
 pub fn parse_procargs2(buf: &[u8]) -> Option<Vec<String>> {
+    let (argc, rest) = procargs(buf)?;
+    Some(
+        rest.split(|&b| b == 0)
+            .take(argc)
+            .map(|part| String::from_utf8_lossy(part).into_owned())
+            .collect(),
+    )
+}
+
+fn procargs(buf: &[u8]) -> Option<(usize, &[u8])> {
     let argc = i32::from_ne_bytes(buf.get(0..4)?.try_into().ok()?).max(0) as usize;
     let rest = &buf[4..];
     let exec_end = rest.iter().position(|&b| b == 0)?;
     let rest = &rest[exec_end..];
     let argv_start = rest.iter().position(|&b| b != 0)?;
-    Some(
-        rest[argv_start..]
-            .split(|&b| b == 0)
-            .take(argc)
-            .map(|part| String::from_utf8_lossy(part).into_owned())
-            .collect(),
-    )
+    Some((argc, &rest[argv_start..]))
+}
+
+/// Slice out the environment portion of a KERN_PROCARGS2 result without
+/// interpreting arguments that happen to look like variable assignments.
+pub fn procargs_environment(buf: &[u8]) -> Option<&[u8]> {
+    let (argc, mut rest) = procargs(buf)?;
+    for _ in 0..argc {
+        let end = rest.iter().position(|b| *b == 0)?;
+        rest = &rest[end + 1..];
+    }
+    Some(rest)
 }
 
 /// Last component of `path`, when it has one.
@@ -132,6 +152,11 @@ fn argv(pid: u32) -> Option<Vec<String>> {
 
 #[cfg(target_os = "macos")]
 fn argv(pid: u32) -> Option<Vec<String>> {
+    parse_procargs2(&arguments(pid)?)
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn arguments(pid: u32) -> Option<Vec<u8>> {
     let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid as libc::c_int];
     let mut size: libc::size_t = 0;
     // SAFETY: first call only queries the required size; no output buffer is passed.
@@ -164,7 +189,7 @@ fn argv(pid: u32) -> Option<Vec<String>> {
         return None;
     }
     buf.truncate(size);
-    parse_procargs2(&buf)
+    Some(buf)
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]

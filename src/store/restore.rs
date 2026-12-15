@@ -71,7 +71,7 @@ fn plan_window(
     let planned: Vec<(SpawnOpts, Option<String>)> = window
         .panes
         .iter()
-        .filter(|pane| pane.pty)
+        .filter(|pane| pane.pty || pane.startup.as_deref().is_some_and(|s| s.display.is_some()))
         .map(|pane| plan_pane(pane, rules))
         .collect();
     if planned.is_empty() {
@@ -121,15 +121,19 @@ fn fill(template: &[String], id: &str) -> Vec<String> {
 /// resumes in a fresh shell, so quitting it leaves the shell.
 fn plan_pane(pane: &PaneSnapshot, rules: &[ResumeRule]) -> (SpawnOpts, Option<String>) {
     let original = SpawnOpts {
+        startup: pane.startup.clone(),
         name: pane.name.clone(),
         command: pane.command.clone(),
         args: pane.args.clone(),
-        pty: true,
+        pty: pane.pty,
         cwd: pane.cwd.clone(),
         env: pane.env.clone(),
         remain_on_exit: pane.remain_on_exit,
     };
 
+    if pane.startup.as_deref().is_some_and(|s| s.display.is_some()) {
+        return (original, None);
+    }
     let hosted = find_rule(rules, &pane.command).is_none();
     let rule = pane
         .resume_rule

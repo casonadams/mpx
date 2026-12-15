@@ -166,6 +166,9 @@ impl Config {
     }
 
     pub fn parse(text: &str) -> Result<Config, String> {
+        if text.is_empty() {
+            return Ok(Self::default());
+        }
         let config: Config = toml::from_str(text).map_err(|e| e.to_string())?;
         config.style.check()?;
         Ok(config)

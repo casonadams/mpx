@@ -25,6 +25,11 @@ impl Session {
                 })
             }
             PaneRequest::Zoom { pane, on } => unit(self.zoom(pane, on)),
+            PaneRequest::ZoomWindow { pane, on } => {
+                self.target_name(&pane).map_or_else(Response::Error, |n| {
+                    check(self.workspace.zoom_focused(&n, on), "Window focus changed")
+                })
+            }
             PaneRequest::ResizeSplit {
                 name,
                 side,
@@ -38,6 +43,13 @@ impl Session {
                 )
             }),
             PaneRequest::SwapPane { a, b, keep_zoom } => self.swap_pane(a, b, keep_zoom),
+            PaneRequest::SwapBlocks { a, b } => {
+                let (a, b) = match (self.target_name(&a), self.target_name(&b)) {
+                    (Ok(a), Ok(b)) => (a, b),
+                    (Err(e), _) | (_, Err(e)) => return Response::Error(e),
+                };
+                check(self.workspace.swap_blocks(&a, &b), "Cannot swap blocks")
+            }
             PaneRequest::MarkPane { name, clear } => self.mark_pane(name, clear),
             PaneRequest::InputOff { name, off } => self.input_off(name, off),
             PaneRequest::BreakPane { name } => {

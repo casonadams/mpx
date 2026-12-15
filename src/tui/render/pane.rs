@@ -26,12 +26,14 @@ pub struct RenderPaneContext<'a> {
     pub default_fg: Option<VtColor>,
     pub default_bg: Option<VtColor>,
     /// The terminal's own ANSI colors, when it reported them; dimming starts from these.
-    pub palette: Palette,
+    pub palette: &'a Palette,
+    /// Program and client colors of this pane, resolved before dimming.
+    pub overrides: Option<crate::vt::ColorOverrides<'a>>,
 }
 
 impl<'a> RenderPaneContext<'a> {
     pub fn from_config(
-        colors: &PaneColors,
+        colors: &'a PaneColors,
         rect: Rect,
         grid: &'a Grid,
         selection: Option<&'a SelectionRange>,
@@ -53,13 +55,15 @@ impl<'a> RenderPaneContext<'a> {
             inactive_bg: colors.inactive_bg,
             default_fg: colors.active_fg.or(colors.host_fg),
             default_bg: colors.active_bg.or(colors.host_bg),
-            palette: colors.host_palette,
+            palette: &colors.host_palette,
+            overrides: None,
         }
     }
 }
 
 pub(crate) struct RowBatch {
     next: usize,
+    first_row: usize,
     limit: usize,
     cells: Vec<Cell>,
 }
@@ -68,6 +72,7 @@ impl RowBatch {
     pub(crate) fn new(limit: usize) -> Self {
         Self {
             next: 0,
+            first_row: 0,
             limit,
             cells: Vec::new(),
         }
@@ -85,17 +90,22 @@ impl Compositor {
         w: &mut W,
         ctx: RenderPaneContext<'_>,
     ) -> io::Result<()> {
-        Self::draw_pane_rows(canvas, w, ctx, false)
+        Self::draw_pane_rows(canvas, w, ctx, false, 0)
     }
 
     pub(crate) fn draw_pane_rows<W: Write>(
         canvas: &mut Canvas,
         w: &mut W,
-        ctx: RenderPaneContext<'_>,
+        mut ctx: RenderPaneContext<'_>,
         cache_rows: bool,
+        first_row: usize,
     ) -> io::Result<()> {
-        Self::draw_pane_batch(canvas, w, &ctx, cache_rows, &mut RowBatch::new(usize::MAX))
-            .map(|_| ())
+        // A short viewer scrolls through the hidden part of the live
+        // screen before reaching the grid's actual scrollback.
+        let mut batch = RowBatch::new(usize::MAX);
+        batch.first_row = first_row.saturating_sub(ctx.scroll_offset);
+        ctx.scroll_offset = ctx.scroll_offset.saturating_sub(first_row);
+        Self::draw_pane_batch(canvas, w, &ctx, cache_rows, &mut batch).map(|_| ())
     }
 
     #[cfg(unix)]
@@ -134,7 +144,8 @@ impl Compositor {
         let mut left = batch.limit;
         for row in batch.next..ctx.rect.height as usize {
             let area = pane_row(ctx.rect, row);
-            let stamp = cache_rows.then(|| ctx.grid.row_stamp(row)).flatten();
+            let source = batch.first_row + row;
+            let stamp = cache_rows.then(|| ctx.grid.row_stamp(source)).flatten();
             if stamp.is_some_and(|stamp| canvas.has_pane_row(area, stamp, ctx.dimmed)) {
                 continue;
             }
@@ -143,11 +154,11 @@ impl Compositor {
                 return Ok(false);
             }
             left -= 1;
-            let abs_row = ctx.grid.abs_line(row, ctx.scroll_offset);
+            let abs_row = ctx.grid.abs_line(source, ctx.scroll_offset);
             batch.cells.clear();
             batch.cells.extend(
                 (0..ctx.rect.width as usize)
-                    .map(|col| cell_content(col, row, abs_row, ctx, badge_info)),
+                    .map(|col| cell_content(col, source, abs_row, ctx, badge_info)),
             );
             canvas.put_row(w, area.x, area.y, &batch.cells)?;
             if let Some(stamp) = stamp {
@@ -194,10 +205,13 @@ fn cell_content(
     {
         return highlighted(b_chars[col - b_start]);
     }
-    let cell = ctx
+    let mut cell = ctx
         .grid
         .get_cell_scrolled(col, row, ctx.scroll_offset)
         .unwrap_or_default();
+    if let Some(colors) = ctx.overrides {
+        cell.style = colors.style(cell.style);
+    }
     if ctx.selection.is_some_and(|s| s.contains_abs(col, abs_row)) {
         Cell {
             style: highlighted(cell.c).style,
@@ -207,17 +221,13 @@ fn cell_content(
         Cell {
             style: CellStyle {
                 fg: inactive_color(
-                    cell.style
-                        .fg
-                        .map(|c| from_terminal_palette(c, &ctx.palette)),
+                    cell.style.fg.map(|c| from_terminal_palette(c, ctx.palette)),
                     ctx.inactive_fg,
                     ctx.default_fg,
                     ctx.dim_factor,
                 ),
                 bg: inactive_color(
-                    cell.style
-                        .bg
-                        .map(|c| from_terminal_palette(c, &ctx.palette)),
+                    cell.style.bg.map(|c| from_terminal_palette(c, ctx.palette)),
                     ctx.inactive_bg,
                     ctx.default_bg,
                     ctx.dim_factor,
@@ -265,6 +275,6 @@ fn highlighted(c: char) -> Cell {
             bg: Some(HIGHLIGHT_BG),
             ..CellStyle::default()
         },
-        combining: None,
+        ..Cell::default()
     }
 }

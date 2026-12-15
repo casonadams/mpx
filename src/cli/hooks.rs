@@ -7,6 +7,7 @@ use crate::protocol::{ChannelOp, Request, Response, ScriptRequest};
 
 /// The daemon-side commands of the CLI, flattened into `Commands`.
 #[derive(Subcommand, Debug)]
+#[command(defer = true)]
 pub enum HookCommands {
     #[command(flatten)]
     Script(ScriptHookCommands),
@@ -17,6 +18,7 @@ pub enum HookCommands {
 
 /// The commands that run a shell in the session: `run-shell` and `if-shell`.
 #[derive(Subcommand, Debug)]
+#[command(defer = true)]
 pub enum ScriptHookCommands {
     /// Run a command through the session's shell (tmux run-shell); formats in it are expanded for
     /// the target pane, and its output is printed
@@ -70,6 +72,7 @@ pub enum ScriptHookCommands {
 
 /// The channel and hook commands: `wait-for`, `set-hook` and `show-hooks`.
 #[derive(Subcommand, Debug)]
+#[command(defer = true)]
 pub enum HookSetCommands {
     /// Wait for a signal on a named channel, or lock or unlock it (tmux wait-for)
     #[command(name = "wait-for")]

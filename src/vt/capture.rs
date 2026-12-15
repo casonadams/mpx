@@ -129,7 +129,22 @@ fn push_line(out: &mut String, cells: &[Cell], escapes: bool) {
     }
 }
 
-pub(super) fn push_sgr(out: &mut String, style: CellStyle) {
+pub(crate) fn push_sgr(out: &mut String, style: CellStyle) {
+    sgr(out, style, ";")
+}
+
+/// Some clients expect each attribute in its own CSI and address even
+/// the default ANSI slots via the 256-color palette.
+pub(crate) fn push_separate_sgr(out: &mut String, mut style: CellStyle) {
+    for color in [&mut style.fg, &mut style.bg].into_iter().flatten() {
+        if let Some(slot) = color.named_slot() {
+            *color = Color::Indexed(slot);
+        }
+    }
+    sgr(out, style, "m\x1b[")
+}
+
+fn sgr(out: &mut String, style: CellStyle, sep: &str) {
     out.push_str("\x1b[0");
     for (on, code) in [
         (style.bold, "1"),
@@ -141,20 +156,20 @@ pub(super) fn push_sgr(out: &mut String, style: CellStyle) {
         (style.strike, "9"),
     ] {
         if on {
-            let _ = write!(out, ";{code}");
+            let _ = write!(out, "{sep}{code}");
         }
     }
     if let Some(code) = underline_code(style.underline) {
-        let _ = write!(out, ";{code}");
+        let _ = write!(out, "{sep}{code}");
     }
     if let Some(fg) = style.fg {
-        push_color(out, fg, 30);
+        push_color(out, fg, 30, sep);
     }
     if let Some(bg) = style.bg {
-        push_color(out, bg, 40);
+        push_color(out, bg, 40, sep);
     }
     if let Some(color) = style.underline_color {
-        push_underline_color(out, color);
+        push_underline_color(out, color, sep);
     }
     out.push('m');
 }
@@ -173,17 +188,17 @@ fn underline_code(underline: Underline) -> Option<&'static str> {
 
 /// Appends the SGR 58 parameters that set an underline colour: `58;5;n` for palette entries and
 /// `58;2;r;g;b` for truecolour.
-fn push_underline_color(out: &mut String, color: Color) {
+fn push_underline_color(out: &mut String, color: Color, sep: &str) {
     match color {
-        Color::Indexed(_) | Color::Rgb(..) => push_extended(out, color, 58),
-        named => push_extended(out, Color::Indexed(slot_of(named)), 58),
+        Color::Indexed(_) | Color::Rgb(..) => push_extended(out, color, 58, sep),
+        named => push_extended(out, Color::Indexed(slot_of(named)), 58, sep),
     }
 }
 
 /// Appends the SGR parameter for a color: `base` 30 for foreground, 40 for background.
-fn push_color(out: &mut String, color: Color, base: u8) {
+fn push_color(out: &mut String, color: Color, base: u8, sep: &str) {
     match color {
-        Color::Indexed(_) | Color::Rgb(..) => push_extended(out, color, base + 8),
+        Color::Indexed(_) | Color::Rgb(..) => push_extended(out, color, base + 8, sep),
         named => {
             let slot = slot_of(named);
             let code = if slot < 8 {
@@ -191,16 +206,16 @@ fn push_color(out: &mut String, color: Color, base: u8) {
             } else {
                 base + 60 + slot - 8
             };
-            let _ = write!(out, ";{code}");
+            let _ = write!(out, "{sep}{code}");
         }
     }
 }
 
 /// Appends `38`, `48` or `58` followed by a palette index (`5;n`) or truecolour (`2;r;g;b`).
-fn push_extended(out: &mut String, color: Color, code: u8) {
+fn push_extended(out: &mut String, color: Color, code: u8, sep: &str) {
     let _ = match color {
-        Color::Indexed(n) => write!(out, ";{code};5;{n}"),
-        Color::Rgb(r, g, b) => write!(out, ";{code};2;{r};{g};{b}"),
+        Color::Indexed(n) => write!(out, "{sep}{code};5;{n}"),
+        Color::Rgb(r, g, b) => write!(out, "{sep}{code};2;{r};{g};{b}"),
         named => unreachable!("{named:?} has no extended form"),
     };
 }

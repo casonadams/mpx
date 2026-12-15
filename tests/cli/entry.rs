@@ -81,6 +81,53 @@ fn auto_spawned_daemon_serves_the_same_session_endpoint_config_and_state() {
 }
 
 #[test]
+fn daemon_launch_preserves_the_explicit_config_and_restore_choice() {
+    use clap::Parser;
+    use mpx::cli::{Cli, Commands, SessionCommands};
+
+    let mut target = resolve(
+        Some("dev"),
+        Some("/unused/dev.sock"),
+        None,
+        None,
+        Path::new("/unused"),
+    );
+    target.state_dir = PathBuf::from("/state with spaces/dev");
+    for no_restore in [true, false] {
+        for config in [None, Some(PathBuf::from("/etc/example config.toml"))] {
+            target.config_path = config;
+            target.no_restore = no_restore;
+            let mut args = argv(&["mpx"]);
+            args.extend(
+                daemon_args(&target)
+                    .into_iter()
+                    .map(|a| a.into_string().unwrap()),
+            );
+            let parsed = Cli::parse_process(args.clone()).unwrap();
+            assert!(matches!(
+                parsed.command,
+                Some(Commands::Session(SessionCommands::Daemon))
+            ));
+            assert_eq!(parsed.session.as_deref(), Some("dev"));
+            assert_eq!(parsed.endpoint.as_ref(), Some(&target.endpoint));
+            assert_eq!(parsed.state_dir.as_ref(), Some(&target.state_dir));
+            assert_eq!(parsed.config, target.config_path);
+            assert_eq!(parsed.no_restore, no_restore);
+            let invalid = |args: Vec<String>| {
+                let regular = Cli::try_parse_from(&args).unwrap_err();
+                let fast = Cli::parse_process(args).unwrap_err();
+                assert_eq!(fast.kind(), regular.kind());
+            };
+            let mut extra = args.clone();
+            extra.insert(extra.len() - 1, "--unexpected".into());
+            invalid(extra);
+            args[2] = "--help".to_string();
+            invalid(args);
+        }
+    }
+}
+
+#[test]
 fn malformed_default_config_is_reported_on_stderr_and_defaults_apply() {
     let dir = tempfile::tempdir().expect("temp dir");
     let bad = dir.path().join("bad.toml");

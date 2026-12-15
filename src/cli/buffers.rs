@@ -12,6 +12,7 @@ use crate::protocol::PasteBufferOpts;
 use crate::vt::capture::{CaptureLine, CaptureSpec};
 
 #[derive(Subcommand, Debug)]
+#[command(defer = true)]
 pub enum BufferCommands {
     /// Capture a pane's screen and history as text (tmux capture-pane)
     #[command(name = "capture-pane", alias = "capturep")]
@@ -57,6 +58,7 @@ pub enum BufferCommands {
 
 /// The commands that set, show and delete paste buffers.
 #[derive(Subcommand, Debug)]
+#[command(defer = true)]
 pub enum BufferStoreCommands {
     /// Store text in a paste buffer; `-n` renames the buffer (tmux set-buffer)
     #[command(name = "set-buffer", alias = "setb")]
@@ -95,6 +97,7 @@ pub enum BufferStoreCommands {
 
 /// The commands that load and save paste buffers through files.
 #[derive(Subcommand, Debug)]
+#[command(defer = true)]
 pub enum BufferFileCommands {
     /// Load a file, or stdin with `-`, into a paste buffer (tmux load-buffer)
     #[command(name = "load-buffer", alias = "loadb")]
@@ -123,6 +126,7 @@ pub enum BufferFileCommands {
 
 /// The commands that paste buffers into a pane and list them.
 #[derive(Subcommand, Debug)]
+#[command(defer = true)]
 pub enum BufferPasteCommands {
     /// Paste a paste buffer into a pane (tmux paste-buffer)
     #[command(name = "paste-buffer", alias = "pasteb")]

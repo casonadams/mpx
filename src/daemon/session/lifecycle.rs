@@ -29,7 +29,26 @@ impl Session {
 
     /// A pane's process ended: its exit fires the hooks and reaches the subscribers.
     pub(super) fn pane_exited(&mut self, name: String, id: PaneId, code: Option<i32>) {
+        // Only an unrequested exit is a child status change. Capture the
+        // pane identity before finish moves it to history: a new pane may
+        // reuse this name before the observer processes the event.
+        let natural = self.nodes.get(&name).is_some_and(|e| !e.closing);
         if self.finish(&name, id, code) {
+            if natural
+                && self
+                    .filters
+                    .iter()
+                    .any(|s| matches!(s.filter, super::Filter::Structure))
+            {
+                self.fanout(StreamEvent::Reported {
+                    name: name.clone(),
+                    pane_id: id,
+                    kind: "child_exited".into(),
+                    payload: std::sync::Arc::new(
+                        serde_json::json!({"exit_code":code.unwrap_or(-1)}),
+                    ),
+                });
+            }
             self.fire("pane-exited", Some(name.clone()));
             if self.nodes.contains_key(&name) {
                 self.fire("pane-died", Some(name.clone()));
@@ -51,14 +70,17 @@ impl Session {
             return false;
         }
         entry.exited = true;
-        let Some(entry) = self.nodes.get(name) else {
-            return true;
-        };
-        let keep = entry
-            .opts
-            .remain_on_exit
-            .unwrap_or_else(|| self.config.remain_on_exit.keeps(code));
-        if !keep {
+        let quick = entry.opts.startup.as_deref().is_some_and(|s| {
+            s.quick_exit_threshold_ms > 0
+                && entry.started.elapsed()
+                    <= std::time::Duration::from_millis(u64::from(s.quick_exit_threshold_ms))
+        });
+        let keep = quick
+            || entry
+                .opts
+                .remain_on_exit
+                .unwrap_or_else(|| self.config.remain_on_exit.keeps(code));
+        if entry.closing || !keep {
             if let Some(entry) = self.nodes.remove(name) {
                 self.history.push_back(entry);
             }
@@ -79,8 +101,10 @@ impl Session {
 
     /// Starts a kill of pane `name`, or removes it when it has exited.
     pub(super) fn kill_entry(&mut self, name: &str) -> Option<oneshot::Receiver<()>> {
-        if let Some(entry) = self.nodes.get(name) {
+        if let Some(entry) = self.nodes.get_mut(name) {
             if !entry.exited {
+                // Explicit removal takes priority over automatic retention.
+                entry.closing = true;
                 return Some(entry.handle.request_kill());
             }
             self.nodes.remove(name);

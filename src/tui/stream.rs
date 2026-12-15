@@ -100,7 +100,11 @@ impl App {
                 true
             }
             // `on_stream` ends the TUI or runs the command before events reach here.
-            StreamEvent::Detached | StreamEvent::Run { .. } => false,
+            StreamEvent::Detached
+            | StreamEvent::Run { .. }
+            | StreamEvent::Resized { .. }
+            | StreamEvent::Themed { .. }
+            | StreamEvent::Reported { .. } => false,
         }
     }
 

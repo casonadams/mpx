@@ -134,7 +134,7 @@ fn word_move(
         lines: g.history_len() + g.rows,
     };
     let (x, y) = step(&cells, (cs.cursor_x, cs.cursor_abs_y(g)));
-    cs.scroll_to_match(x, y, g.history_len(), rows);
+    cs.scroll_to_match(x, y, cs.history(g), rows);
 }
 
 /// The character `ch` on the cursor's line, forward or backward from the cursor.
@@ -185,7 +185,7 @@ fn goto_line(cs: &mut CopyState, grid: Option<&Grid>, line: usize, pane_h: usize
     if let Some(g) = grid {
         let total = g.history_len() + g.rows;
         let abs_y = line.min(total.saturating_sub(1));
-        cs.scroll_to_match(cs.cursor_x, abs_y, g.history_len(), pane_h);
+        cs.scroll_to_match(cs.cursor_x, abs_y, cs.history(g), pane_h);
     }
 }
 
@@ -237,7 +237,7 @@ pub(super) fn apply_motion(
 ) {
     let (pane_w, pane_h) = (pane.0 as usize, pane.1 as usize);
     let last_col = pane_w.saturating_sub(1);
-    let hist_len = grid.map_or(0, Grid::history_len);
+    let hist_len = grid.map_or(0, |g| cs.history(g));
     let half = (pane_h / 2).max(1);
     match motion {
         Motion::Left => cs.cursor_x = cs.cursor_x.saturating_sub(1),

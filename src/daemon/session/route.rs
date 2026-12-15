@@ -16,32 +16,35 @@ use crate::protocol::{
 impl Session {
     pub(super) async fn handle(&mut self, msg: SessionMsg) {
         // Window events follow from what the message can change. A hook's own requests fire none.
-        let tracked = matches!(
-            msg,
-            SessionMsg::Req { .. }
-                | SessionMsg::Kill { .. }
-                | SessionMsg::KillWindow { .. }
-                | SessionMsg::Notice(PaneNotice::Exited { .. })
-        );
-        let from_hook = matches!(
-            msg,
+        let tracked = match &msg {
             SessionMsg::Req {
-                origin: Origin::Hook,
+                origin: Origin::Client,
+                req,
                 ..
-            }
-        );
-        let before = tracked.then(|| self.link_ids());
+            } => !is_read_only(req),
+            SessionMsg::Kill { .. }
+            | SessionMsg::Exchange(_)
+            | SessionMsg::KillWindow { .. }
+            | SessionMsg::Notice(PaneNotice::Exited { .. }) => true,
+            _ => false,
+        };
+        let before = if tracked { self.link_ids() } else { None };
         self.dispatch(msg).await;
         if let Some(before) = before {
-            self.window_events(&before, !from_hook);
+            self.window_events(before);
         }
     }
 
     async fn dispatch(&mut self, msg: SessionMsg) {
         match msg {
             SessionMsg::Req { req, origin, reply } => self.serve(*req, origin, reply).await,
+            SessionMsg::Exchange(exchange) => self.exchange(*exchange).await,
             SessionMsg::Lookup { target, reply } => {
                 let _ = reply.send(self.handle_of(&target));
+            }
+            #[cfg(unix)]
+            SessionMsg::DirectKeys { keys, reply } => {
+                let _ = reply.send(self.direct_keys(*keys).await);
             }
             SessionMsg::Kill {
                 target,
@@ -54,7 +57,6 @@ impl Session {
                 let _ = reply.send(result);
             }
             SessionMsg::Shutdown { reply } => {
-                self.fire("session-closed", None);
                 let stops = self.shutdown().await;
                 let _ = reply.send(stops);
             }
@@ -95,19 +97,25 @@ impl Session {
 
     async fn serve(&mut self, req: Request, origin: Origin, reply: Reply<Response>) {
         let mutates = !is_read_only(&req);
-        let before = mutates.then(|| self.workspace.clone());
         let made = match req {
             Request::Pane(PaneRequest::Split(_)) => Some("after-split-window"),
             Request::Window(WindowRequest::New(_)) => Some("after-new-window"),
             _ => None,
         };
+        // Creation commits a fresh pane ID exactly when placement
+        // succeeds. Other changes need a comparison only for listeners.
+        let pane = self.next_pane_id;
+        let before =
+            (mutates && made.is_none() && !self.filters.is_empty()).then(|| self.workspace.clone());
         let selected = (origin == Origin::Client && selects(&req))
             .then(|| (self.workspace.active_idx, self.active_pane()));
         let resp = self.request(req).await;
         if mutates {
             self.schedule_save();
         }
-        if before.is_some_and(|before| before != self.workspace) {
+        if (made.is_some() && pane != self.next_pane_id)
+            || before.is_some_and(|before| before != self.workspace)
+        {
             self.fanout(StreamEvent::Layout);
         }
         if origin == Origin::Client && !matches!(resp, Response::Error(_)) {
@@ -137,6 +145,7 @@ impl Session {
             | Request::Idempotent { .. }
             | Request::Subscribe { .. }
             | Request::DirectRender(_)
+            | Request::DirectKeys { .. }
             | Request::StopDirectRender => connection_only(),
         }
     }
@@ -144,6 +153,26 @@ impl Session {
     /// The session's own state: name, config, key bindings, environment and size.
     async fn session_request(&mut self, req: SessionRequest) -> Response {
         match req {
+            SessionRequest::Tree => self.tree(),
+            SessionRequest::Order { link, before } => unit(self.workspace.order_link(link, before)),
+            SessionRequest::Edit(edit) => match self.edit(*edit).await {
+                Ok(()) => self.tree(),
+                Err(e) => Response::Error(e),
+            },
+            SessionRequest::SetBorder {
+                before,
+                after,
+                direction,
+                ratio,
+                reverse,
+            } => {
+                let names = self
+                    .target_name(&before)
+                    .and_then(|a| self.target_name(&after).map(|b| (a, b)));
+                unit(names.and_then(|(a, b)| {
+                    self.workspace.set_border(&a, &b, direction, ratio, reverse)
+                }))
+            }
             SessionRequest::Rename { name } => {
                 self.session = name.clone();
                 self.workspace.name = name;
@@ -209,9 +238,13 @@ fn is_read_only(req: &Request) -> bool {
                     | NodeRequest::Logs { .. }
                     | NodeRequest::Screen { .. }
                     | NodeRequest::Keyframe { .. }
+                    | NodeRequest::TerminalSnapshot { .. }
+                    | NodeRequest::Terminal { .. }
                     | NodeRequest::Status { .. }
                     | NodeRequest::Cwd { .. }
                     | NodeRequest::Send { .. }
+                    | NodeRequest::SendBytes { .. }
+                    | NodeRequest::SendPhysical { .. }
                     | NodeRequest::SendKeys { .. }
                     | NodeRequest::Paste { .. }
                     | NodeRequest::Resize { .. }
@@ -227,6 +260,7 @@ fn is_read_only(req: &Request) -> bool {
             )
             | Request::Session(
                 SessionRequest::SetBinding { .. }
+                    | SessionRequest::Tree
                     | SessionRequest::GetBindings
                     | SessionRequest::ShowEnvironment { .. }
                     | SessionRequest::Layout { .. }

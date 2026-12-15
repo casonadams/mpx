@@ -80,7 +80,7 @@ pub(super) fn execute_search(
     };
     let from = (cs.cursor_x, cs.cursor_abs_y(g));
     if let Some((col, abs_y)) = find_next_match(g, query, from, dir, cs.wrap_search) {
-        cs.scroll_to_match(col, abs_y, g.history_len(), pane.1 as usize);
+        cs.scroll_to_match(col, abs_y, cs.history(g), pane.1 as usize);
         CopyOutcome::Stay
     } else {
         CopyOutcome::SearchFailed(query.to_string())
@@ -258,4 +258,53 @@ fn cell_match(a: char, b: char, smart_case: bool) -> bool {
     } else {
         a == b
     }
+}
+
+/// A short result for a scrollback picker, with the unmodified line kept
+/// separately so copying never adds an ellipsis or strips indentation.
+pub struct LineMatch<'a> {
+    pub from_bottom: usize,
+    pub preview: String,
+    pub text: &'a str,
+}
+
+/// Locate a case-insensitive literal in the original UTF-8 text. The byte
+/// offset in a lowercased string can differ from the original offset.
+pub fn matching_lines<'a>(text: &'a str, query: &str) -> Vec<LineMatch<'a>> {
+    let Ok(pattern) = regex::RegexBuilder::new(&regex::escape(query.trim()))
+        .case_insensitive(true)
+        .build()
+    else {
+        return Vec::new();
+    };
+    text.lines()
+        .rev()
+        .enumerate()
+        .filter_map(|(from_bottom, line)| {
+            if line.trim().is_empty() {
+                return None;
+            }
+            let start = pattern.find(line)?.start();
+            let from = line[..start]
+                .char_indices()
+                .rev()
+                .nth(19)
+                .map_or(0, |(n, _)| n);
+            let mut preview = String::new();
+            if from > 0 {
+                preview.push('…');
+            }
+            let mut chars = line[from..].chars();
+            preview.extend(chars.by_ref().take(100));
+            if chars.next().is_some() {
+                preview.push('…');
+            }
+            Some(LineMatch {
+                from_bottom,
+                preview,
+                text: line,
+            })
+        })
+        .take(100)
+        .collect()
 }

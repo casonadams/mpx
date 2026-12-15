@@ -42,7 +42,8 @@ pub enum Request {
         /// come for every pane.
         #[serde(default)]
         active_window: bool,
-        /// With `active_window`: also send `Layout` whenever windows or panes are rearranged.
+        /// With `active_window`, also send `Layout` when panes are rearranged.
+        /// Alone, subscribe to structural events only (no pane output).
         #[serde(default)]
         layout: bool,
         /// A terminal attaching: registered as a client of the session, with its size and flags.
@@ -63,6 +64,12 @@ pub enum Request {
     Script(ScriptRequest),
     Client(ClientRequest),
     DirectRender(DirectRenderTarget),
+    /// Only valid on a local connection with an active rendering lease.
+    DirectKeys {
+        created_ms: u64,
+        allowed: String,
+        policy: crate::keys::KeyPolicy,
+    },
     StopDirectRender,
 }
 
@@ -74,6 +81,7 @@ pub enum Response {
     BinaryStream,
     Pong,
     Session(SessionInfo),
+    SessionTree(Box<super::SessionTree>),
     /// Boxed: a `NodeInfo` is large, and inline it would size every response by it.
     Node(Box<NodeInfo>),
     NodeList(Vec<NodeInfo>),
@@ -84,12 +92,24 @@ pub enum Response {
     WaitResult(WaitOutcome),
     Error(String),
     Screen(String),
+    TerminalReport(Option<serde_json::Value>),
+    InputMode {
+        echo: bool,
+        canonical: bool,
+        signals: bool,
+    },
     /// A pane's screen as `Keyframe` answers it: the sequences, the stream offset they are
     /// current to, and the screen's size in columns and rows.
     Keyframe {
         data: String,
         next: u64,
         size: (u16, u16),
+    },
+    TerminalPosition(super::TerminalPosition),
+    TerminalSnapshot {
+        #[serde(with = "snapshot_bytes")]
+        data: Vec<u8>,
+        position: super::TerminalPosition,
     },
     Layout(Vec<(String, Rect, bool)>, Vec<Divider>, Vec<WindowTab>),
     Cwd(Option<String>),
@@ -125,6 +145,25 @@ pub enum StreamEvent {
         name: String,
         code: Option<i32>,
     },
+    Reported {
+        name: String,
+        pane_id: super::PaneId,
+        kind: String,
+        payload: Arc<serde_json::Value>,
+    },
+    /// Size change ordered with output on an individual pane stream.
+    Resized {
+        name: String,
+        cols: u16,
+        rows: u16,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source: Option<super::ResizeSource>,
+    },
+    /// Preferences applied at this position in the pane output.
+    Themed {
+        name: String,
+        theme: Arc<serde_json::Value>,
+    },
     Spawned {
         name: String,
         pid: Option<u32>,
@@ -157,4 +196,21 @@ pub enum StreamEvent {
 pub enum DaemonMessage {
     Response(Response),
     Event(StreamEvent),
+}
+
+// Native socket messages use JSON. Local observers receive the original
+// buffer directly and pay no base64 conversion or temporary allocation.
+mod snapshot_bytes {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+
+    pub fn serialize<S: Serializer>(data: &[u8], s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&STANDARD.encode(data))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
+        STANDARD
+            .decode(String::deserialize(d)?)
+            .map_err(D::Error::custom)
+    }
 }

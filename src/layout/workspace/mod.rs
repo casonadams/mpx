@@ -153,6 +153,8 @@ pub struct Workspace {
     /// Whether closing a window renumbers the windows after it (tmux `renumber-windows`).
     #[serde(skip)]
     renumber_windows: bool,
+    #[serde(skip)]
+    preserve_zoom: bool,
 }
 
 impl Workspace {
@@ -168,8 +170,15 @@ impl Workspace {
             marked_pane: None,
             input_off: BTreeSet::new(),
             renumber_windows: true,
+            preserve_zoom: false,
             synchronize_new: false,
         }
+    }
+
+    /// In a shared workspace each tab retains its own zoom until focus
+    /// moves to a different pane of that tab.
+    pub(crate) fn preserve_zoom_on_switch(&mut self) {
+        self.preserve_zoom = true;
     }
 
     /// Whether windows created from now on start with `synchronize-panes` on.
@@ -238,12 +247,22 @@ impl Workspace {
         self.window_of(name).map(|pos| self.links[pos].window)
     }
 
+    // Windows are appended with increasing ids. Removing a window can
+    // leave a gap. Reordering tabs only moves links, never the windows.
+    fn window_position(&self, id: usize) -> Option<usize> {
+        if self.windows.get(id).is_some_and(|w| w.id == id) {
+            return Some(id);
+        }
+        self.windows.binary_search_by_key(&id, |w| w.id).ok()
+    }
+
     fn window_by_id(&self, id: usize) -> Option<&Window> {
-        self.windows.iter().find(|w| w.id == id)
+        self.windows.get(self.window_position(id)?)
     }
 
     fn window_by_id_mut(&mut self, id: usize) -> Option<&mut Window> {
-        self.windows.iter_mut().find(|w| w.id == id)
+        let position = self.window_position(id)?;
+        self.windows.get_mut(position)
     }
 
     /// The window shown at position `pos` of `links`.

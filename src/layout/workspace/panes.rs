@@ -128,9 +128,31 @@ impl Workspace {
 
     /// Exchanges two panes by name, wherever they live.
     pub fn swap(&mut self, a: &str, b: &str) -> bool {
-        if a == b || self.window_of(a).is_none() || self.window_of(b).is_none() {
+        self.exchange(a, b, false)
+    }
+
+    /// Rex keeps focus on the same process even when the swap crosses
+    /// windows. Other windows keep focus at the same screen position.
+    pub fn swap_blocks(&mut self, a: &str, b: &str) -> bool {
+        self.exchange(a, b, true)
+    }
+
+    fn exchange(&mut self, a: &str, b: &str, follow: bool) -> bool {
+        let (Some(first), Some(second)) = (self.window_of(a), self.window_of(b)) else {
+            return false;
+        };
+        if a == b {
             return false;
         }
+        let keep_focus = follow && first == second && first == self.active_idx;
+        let moving = if follow && first != second {
+            self.active_window()
+                .and_then(|w| w.focused.as_deref())
+                .filter(|&p| p == a || p == b)
+                .map(str::to_owned)
+        } else {
+            None
+        };
         let mut swap_name = |n: &mut String| {
             if n.as_str() == a {
                 *n = b.to_string();
@@ -142,10 +164,19 @@ impl Workspace {
             if let Some(root) = win.root.as_mut() {
                 root.map_leaves(&mut swap_name);
             }
+            if keep_focus {
+                continue;
+            }
             if let Some(n) = win.focused.as_mut() {
+                if follow && (n == a || n == b) {
+                    win.zoomed = false;
+                }
                 swap_name(n);
             }
             win.focus_history.iter_mut().for_each(&mut swap_name);
+        }
+        if let Some(name) = moving {
+            self.focus_with(&name, true);
         }
         true
     }

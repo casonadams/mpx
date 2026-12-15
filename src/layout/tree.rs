@@ -183,19 +183,25 @@ impl LayoutNode {
     }
 
     pub fn all_leaves(&self) -> Vec<String> {
-        let mut out = Vec::new();
-        self.collect_leaves(&mut out);
-        out
+        self.leaves().map(str::to_owned).collect()
     }
 
-    fn collect_leaves(&self, acc: &mut Vec<String>) {
-        match self {
-            Self::Leaf { name } => acc.push(name.clone()),
-            Self::Split { left, right, .. } => {
-                left.collect_leaves(acc);
-                right.collect_leaves(acc);
+    /// Visit pane names in layout order without copying the strings or
+    /// allocating a stack for a single-pane window.
+    pub fn leaves(&self) -> impl Iterator<Item = &str> {
+        let mut current = Some(self);
+        let mut pending = Vec::new();
+        std::iter::from_fn(move || {
+            loop {
+                match current.take().or_else(|| pending.pop())? {
+                    Self::Leaf { name } => return Some(name.as_str()),
+                    Self::Split { left, right, .. } => {
+                        pending.push(right.as_ref());
+                        current = Some(left.as_ref());
+                    }
+                }
             }
-        }
+        })
     }
 
     pub fn has_leaf(&self, target: &str) -> bool {
@@ -217,22 +223,22 @@ impl LayoutNode {
     }
 
     pub fn remove_leaf(self, target: &str) -> Option<LayoutNode> {
+        self.retain_leaves(&mut |name| name != target)
+    }
+
+    /// Keep selected panes in layout order. A split with one surviving
+    /// side collapses to it, preserving the other split ratios.
+    pub fn retain_leaves(self, keep: &mut impl FnMut(&str) -> bool) -> Option<LayoutNode> {
         match self {
-            Self::Leaf { name } => {
-                if name == target {
-                    None
-                } else {
-                    Some(Self::Leaf { name })
-                }
-            }
+            Self::Leaf { name } => keep(&name).then_some(Self::Leaf { name }),
             Self::Split {
                 direction,
                 ratio,
                 left,
                 right,
             } => {
-                let left_res = left.remove_leaf(target);
-                let right_res = right.remove_leaf(target);
+                let left_res = left.retain_leaves(keep);
+                let right_res = right.retain_leaves(keep);
 
                 match (left_res, right_res) {
                     (Some(l), Some(r)) => Some(Self::Split {

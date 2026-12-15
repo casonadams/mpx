@@ -28,10 +28,13 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Format
-        run: cargo fmt --all --check
+        run: |
+          cargo fmt --all --check
+          cargo fmt --manifest-path desktop/Cargo.toml --check
+          cargo fmt --manifest-path www/Cargo.toml --check
 
       - name: Clippy
-        run: cargo clippy --all-targets --locked
+        run: cargo clippy --all-targets --features rex-cli --locked
 
       - name: Audit
         run: |
@@ -62,14 +65,53 @@ jobs:
 
       - name: Add Unix tools to PATH on Windows
         if: runner.os == 'Windows'
+        shell: pwsh
         run: echo "C:\Program Files\Git\usr\bin" >> $env:GITHUB_PATH
 
       - name: Check
-        run: cargo check --locked
+        run: cargo check --locked --features rex-cli --bins
 
+      # Exercise the packaged SSH executable on Linux and the symlink path on macOS.
       - name: Test
-        run: cargo test --locked --no-fail-fast
+        run: cargo test --locked --no-fail-fast ${{ runner.os == 'Linux' && '--features rex-cli' || '' }}
         env:
           # Windows runners have 4 vCPUs; the 8 threads in .cargo/config.toml overload ConPTY and
           # Git sh there (4 of 8 probe runs failed at 8 threads, 1 of 8 at 4, from a test race).
           RUST_TEST_THREADS: ${{ runner.os == 'Windows' && '4' || '8' }}
+
+  desktop:
+    name: "NSH desktop on ${{ matrix.os }}"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
+        with:
+          components: clippy
+          cache: false
+          rustflags: ""
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: desktop
+          key: desktop-${{ matrix.os }}
+
+      - name: Install GTK
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev
+
+      - name: Build the native app
+        run: cargo build --locked --manifest-path desktop/Cargo.toml
+
+      - name: Test the desktop without opening a window
+        run: cargo test --manifest-path desktop/Cargo.toml --locked --tests
+
+      - name: Check the desktop adapter
+        run: cargo clippy --manifest-path desktop/Cargo.toml --locked --all-targets

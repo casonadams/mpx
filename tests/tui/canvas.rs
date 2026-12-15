@@ -6,7 +6,7 @@ fn cell(c: char) -> Cell {
     Cell {
         c,
         style: CellStyle::default(),
-        combining: None,
+        ..Cell::default()
     }
 }
 
@@ -182,11 +182,11 @@ fn gaps_longer_than_a_cursor_move_or_in_another_style_are_jumped() {
     let mut canvas = Canvas::default();
     let bold = Cell {
         c: ' ',
-        combining: None,
         style: CellStyle {
             bold: true,
             ..CellStyle::default()
         },
+        ..Cell::default()
     };
     frame(&mut canvas, None, |c, out| {
         c.put_row(out, 0, 0, &row("          ")).unwrap();

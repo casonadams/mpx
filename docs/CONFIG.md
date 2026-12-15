@@ -172,7 +172,7 @@ These tmux options are applied by the terminal UI.
 | `wrap-search on\|off` | `wrap_search`. | `on` |
 | `escape-time N` | Stored and reported only: mpx reads Escape without a delay. | `500` (no effect) |
 | `focus-events on\|off` | `focus_events`. Panes that asked for focus reports (DEC 1004) always hear focus move between panes; the outer terminal's own focus in and out reaches the active pane only while this is on. | `off` |
-| `extended-keys on\|always\|off` | `extended_keys`. Modified keys go to panes as CSI u or xterm modifyOtherKeys sequences: `on` when a pane asked for them (kitty `CSI > flags u` or `CSI > 4 ; n m`), `always` regardless (modifyOtherKeys level 2 unless the pane asked for kitty), `off` never. The kitty flags a pane sets shape its encoding: `1` disambiguates Ctrl and Alt keys, Enter, Tab, Backspace and Esc as CSI u; `2` adds the event-type field (`:2` repeat, `:3` release) to CSI keys; `4` adds the shifted key (`97:65`); `8` sends every key, text keys included, as CSI u; `16` adds the associated text as a third field (`97;;97u` for `a`, `97;2;65u` for `A`, as the kitty spec's text-as-code-points examples). Limits: mpx pushes only flag `1` to the outer terminal (`CSI > 1 u`, while this option is not `off`), so the outer terminal sends no event types, and the TUI drops release events before encoding, so no pane receives a release. Text keys are sent as text unless flag `8` is set. Sixel and kitty graphics are not supported. | `off` |
+| `extended-keys on\|always\|off` | `extended_keys`. Modified keys go to panes as CSI u or xterm modifyOtherKeys sequences: `on` when a pane asked for them (kitty `CSI > flags u` or `CSI > 4 ; n m`), `always` regardless (modifyOtherKeys level 2 unless the pane asked for kitty), `off` never. The kitty flags a pane sets shape its encoding: `1` disambiguates Ctrl and Alt keys, Enter, Tab, Backspace and Esc as CSI u; `2` adds the event-type field (`:2` repeat, `:3` release) to CSI keys; `4` adds the shifted key (`97:65`); `8` sends every key, text keys included, as CSI u; `16` adds the associated text as a third field (`97;;97u` for `a`, `97;2;65u` for `A`, as the kitty spec's text-as-code-points examples). With extended keys enabled, local `mpx attach` requests flag `1` and ignores releases. Shared `mpx tui` requests flags `1` and `2` and forwards supported releases for keys it sent to the focused pane. Text keys are sent as text unless flag `8` is set. Sixel and kitty graphics are not supported. | `off` |
 | `xterm-keys on\|off` | `xterm_keys`. With `on`, function and cursor keys keep their modifiers (`CSI 1;5A` for Ctrl-Up). `off` sends them without modifiers. | `on` |
 | `set-titles on\|off` | `set_titles`. Sets the outer terminal's title from `set-titles-string` whenever it changes, and restores the title it had on exit. | `off` |
 | `set-titles-string FORMAT` | `set_titles_string`: a format for the outer terminal's title, expanded for the active pane (`#S`, `#W`, `#{pane_title}`, ...). Control characters are dropped. | `#S:#I:#W - "#T"` (same as tmux) |
@@ -236,6 +236,10 @@ sp = "split-window -h"
 
 With this, `sp -d` at the `:` prompt, in a key binding, in a hook, or in a file read by `source-file` runs `split-window -h -d`. An alias is expanded once. `set -s command-alias NAME=COMMAND` adds one at run time (`set -su command-alias NAME` removes it); the daemon's copy is what hooks use.
 
+## Local terminal rendering
+
+On macOS and Linux the local `mpx attach` client lets the daemon draw full-width PTY panes when it can open the same terminal and the current layout and styles allow it. Overlays, side-by-side splits and clients already sharing a busy renderer draw locally. When standard input and output are the same raw terminal, the client can lend the daemon an input descriptor for unbound printable ASCII keys. Read-only clients and synchronized panes keep input in the TUI. Use `MPX_DAEMON_RENDER=0 mpx attach` to turn off both direct input and rendering. This option has no effect on `mpx tui`, `mpx gui` or SSH connections.
+
 ## Options at run time
 
 `:set-option NAME VALUE` (alias `set`) changes an option of the terminal you type it in, with tmux's option names and values. Scope flags: `-w` and `-g` are the same for every option except `synchronize-panes` (a window option: `-w`, the default, changes the active window, `-g` every window); `-p` (pane options) is refused, since mpx has no pane options at run time. `-s` (server options) is refused too, except `-s command-alias`, which sets an alias (see [Command aliases](#command-aliases-alias)). `-u` restores the default, `-q` ignores an unknown name, and `--` ends the flags for a value that starts with `-`. `:show-options [-v] [NAME]` lists the values. A change lasts until `reload-config`, which re-reads the file, and applies at once; a value that does not parse, or a `prefix` that does not resolve, is refused with a message and changes nothing.
@@ -249,3 +253,95 @@ Options the daemon reads (`automatic-rename`, `default-command`, `default-shell`
 `Prefix r` (or `:reload-config`) re-reads the config file while mpx runs: the file given with `-f`, else `$MPX_CONFIG`, else the default location. The TUI picks up style, `prefix`, `bind` and `which_key_delay_ms` at once. The session's daemon picks up the settings it owns for panes created afterwards and for the next snapshot and restore: `[[resume]]` rules, `restore`, `remain_on_exit`, `history_limit`, `scrollback_lines`, `automatic_rename`, `monitor_activity`, `monitor_bell`, `monitor_silence`, `default_terminal`, `default_shell` and `default_command`. Running panes keep their environment.
 
 A file that does not parse, or a `bind`/`prefix` that does not resolve, is rejected with a message on the status row and nothing changes. A daemon started by an older mpx does not know the request; the UI still reloads and the message says to restart the session.
+
+## Rex server and scripts
+
+Normal mpx settings live in TOML. The [Rex-compatible server](REX.md) also reads `$XDG_CONFIG_HOME/rex/init.lua` (default `~/.config/rex/init.lua`, Windows `%APPDATA%\rex\init.lua`) or `REX_CONFIG`. Pass `--config PATH.lua` to `mpx server run` to select a Lua file, or `--config PATH.toml` to use explicit native settings. A custom listener starts with default native settings unless given a file.
+
+```sh
+mpx config check --config ./init.lua --json
+mpx config reload --json
+mpx keymap --json
+mpx actions --json
+mpx do -s dev -b Shell -e 'return rex.block():size()' --json
+```
+
+`config check` parses the specified file locally. `config reload` asks the connected server to reload its own file. The script runtime implements a subset of Rex Lua, including actions, bindings, layouts, timers and block calls. For example, add the following to `init.lua` to use Ctrl-g to zoom a pane in both `mpx tui` and `mpx gui`.
+
+```lua
+rex.bind("ctrl+g", "pane.zoom")
+```
+
+Run `mpx config reload` to update both clients without reconnecting. The clients apply the selected server's bindings while a terminal has focus. The terminal must be able to send the key combination and the desktop skips system-reserved keys. Both clients ignore unsupported conditions. Use `:do NAME` after the TUI prefix or search the desktop command palette to invoke an action the server advertises.
+
+### Declaring hosts for Rex clients
+
+Use [`rex.host`](https://www.superlogical.com/rex/docs/reference/lua) in `init.lua` for the account directory returned by `hosts.list`. Use `endpoint` for one address or `endpoints` for an ordered list.
+
+```lua
+rex.host {
+    label = "Build",
+    id = "host:019a2f7e-5b1c-7d3e-9f40-6a8b2c1d0e57",
+    endpoints = { "ssh://alice@build", "ssh://alice@backup" },
+}
+```
+
+Use a unique `host:` UUID for each server. To retain an existing Rex identity, copy its ID from `rex api call hosts.list` before migrating. Omitting the ID gives a stable, case-insensitive label-based ID specific to mpx. Saved account edits override declarations. Removing a declared host hides it across reloads without editing the file.
+
+An action invoked with `client.action` can address another server that the calling client explicitly offers in `servers`. Use `rex.servers()` to list those labels and `rex.server(label)` for that server’s API. The requesting client performs the call and answers through `client.reply`. Declaring a host alone never authorizes or starts a connection. mpx’s own desktop and TUI have one active server per workspace.
+
+### Resuming a program after server restart
+
+The shared server restores windows, pane IDs, working directories and explicit block environment settings. It starts a fresh shell in each terminal by default. It does not repeat one-off commands, shell arguments or initial input. Native `mpx restore` uses the separate [TOML rules](#process-resumption-rules-resume).
+
+On macOS and Linux, a server running as a non-root user can also restore an eligible foreground program. A program can [report its resume command](https://www.superlogical.com/rex/docs/build/program-resume). mpx checks the report against the running program, its process tree and the [configured rules](https://www.superlogical.com/rex/docs/customize/resume-rules). The default rules cover Claude Code, Codex, Copilot, Crush, Gemini, OpenCode, Pi and Vibe. A rule alone cannot make a program send reports.
+
+For example, to disable the Codex rule and resume `htop` only when it ran without arguments, add this to `init.lua`.
+
+```lua
+rex.set("resume.trust.codex", false)
+rex.set("resume.trust.htop", { command = { "htop" }, detect = true })
+```
+
+Run `mpx config check --json` to see effective rules and omissions. Reload the server and ask about a specific pane with `mpx block call -s SESSION -b BLOCK program_resume_records`. The reply includes arguments, which may contain private data. Subscribed clients receive status changes without those arguments.
+
+- `detect = true` authorizes restarting a matching foreground command without a report. Use exact words or narrow matchers. A fixed `run` array replaces the detected command. A broad match can restart a command with side effects.
+- `flags` lists options to keep, drop or refuse, including the number of values each consumes. `dir` restricts working directories. `rex.match.under` restricts path arguments. Set `resume.defaults` to `false` to disable all built-in rules.
+- If the file fails to load on startup, mpx reports the error and disables program resumption. A failed reload leaves the last working configuration active. A changed rule or executable, a missing directory, an unsupported shell or insufficient process information also leaves you at a shell.
+- mpx consumes each saved program before starting it. A later restart needs new evidence from a live process. The restart uses the pinned executable and a fresh shell environment. Variables exported interactively are not captured.
+
+### Split a configuration into modules
+
+A local `init.lua` or `mpx do path/to/task.lua` can call `require("keys.move")` to run `keys/move.lua` relative to the main file. A module runs once per load. Only Lua source files inside that directory tree are eligible. All sources share a 1 MiB limit. Imports are disabled for inline scripts, standard input and `client.set_script`.
+
+Use `rex.bindings{mode="nav"}` to get the current file's bindings for a mode in declaration order. Pass one result to `rex.unbind(binding)` to remove only that binding. Use `rex.unbind("ctrl+g", "pane.zoom")` to also mask a matching client default, or `rex.unbind{mode="nav"}` to drop the entire mode.
+
+### Ask for input from a Lua action
+
+The [Rex prompt API](https://www.superlogical.com/rex/docs/customize/custom-ui) lets a server action ask for a line of text or offer a list. For example, add the following to `init.lua`, reload the configuration and choose **Name this session** from either command palette.
+
+```lua
+rex.action{
+    name = "name_session",
+    title = "Name this session",
+    run = function()
+        local label = rex.ui.input{title = "Session name", confirm = "Rename"}
+        if not label or label == "" then return end
+        local choice = rex.ui.pick{
+            title = "Use " .. label .. "?",
+            items = {{id = "yes", title = "Rename session"}, "Cancel"},
+        }
+        if choice == "yes" then
+            assert(rex.session.set_label{label = label})
+        end
+    end,
+}
+```
+
+Prompts show the host and action. **The first reply or cancellation on any participating device ends the question for everyone.** Treat the text as visible to the server. Never enter passwords or private keys. A choice returns its ID. Set `multiple=true` to return a list in display order, or `allow_other=true` to offer a custom `{text=...}` answer. An unanswered question returns `nil` and a reason, such as `"timeout"` or `"no_client"`. The default time limit is five minutes. The CLI connection also has its own request timeout, so set `--timeout` if you invoke an interactive action from a script. Calls to `rex.ui` inside a `do` script itself return `nil, "unsupported"`.
+
+For server-managed terminals, `REX_TERM` overrides `default_terminal` at startup. With `REX_TERM=auto` or no override, a server using the default `xterm-256color` selects `xterm-rex` when the account entry and managed SSH guard are installed. See [terminal capabilities](REX.md#terminal-capabilities).
+
+Only run trusted scripts. `mpx do` can run local commands via `rex.exec` and issue commands in the targeted session.
+
+Use `MPX_REX_SERVER` for the default workspace endpoint. `mpx hosts` stores device-local profiles under the mpx state directory, separate from the server's host directory. SSH uses the system client and its existing key and known-hosts configuration.

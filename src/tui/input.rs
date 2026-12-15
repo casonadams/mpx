@@ -351,7 +351,8 @@ impl App {
         if closes {
             self.mode = Mode::Normal;
         }
-        self.schedule_output_frame(std::time::Instant::now(), false);
+        self.pacing
+            .schedule_output_frame(std::time::Instant::now(), false);
     }
 
     /// A key while a menu is open: its item key or the arrows pick, Esc and `q` close.

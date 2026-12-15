@@ -91,14 +91,14 @@ pub(super) struct State {
 }
 
 /// Runs the commands of one event in a task of their own, so the session never waits for them.
-pub(super) fn spawn(tx: Tx, ctx: Context, commands: Vec<Command>) {
+pub(super) fn spawn(tx: Tx, ctx: Context, commands: Vec<Command>) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         for command in commands {
             if let Err(e) = run_command(&tx, &ctx, command).await {
                 warn!("hook {}: {}", ctx.event, e);
             }
         }
-    });
+    })
 }
 
 /// Runs one command as a hook runs its commands, and answers once it has run (`if-shell` from the CLI).

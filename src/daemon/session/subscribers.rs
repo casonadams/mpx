@@ -15,6 +15,8 @@ use crate::protocol::{ClientInfo, ClientRequest, Response, StreamEvent};
 /// Which session-wide events a subscriber receives.
 pub(in crate::daemon) enum Filter {
     Everything,
+    /// Session lifecycle and layout alone. No output relay or PTY pacing.
+    Structure,
     /// What a TUI shows: output of the active window's panes, every other pane event, and
     /// `Layout` events when `layout` is set.
     ActiveWindow {
@@ -26,6 +28,8 @@ impl Filter {
     /// Whether `event` goes to this subscriber; `shown` says if a pane is in the active window.
     fn accepts(&self, event: &StreamEvent, shown: impl Fn(&str) -> bool) -> bool {
         match (self, event) {
+            (Filter::Structure, _) => !matches!(event, StreamEvent::Output { .. }),
+            (_, StreamEvent::Reported { .. }) => false,
             (_, StreamEvent::Layout | StreamEvent::Bindings | StreamEvent::Respawned { .. }) => {
                 matches!(self, Filter::ActiveWindow { layout: true })
             }
@@ -40,6 +44,8 @@ impl Filter {
     pub(in crate::daemon) fn subscriber(active_window: bool, layout: bool) -> Self {
         if active_window {
             Filter::ActiveWindow { layout }
+        } else if layout {
+            Filter::Structure
         } else {
             Filter::Everything
         }

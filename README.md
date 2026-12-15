@@ -5,9 +5,9 @@
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Documentation](https://img.shields.io/badge/docs-casonadams.github.io%2Fmpx-blue)](https://casonadams.github.io/mpx/)
 
-A modern, ultra-fast terminal multiplexer in Rust: tmux key bindings and `mpx import-tmux` for your `.tmux.conf`, crash-resilient with automatic session recovery, zero-flicker rendering, and a sleek fuzzy-search command palette.
+mpx is a Rust terminal multiplexer with tmux keys, a native [NSH](https://nsh.dev/) desktop app, and a server that speaks the Rex control and terminal protocols. Use the same sessions from the command line, a terminal, or a desktop window.
 
-> **100% Local & Zero Telemetry**: `mpx` is an offline-by-design terminal engine. It contains **zero network calls, zero analytics, zero telemetry, and zero model training**. Commands, keystrokes, and outputs never leave your machine. It operates purely over local Unix domain sockets or Windows Named Pipes.
+**Local by default.** The server listens on a private Unix socket or Windows named pipe. A remote connection uses SSH when you select a host. mpx has no telemetry.
 
 ---
 
@@ -18,6 +18,32 @@ A modern, ultra-fast terminal multiplexer in Rust: tmux key bindings and `mpx im
 - Flicker-free rendering with DEC 2026 synchronized updates.
 - Fuzzy command palette (`Ctrl-Space`) and vi copy mode.
 - Runs on Linux, macOS and Windows (ConPTY), talking over local sockets or named pipes.
+
+---
+
+## Shared workspaces
+
+![mpx on macOS with saved hosts and sessions, Vim in the left pane and Cargo test output on the right](docs/desktop.png)
+
+Run `mise run desktop` or use the [Cargo build instructions](docs/REX.md#build-from-source) for the desktop and the optional `rex` command. From the checkout, use `./target/release/mpx` in the examples below. The regular CLI includes `mpx tui` and the server.
+
+```sh
+mpx server start --json  # use --env NAME=value to set it on a new server
+mpx server logs -n 10   # local server diagnostics
+mpx rex new dev --window Shell
+mpx block ls -s dev -w Shell -q  # full pane IDs for scripts
+mpx tui -s dev         # Ctrl-b d detaches
+mpx gui -s dev         # opens the same session in the native desktop app
+```
+
+Press `Ctrl-Space` in `mpx tui` or `Cmd-P` on macOS (`Ctrl-Shift-P` on Linux and Windows) in the desktop app. Type a session name or a command such as **Split right**, **Grow pane**, **New floating terminal** or **Find in scrollback**. Press Enter to select it. In the TUI, Ctrl-b `:palette` opens the same list.
+
+- **Move between hosts.** Use `mpx hosts add build user@host`, then `mpx -S build ls`. Choose **Find sessions on all hosts** on the desktop or Ctrl-b `s` in the TUI. Searching saved hosts leaves their sessions unattached. Forgetting the active host returns you to host selection.
+- **Use a Rex host.** For a name saved through `rex hosts` or [declared in Lua](docs/CONFIG.md#declaring-hosts-for-rex-clients), run `mpx rex tui -S build` or `mpx rex gui -S build`. A device profile with the same name takes precedence. `rex` and `mpx rex` honor `REX_SERVER`. Plain `mpx tui` and `mpx gui` ignore it.
+- **Connect a phone.** Use the [server archive](docs/INSTALL.md#native-desktop-and-ssh-server) or a source build on your SSH host. Follow the [Rex mobile SSH setup](docs/REX.md#connect-the-rex-mobile-app-over-ssh) on a test account. Check [what works with Rex](docs/REX.md#compatibility-and-verification) before switching an existing installation. End-to-end testing on a phone is still pending.
+- **Work with panes.** Use Ctrl-b `%` or `"` to split, Ctrl-b Ctrl-Arrow to grow a pane, Ctrl-b `[` to search and copy, and Ctrl-b `d` to detach. See [shared workspace keys](docs/KEYBINDINGS.md#shared-workspace-controls) for moves, mouse selection, links and undo.
+- **Reconnect.** Retry within 60 seconds to reclaim your client and pane sizes. mpx never replays input after a disconnect. The processes keep running on the host.
+- **Automate.** Address a pane by label or ID with `mpx send-key -s dev -b tests ctrl+c`. See the [command reference](docs/CLI.md), [server commands](docs/REX.md#server-and-command-line), [shared Lua actions and prompts](docs/CONFIG.md#rex-server-and-scripts) and [local agent setup](docs/REX.md#local-agents).
 
 ---
 
@@ -62,7 +88,8 @@ mpx list-panes
 mpx logs -f test-watcher
 mpx wait test-watcher --match 'test result: ok' --timeout 120
 
-# 5. Split a pane without stealing focus (tmux -h / -d)
+# 5. Open a new interactive shell, then split without stealing focus
+mpx new-window
 mpx split -h -d --pty -- htop
 
 # 6. Rename session (Prefix $ or CLI)
@@ -86,13 +113,15 @@ Several terminals can attach to one session. `Prefix D` (`choose-client`) lists 
 
 The window is laid out for the clients the `window_size` option names: `latest` (the default) follows the most recently active client, `smallest` lays it out so every client sees all of it, `largest` for the biggest client, and `manual` uses `default_size`. `mpx resize-window -x 100 -y 30` gives a window a size of its own, which overrides that for the window until it is resized again. `mpx link-window` shows a window at a second index of the same session, and `mpx unlink-window` removes one index; the panes are shared. Linking a window of another session, and session groups (`new-session -t`), are refused: each session owns its panes in its own daemon, so windows cannot be shared between sessions.
 
-On macOS and Linux, try `MPX_DAEMON_RENDER=1 mpx attach` to render full-width terminal panes in the daemon. Other layouts and interactive overlays use the regular renderer. Leave the variable unset to use client rendering throughout.
+On macOS and Linux, `mpx attach` lets the daemon draw eligible full-width panes directly on your local terminal. `mpx tui` can do the same for one focused pane when it connects directly to a server running the same mpx executable. The daemon can also deliver plain, unbound keystrokes to the focused pane. Paste, shortcuts and mouse input stay with the TUI. Interactive overlays, side-by-side splits and remote sessions use client rendering. Set `MPX_DAEMON_RENDER=0` with either command to keep all input and drawing in the client.
 
 ---
 
 ## Survives Crashes and Reboots (`mpx restore`)
 
-The daemon continuously and atomically snapshots your workspace. Every time a session starts (a plain `mpx` after a crash, a reboot or `mpx kill-server`), it brings back:
+For sessions created through the Rex API, `mpx server` restores layouts with fresh shells and can restart verified foreground programs. See [shared server resume rules](docs/CONFIG.md#resuming-a-program-after-server-restart).
+
+For native sessions, the daemon continuously and atomically snapshots your workspace. Every time a session starts (a plain `mpx` after a crash, a reboot or `mpx kill-server`), it brings back:
 - All windows, split layouts, and pane proportions.
 - Each pane's active working directory (`cwd`).
 - Each terminal pane's recent output (its newest ~2 MB), so scrollback and copy mode show what was there. It is written to the state directory every few seconds, so a reboot or power loss can lose the last seconds of output. `restore = false` turns this off and deletes the saved output.
@@ -123,6 +152,8 @@ fallback = ["nvim", "-c", "silent! source Session.vim"]
 
 ## Documentation
 
+- [Desktop, TUI, SSH and Rex integration](docs/REX.md)
+- [Benchmarks and methodology](docs/BENCHMARKS.md) for typing, log rendering, startup, memory and PTY throughput
 - **[Architecture & Design](docs/ARCHITECTURE.md)**: Tokio async daemon, split tree, dual-buffer engine, and TUI.
 - **[CLI Reference & Automation](docs/CLI.md)**: tmux-style commands, waiting, process runs, what carries over from tmux and what does not, and `mpx import-tmux` to convert a `.tmux.conf`.
 - **[Keyboard Shortcuts](docs/KEYBINDINGS.md)**: Prefix bindings, `:` command prompt with vim aliases, and Vi copy mode.

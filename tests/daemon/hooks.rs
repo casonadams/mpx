@@ -539,6 +539,13 @@ async fn zoom_and_synchronize_act_on_the_active_window() {
             .iter()
             .any(|t| t.is_active && t.synchronized)
     );
+    client.synchronize(None, None).await.unwrap();
+    assert!(
+        tabs(&mut client)
+            .await
+            .iter()
+            .any(|t| t.is_active && !t.synchronized)
+    );
 }
 
 #[tokio::test]
@@ -689,4 +696,32 @@ async fn alert_silence_fires_when_a_background_window_goes_quiet() {
         .unwrap();
     new_window(&mut client, "front").await;
     assert!(appears(&silent).await, "alert-silence did not run");
+}
+
+#[tokio::test]
+async fn moving_renumbering_and_typing_leave_window_links_intact() {
+    tokio::time::timeout(Duration::from_millis(1550), async {
+        let (_daemon, mut client) = fresh().await;
+        new_window(&mut client, "alpha").await;
+        new_window(&mut client, "beta").await;
+        let old = tempfile::tempdir().unwrap();
+        let (created, removed) = link_hooks(&mut client, old.path()).await;
+        client.swap_window(0, 1).await.unwrap();
+        client.move_window(1, 0).await.unwrap();
+        client.renumber_windows().await.unwrap();
+        client.send_input("alpha", "x").await.unwrap();
+        assert_eq!(tabs(&mut client).await.len(), 2);
+        let changed = tempfile::tempdir().unwrap();
+        let (linked, unlinked) = link_hooks(&mut client, changed.path()).await;
+        client
+            .link_window(Some(0), Some(2), LinkPlace::default())
+            .await
+            .unwrap();
+        assert!(appears(&linked).await);
+        client.unlink_window(Some(2), false).await.unwrap();
+        assert!(appears(&unlinked).await);
+        assert!(!created.exists() && !removed.exists());
+    })
+    .await
+    .unwrap();
 }

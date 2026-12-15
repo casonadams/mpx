@@ -85,3 +85,61 @@ fn run_and_split_require_a_command_but_new_window_does_not() {
     assert!(Cli::try_parse_from(["mpx", "split", "-h"]).is_err());
     assert!(Cli::try_parse_from(["mpx", "new-window"]).is_ok());
 }
+
+#[test]
+fn process_parser_keeps_session_targets_and_command_arguments_unambiguous() {
+    use mpx::cli::SessionCommands;
+    let process = |args: &[&str]| {
+        Cli::parse_process(
+            std::iter::once("mpx")
+                .chain(args.iter().copied())
+                .map(str::to_owned)
+                .collect(),
+        )
+    };
+    let a = process(&[
+        "-s",
+        "dev",
+        "new-window",
+        "-d",
+        "-n",
+        "shell",
+        "--",
+        "sh",
+        "-c",
+        "echo ok",
+    ])
+    .unwrap();
+    assert_eq!(a.session.as_deref(), Some("dev"));
+    let Some(Commands::Window(WindowCommands::NewWindow {
+        name, detach, argv, ..
+    })) = a.command
+    else {
+        panic!("window")
+    };
+    assert_eq!(name.as_deref(), Some("shell"));
+    assert!(detach);
+    assert_eq!(argv, ["sh", "-c", "echo ok"]);
+    let a = process(&["--session", "new-window", "ls", "--json"]).unwrap();
+    assert_eq!(a.session.as_deref(), Some("new-window"));
+    assert!(matches!(
+        a.command,
+        Some(Commands::Session(SessionCommands::ListSessions {
+            json: true
+        }))
+    ));
+    let a = process(&["-s", "daemon", "split", "-h", "-d", "--", "ls"]).unwrap();
+    assert!(matches!(
+        a.command,
+        Some(Commands::Split {
+            horizontal: true,
+            detach: true,
+            ..
+        })
+    ));
+    let a = process(&["-s", "main", "--no-restore"]).unwrap();
+    assert!(a.no_restore && a.command.is_none());
+    let help = process(&["--help"]).unwrap_err().to_string();
+    assert!(help.contains("new-window") && help.contains("split") && help.contains("list-panes"));
+    assert!(process(&["new-window", "-n"]).is_err());
+}

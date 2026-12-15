@@ -6,7 +6,7 @@ mod selection;
 mod view;
 
 pub use apply::{apply_action, apply_bound_key, apply_key};
-pub use search::{find_next_match, line_matches};
+pub use search::{LineMatch, find_next_match, line_matches, matching_lines};
 pub use selection::{SelectionRow, char_selection_text};
 
 use super::prompt::PromptState;
@@ -42,6 +42,9 @@ pub struct CopyState {
     pub cursor_x: usize,
     pub cursor_y: usize,
     pub scroll_offset: usize,
+    /// Live rows above a bottom-aligned viewer. These can be reached
+    /// with the same cursor motions as ordinary scrollback.
+    pub hidden_rows: usize,
     pub anchor_x: usize,
     pub anchor_abs_y: usize,
     pub mode: SelectionKind,

@@ -1,0 +1,5 @@
+# mpx workspace PTYs support xterm-256color, direct color and synced frames.
+xterm-rex|mpx shared workspace terminal,
+	Tc,
+	Sync=\E[?2026%?%p1%{1}%=%th%el%;,
+	use=xterm-256color,

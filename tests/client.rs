@@ -1,12 +1,47 @@
-//! The client against a daemon from before binary frames: it asks for them, gets a plain `Ok`, and
-//! reads the stream as JSON lines.
+//! Wire compatibility and failure handling against a temporary daemon.
 #![cfg(unix)]
 use futures_util::{SinkExt, StreamExt};
 use tokio_util::codec::{Framed, LinesCodec};
 
 use mpx::client::Client;
 use mpx::ipc::IpcListener;
-use mpx::protocol::{DaemonMessage, Response, StreamEvent};
+use mpx::protocol::{DaemonMessage, Request, Response, StreamEvent};
+
+#[tokio::test]
+async fn an_event_cannot_acknowledge_a_request_and_invalid_json_is_reported_separately() {
+    tokio::time::timeout(std::time::Duration::from_secs(1), async {
+        let dir = tempfile::tempdir().unwrap();
+        let endpoint = mpx::ipc::endpoint_in(dir.path(), "unexpected");
+        let listener = IpcListener::bind(&endpoint).unwrap();
+        let daemon = tokio::spawn(async move {
+            let stream = listener.accept().await.unwrap();
+            let mut lines = Framed::new(stream, LinesCodec::new());
+            for msg in [
+                r#"{"event":"Lagged"}"#,
+                r#"{"status":"Ok""#,
+                r#"{"status":"Pong"}"#,
+            ] {
+                lines.next().await.unwrap().unwrap();
+                lines.send(msg).await.unwrap();
+            }
+        });
+        let mut client = Client::connect(&endpoint).await.unwrap();
+        let event = client.call(Request::Ping).await.unwrap_err();
+        assert!(event.contains("Unexpected stream event"), "{event}");
+        let malformed = client.call(Request::Ping).await.unwrap_err();
+        assert!(
+            malformed.contains("Failed to parse response"),
+            "{malformed}"
+        );
+        assert!(matches!(
+            client.call(Request::Ping).await,
+            Ok(Response::Pong)
+        ));
+        daemon.await.unwrap();
+    })
+    .await
+    .unwrap();
+}
 
 #[tokio::test]
 async fn a_daemon_without_binary_frames_streams_json_lines_to_a_new_client() {
@@ -22,6 +57,10 @@ async fn a_daemon_without_binary_frames_streams_json_lines_to_a_new_client() {
             .send(reply(DaemonMessage::Response(Response::Ok)))
             .await
             .expect("ok");
+        // After subscribing only events are meaningful. Keep reading past
+        // response lines and event types we do not know.
+        lines.send(r#"{"status":"Ok"}"#).await.unwrap();
+        lines.send(r#"{"event":"FutureEvent"}"#).await.unwrap();
         let event = StreamEvent::Output {
             name: "p".to_string(),
             data: "\x1b[1mold\x1b[0m é".into(),

@@ -6,6 +6,7 @@ use super::sessions::{ensure_client, strip_session, target_resolved};
 use crate::protocol::EnvChange;
 
 #[derive(Subcommand, Debug)]
+#[command(defer = true)]
 pub enum EnvCommands {
     /// Set a variable of the session environment for panes started afterwards (tmux set-environment)
     #[command(name = "set-environment", alias = "setenv")]

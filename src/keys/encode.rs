@@ -153,3 +153,52 @@ fn prefix_alt(mods: KeyModifiers, body: Vec<u8>) -> Vec<u8> {
     out.extend(body);
     out
 }
+
+/// Input from a terminal widget that sends named keys as xterm bytes and
+/// always marks pastes. Keep composition commits, cursor and function-key
+/// sequences intact. Single characters and editing keys can use the same
+/// extended encoding as the TUI when the foreground program requests it.
+pub fn terminal_data<'a>(data: &'a str, modes: &TermModes) -> std::borrow::Cow<'a, str> {
+    use std::borrow::Cow;
+    if let Some(body) = data
+        .strip_prefix("\x1b[200~")
+        .and_then(|s| s.strip_suffix("\x1b[201~"))
+    {
+        return Cow::Owned(
+            String::from_utf8(super::terminal_paste(body, modes))
+                .expect("pasting UTF-8 replaces only ASCII controls"),
+        );
+    }
+    if modes.kitty_keys == 0 && modes.modify_other_keys == 0 {
+        return Cow::Borrowed(data);
+    }
+    let (code, mods) = match data {
+        "\r" => (KeyCode::Enter, KeyModifiers::NONE),
+        "\t" => (KeyCode::Tab, KeyModifiers::NONE),
+        "\x1b[Z" => (KeyCode::BackTab, KeyModifiers::SHIFT),
+        "\x7f" => (KeyCode::Backspace, KeyModifiers::NONE),
+        "\x1b" => (KeyCode::Esc, KeyModifiers::NONE),
+        "\x1b\x7f" => (KeyCode::Backspace, KeyModifiers::ALT),
+        _ => {
+            let (character, mods) = match data.strip_prefix('\x1b') {
+                Some(meta) => (meta, KeyModifiers::ALT),
+                None => (data, KeyModifiers::NONE),
+            };
+            let mut chars = character.chars();
+            match (chars.next(), chars.next()) {
+                (Some(c @ '\x01'..='\x1a'), None) if mods == KeyModifiers::NONE => (
+                    KeyCode::Char((c as u8 + b'a' - 1) as char),
+                    KeyModifiers::CONTROL,
+                ),
+                (Some(c), None) if !c.is_control() => (KeyCode::Char(c), mods),
+                _ => return Cow::Borrowed(data),
+            }
+        }
+    };
+    let policy = KeyPolicy {
+        extended: ExtendedKeys::On,
+        xterm_keys: true,
+    };
+    let encoded = encode_key(&KeyEvent::new(code, mods), modes, policy);
+    Cow::Owned(String::from_utf8(encoded).expect("keys are UTF-8 or ASCII escape sequences"))
+}

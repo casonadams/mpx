@@ -162,9 +162,29 @@ fn output_after_a_quiet_spell_draws_at_once() {
 }
 
 #[test]
-fn output_once_the_budget_is_spent_waits_for_its_window_to_pass() {
+fn sustained_output_recovers_one_frame_at_a_time_even_after_priority_echoes() {
+    let mut pacing = mpx::tui::app::FramePacing::default();
     let now = Instant::now();
-    assert_eq!(next_frame(Some(now), now, None), now + FRAME_BUDGET);
+    let interval = FRAME_BUDGET / FRAMES_PER_BUDGET as u32;
+    for _ in 0..FRAMES_PER_BUDGET * 2 {
+        pacing.schedule_output_frame(now, true);
+        assert_eq!(pacing.frame_due, Some(now));
+        pacing.drew(now);
+    }
+    for tick in 1..=4 {
+        let at = now + interval * tick;
+        pacing.schedule_output_frame(at - interval, false);
+        assert_eq!(pacing.frame_due, Some(at));
+        pacing.drew(at);
+    }
+    let rested = now + FRAME_BUDGET * 2;
+    for _ in 0..FRAMES_PER_BUDGET {
+        pacing.schedule_output_frame(rested, false);
+        assert_eq!(pacing.frame_due, Some(rested));
+        pacing.drew(rested);
+    }
+    pacing.schedule_output_frame(rested, false);
+    assert_eq!(pacing.frame_due, Some(rested + interval));
 }
 
 #[tokio::test]
@@ -173,7 +193,7 @@ async fn a_burst_split_across_several_frames_is_not_held_back() {
     h.frame().await;
     for _ in 0..FRAMES_PER_BUDGET - 1 {
         h.app.pacing.frame_due = Some(Instant::now());
-        h.app.drew(Instant::now());
+        h.app.pacing.drew(Instant::now());
     }
     let before = h.app.expected.get(MAIN).copied().unwrap_or(0);
     h.probe.send_input(MAIN, "rest").await.expect("send");
@@ -199,7 +219,7 @@ fn output_while_a_frame_is_pending_keeps_that_frame() {
 async fn a_redraw_without_new_output_does_not_delay_the_next_output_frame() {
     let mut h = start().await;
     h.frame().await;
-    h.app.drew(Instant::now());
+    h.app.pacing.drew(Instant::now());
     let before = h.app.expected.get(MAIN).copied().unwrap_or(0);
     h.probe.send_input(MAIN, "echo").await.expect("send");
     h.until("output applied", move |app| {
@@ -223,7 +243,7 @@ async fn pane_output_schedules_a_frame_without_holding_up_input() {
     let window = Instant::now() + Duration::from_secs(3600);
     for _ in 0..FRAMES_PER_BUDGET {
         h.app.pacing.frame_due = Some(window);
-        h.app.drew(window);
+        h.app.pacing.drew(window);
     }
     let before = h.app.expected.get(MAIN).copied().unwrap_or(0);
     h.probe.send_input(MAIN, "one").await.expect("send");
@@ -237,7 +257,7 @@ async fn pane_output_schedules_a_frame_without_holding_up_input() {
         due > Instant::now(),
         "a spent budget holds the next output frame back"
     );
-    h.app.drew(Instant::now());
+    h.app.pacing.drew(Instant::now());
     assert_eq!(h.app.pacing.frame_due, None);
 }
 
@@ -302,7 +322,7 @@ fn spend_budget(h: &mut Harness) {
     let recent = Instant::now() + Duration::from_secs(3600);
     for _ in 0..FRAMES_PER_BUDGET {
         h.app.pacing.frame_due = Some(recent);
-        h.app.drew(recent);
+        h.app.pacing.drew(recent);
     }
 }
 

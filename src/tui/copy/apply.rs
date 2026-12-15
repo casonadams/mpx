@@ -202,7 +202,7 @@ fn jump_to_mark(cs: &mut CopyState, grid: Option<&Grid>, pane: PaneSize) {
         return;
     };
     cs.mark = Some(g.row_at(cs.cursor_abs_y(g)));
-    cs.scroll_to_abs_y(target, g.history_len(), pane.1 as usize);
+    cs.scroll_to_abs_y(target, cs.history(g), pane.1 as usize);
 }
 
 /// `rectangle-on` and `rectangle-off`: set the selection's shape instead of toggling it.
@@ -236,7 +236,7 @@ fn jump_to_prompt(
         g.shell_marks(kind).filter(|&line| line < here).last()
     };
     if let Some(line) = target {
-        cs.scroll_to_abs_y(line, g.history_len(), pane.1 as usize);
+        cs.scroll_to_abs_y(line, cs.history(g), pane.1 as usize);
         cs.cursor_x = 0;
     }
 }
@@ -280,5 +280,5 @@ fn other_end(cs: &mut CopyState, grid: Option<&Grid>, pane: PaneSize) {
     let (anchor_x, anchor_abs) = (cs.anchor_x, cs.anchor_abs_y);
     cs.anchor_x = cursor_x;
     cs.anchor_abs_y = cursor_abs;
-    cs.scroll_to_match(anchor_x, anchor_abs, g.history_len(), pane.1 as usize);
+    cs.scroll_to_match(anchor_x, anchor_abs, cs.history(g), pane.1 as usize);
 }

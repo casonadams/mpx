@@ -5,10 +5,61 @@ use super::Session;
 use super::answer::{connection_only, node_reply, reply, unit};
 use crate::keys::{KeyPolicy, TermModes, encode_key_names, wrap_paste};
 use crate::node::pane::{InputBuild, TermView};
-use crate::protocol::{NodeRequest, Response};
+use crate::protocol::{NodeRequest, ResizeSource, Response};
 use crate::vt::capture::CaptureSpec;
 
 impl Session {
+    /// The client may have been detached, or switched focus, while the
+    /// renderer was waiting for input. Check the current attachment and
+    /// pane identity together before delivering any of these bytes.
+    #[cfg(unix)]
+    pub(super) async fn direct_keys(&mut self, keys: crate::daemon::direct_render::Keys) -> bool {
+        let Some(window) = self.workspace.active_window() else {
+            return false;
+        };
+        let Some(name) = window.focused.clone() else {
+            return false;
+        };
+        let writable = match keys.created_ms {
+            Some(created) => self.filters.iter().any(|sub| {
+                sub.client.as_ref().is_some_and(|client| {
+                    client.name == keys.client && client.created_ms == created && !client.readonly
+                }) && !sub.sink.is_closed()
+            }),
+            None => self.shared_restore.is_some(),
+        };
+        if !writable
+            || window.synchronized
+            || !self
+                .nodes
+                .get(&name)
+                .is_some_and(|entry| entry.handle.id() == keys.pane)
+        {
+            return false;
+        }
+        if keys.touch && keys.created_ms.is_some() {
+            self.client_request(crate::protocol::ClientRequest::Activity { name: keys.client });
+        }
+        // Input to a disabled pane is deliberately discarded by send().
+        // Once dispatched, even a failed write must never be retried.
+        let _ = self
+            .send(
+                &name,
+                Box::new(move |view| {
+                    if view.modes.kitty_keys == 0 {
+                        return keys.bytes;
+                    }
+                    keys.bytes
+                        .into_iter()
+                        .filter_map(crate::keys::KeyEvent::printable)
+                        .flat_map(|key| crate::keys::encode_key(&key, &view.modes, keys.policy))
+                        .collect()
+                }),
+            )
+            .await;
+        true
+    }
+
     pub(super) async fn node_request(&mut self, req: NodeRequest) -> Response {
         match req {
             NodeRequest::Spawn(opts) => node_reply(self.add_node(opts, Placement::Spawn).await),
@@ -17,6 +68,16 @@ impl Session {
             NodeRequest::Send { name, data } => unit(
                 self.send(&name, Box::new(move |_: &TermView| data.into_bytes()))
                     .await,
+            ),
+            NodeRequest::SendBytes { name, data } => {
+                unit(self.send(&name, Box::new(move |_: &TermView| data)).await)
+            }
+            NodeRequest::SendPhysical { name, event } => unit(
+                self.send(
+                    &name,
+                    Box::new(move |view: &TermView| event.encode(&view.modes)),
+                )
+                .await,
             ),
             NodeRequest::SendKeys {
                 name,
@@ -40,6 +101,19 @@ impl Session {
                 .await,
             ),
             NodeRequest::Screen { name } => reply(self.screen(&name).await, Response::Screen),
+            NodeRequest::Terminal { name, op } => match self.handle_of(&name) {
+                Ok(handle) => handle.terminal(op).await,
+                Err(e) => Response::Error(e),
+            },
+            NodeRequest::TerminalSnapshot { name, cell } => {
+                let handle = match self.handle_of(&name) {
+                    Ok(h) => h,
+                    Err(e) => return Response::Error(e),
+                };
+                reply(handle.terminal_snapshot(cell).await, |(data, position)| {
+                    Response::TerminalSnapshot { data, position }
+                })
+            }
             NodeRequest::Keyframe { name } => {
                 reply(self.keyframe(&name).await, |(data, next, size)| {
                     Response::Keyframe { data, next, size }
@@ -48,7 +122,12 @@ impl Session {
             NodeRequest::Capture { name, spec } => {
                 reply(self.capture(&name, spec).await, Response::Capture)
             }
-            NodeRequest::Resize { name, cols, rows } => unit(self.resize(&name, cols, rows).await),
+            NodeRequest::Resize {
+                name,
+                cols,
+                rows,
+                source,
+            } => unit(self.resize(&name, cols, rows, source).await),
             NodeRequest::Cwd { name } => reply(self.cwd(&name).await, Response::Cwd),
             NodeRequest::Respawn {
                 name,
@@ -87,14 +166,26 @@ impl Session {
         self.handle_of(name)?.cwd().await
     }
 
-    async fn resize(&self, name: &str, cols: u16, rows: u16) -> Result<(), String> {
+    async fn resize(
+        &self,
+        name: &str,
+        cols: u16,
+        rows: u16,
+        source: Option<ResizeSource>,
+    ) -> Result<(), String> {
         if let Some(bad) = [cols, rows]
             .into_iter()
             .find(|v| !(1..=MAX_PANE_SIZE).contains(v))
         {
             return Err(format!("size {bad} out of range (1 to {MAX_PANE_SIZE})"));
         }
-        self.handle_of(name)?.resize(cols, rows).await
+        if source
+            .as_ref()
+            .is_some_and(|s| matches!(s.cell, (0, _) | (_, 0)))
+        {
+            return Err("cell dimensions must be positive".into());
+        }
+        self.handle_of(name)?.resize(cols, rows, source).await
     }
 }
 

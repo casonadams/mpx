@@ -19,11 +19,17 @@ mod daemon {
     mod links;
     mod logs;
     mod moves;
+    #[cfg(unix)]
+    mod ordered;
     mod pacing;
     mod panes;
     mod plan;
     mod prompt;
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    mod pty;
     mod renumber;
+    #[cfg(unix)]
+    mod rex;
     mod rotate;
     mod scrollback;
     mod snapshot;

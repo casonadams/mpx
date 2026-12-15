@@ -160,6 +160,15 @@ async fn exits_then_ok(exits: Result<Vec<tokio::sync::oneshot::Receiver<()>>, St
 }
 
 async fn shutdown(state: &Arc<DaemonState>) -> Response {
+    // Hooks can themselves ask for session state. Await them here on the
+    // caller task, before closing the actor that answers those requests.
+    if let Ok(Some(mut task)) = state
+        .ask(|reply| SessionMsg::Hook(HookMsg::Closing { reply }))
+        .await
+        && tokio::time::timeout(KILL_GRACE, &mut task).await.is_err()
+    {
+        task.abort();
+    }
     exits_then_ok(state.ask(|reply| SessionMsg::Shutdown { reply }).await).await
 }
 

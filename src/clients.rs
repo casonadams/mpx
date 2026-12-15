@@ -83,6 +83,26 @@ pub fn parent_pid() -> Option<u32> {
 
 #[cfg(unix)]
 pub(crate) fn tty_path(fd: i32) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        // ttyname_r can enumerate every entry in /dev. Query the descriptor
+        // directly for connected terminals, falling back for unnamed devices.
+        let mut path = [0u8; libc::PATH_MAX as usize];
+        // SAFETY: F_GETPATH writes at most PATH_MAX bytes. Both calls borrow fd.
+        let result = unsafe {
+            if libc::isatty(fd) == 0 {
+                return None;
+            }
+            libc::fcntl(fd, libc::F_GETPATH, path.as_mut_ptr())
+        };
+        if result == 0
+            && path.starts_with(b"/dev/")
+            && let Ok(name) = std::ffi::CStr::from_bytes_until_nul(&path)
+            && let Ok(name) = name.to_str()
+        {
+            return Some(name.to_owned());
+        }
+    }
     let mut buf = [0u8; 256];
     // SAFETY: `buf` is valid for writes of `buf.len()` bytes.
     let rc = unsafe { libc::ttyname_r(fd, buf.as_mut_ptr().cast(), buf.len()) };

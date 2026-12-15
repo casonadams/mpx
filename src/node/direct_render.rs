@@ -1,18 +1,20 @@
 use std::io;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, LazyLock};
 
 use tokio::time::Instant;
 
 use super::render_terminal::{RenderTerminal, State, Turn};
 use crate::layout::Rect;
+use crate::tui::app::FramePacing;
 use crate::tui::canvas::Canvas;
 use crate::tui::outer::SYNC_HOLD;
 use crate::tui::render::{Compositor, PaneColors, RenderPaneContext, RowBatch};
 use crate::vt::VtScreen;
 
-const BURST_FRAME_INTERVAL: Duration = Duration::from_millis(1);
-const BACKLOG_CHUNKS: usize = 4;
+// Direct rendering uses neutral colors. Keep the full palette out of
+// each pane's suspended paint future, including panes with no renderer.
+static COLORS: LazyLock<PaneColors> = LazyLock::new(PaneColors::default);
+
 const HEAVY_CELLS: usize = 1440;
 const ROWS_PER_TURN: usize = 4;
 
@@ -26,11 +28,8 @@ pub struct DirectRender {
     turn: Option<Turn>,
     waiting: bool,
     prepared: bool,
-    dirty: bool,
-    deep: bool,
-    batching: bool,
+    pacing: FramePacing,
     hold: Option<Instant>,
-    next_frame: Option<Instant>,
 }
 
 impl DirectRender {
@@ -45,11 +44,8 @@ impl DirectRender {
             turn: None,
             waiting: false,
             prepared: false,
-            dirty: false,
-            deep: false,
-            batching: false,
+            pacing: FramePacing::default(),
             hold: None,
-            next_frame: None,
         }
     }
 
@@ -62,18 +58,22 @@ impl DirectRender {
         self.terminal.revoke();
     }
 
-    pub(super) fn change(&mut self, screen: &mut VtScreen, queued: usize) -> io::Result<()> {
+    pub(super) fn key_pressed(&mut self) {
+        self.pacing.key_pressed(Instant::now().into_std());
+    }
+
+    pub(super) fn change(&mut self, screen: &mut VtScreen) -> io::Result<()> {
         if !self.fits(screen) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        self.dirty = true;
-        let deep = queued >= BACKLOG_CHUNKS;
-        self.batching = queued != 0 && (self.batching || (deep && self.deep));
-        self.deep = deep;
+        // A fast PTY reader can drain the queue between every pair of
+        // writes. Pace actual paints, just like the client renderers do.
+        let now = Instant::now();
+        self.pacing.pane_output(now.into_std(), self.focused);
         if screen.sync_output() {
-            self.hold.get_or_insert_with(|| Instant::now() + SYNC_HOLD);
+            self.hold.get_or_insert(now + SYNC_HOLD);
         } else if self.hold.take().is_some() {
-            self.batching = false;
+            self.pacing.frame_due = Some(now.into_std());
         }
         self.flush(screen)
     }
@@ -90,16 +90,14 @@ impl DirectRender {
     }
 
     fn deadline(&self) -> Option<Instant> {
-        self.dirty
-            .then(|| self.hold.max(self.next_frame.filter(|_| self.batching)))
-            .flatten()
+        let due = Instant::from_std(self.pacing.frame_due?);
+        Some(self.hold.map_or(due, |hold| hold.max(due)))
     }
 
     fn paint_due(&self) -> bool {
-        self.dirty
-            && !self.prepared
+        !self.prepared
             && self.sent == self.frame.len()
-            && self.deadline().is_none_or(|at| at <= Instant::now())
+            && self.deadline().is_some_and(|at| at <= Instant::now())
     }
 
     pub(super) async fn ready(renderer: Option<&Self>) -> io::Result<Option<Turn>> {
@@ -168,16 +166,8 @@ impl DirectRender {
             }
             if !self.prepared {
                 self.begin_frame(screen)?;
-                let ctx = RenderPaneContext::from_config(
-                    &PaneColors::default(),
-                    self.rect,
-                    screen.grid(),
-                    None,
-                    0,
-                    None,
-                    false,
-                );
-                Compositor::draw_pane_rows(&mut self.canvas, &mut self.frame, ctx, true)?;
+                let ctx = self.context(screen);
+                Compositor::draw_pane_rows(&mut self.canvas, &mut self.frame, ctx, true, 0)?;
                 self.canvas.finish(&mut self.frame)?;
             }
             self.finish_frame(screen)?;
@@ -185,20 +175,21 @@ impl DirectRender {
         }
     }
 
+    fn context<'a>(&self, screen: &'a VtScreen) -> RenderPaneContext<'a> {
+        let mut ctx =
+            RenderPaneContext::from_config(&COLORS, self.rect, screen.grid(), None, 0, None, false);
+        if screen.theme().is_some() {
+            ctx.overrides = screen.color_overrides();
+        }
+        ctx
+    }
+
     pub(super) async fn paint_unfocused(&mut self, screen: &mut VtScreen) -> io::Result<()> {
         if self.focused || !self.paint_due() || !self.terminal.running() {
             return Ok(());
         }
         self.begin_frame(screen)?;
-        let ctx = RenderPaneContext::from_config(
-            &PaneColors::default(),
-            self.rect,
-            screen.grid(),
-            None,
-            0,
-            None,
-            false,
-        );
+        let ctx = self.context(screen);
         let budget = if Compositor::repaint_at_least(&self.canvas, &ctx, HEAVY_CELLS) {
             ROWS_PER_TURN
         } else {
@@ -226,8 +217,7 @@ impl DirectRender {
         let grid = screen.grid_mut();
         self.frame.clear();
         self.sent = 0;
-        self.dirty = false;
-        self.next_frame = Some(Instant::now() + BURST_FRAME_INTERVAL);
+        self.pacing.drew(Instant::now().into_std());
         Compositor::begin_sync(&mut self.frame)?;
         self.canvas
             .begin(self.rect.width, self.rect.y + self.rect.height, []);

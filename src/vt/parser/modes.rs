@@ -1,7 +1,7 @@
 use vte::Params;
 
 use super::VtHandler;
-use crate::keys::MouseTracking;
+use crate::keys::{MouseFormat, MouseTracking};
 
 /// Kitty keyboard pushes kept; the oldest is dropped past this, as terminals bound their stacks.
 const KITTY_STACK_DEPTH: usize = 16;
@@ -18,6 +18,7 @@ impl VtHandler {
             b"?" => self.handle_mode(params, set),
             [] => {
                 for param in params.iter() {
+                    self.remember_mode(true, param[0], set);
                     if param[0] == 4 {
                         self.grid.insert_mode = set;
                     }
@@ -51,6 +52,7 @@ impl VtHandler {
 
     fn handle_mode(&mut self, params: &Params, set: bool) {
         for param in params.iter() {
+            self.remember_mode(false, param[0], set);
             match param[0] {
                 1 => self.modes.app_cursor = set,
                 25 => self.grid.cursor.visible = set,
@@ -63,13 +65,23 @@ impl VtHandler {
                 1048 => self.restore_cursor(),
                 mode @ (1049 | 1047 | 47) => self.switch_screen(mode, set),
                 69 => self.grid.set_lr_margins_mode(set),
+                9 => self.set_mouse_tracking(set, MouseTracking::PressOnly),
                 1000 => self.set_mouse_tracking(set, MouseTracking::X10),
                 1002 => self.set_mouse_tracking(set, MouseTracking::ButtonEvent),
                 1003 => self.set_mouse_tracking(set, MouseTracking::AnyEvent),
-                1006 => self.modes.mouse_sgr = set,
+                1005 | 1006 | 1015 | 1016 => {
+                    self.modes.mouse_format = match (param[0], set) {
+                        (1005, true) => MouseFormat::Utf8,
+                        (1006, true) => MouseFormat::Sgr,
+                        (1015, true) => MouseFormat::Urxvt,
+                        (1016, true) => MouseFormat::SgrPixels,
+                        _ => MouseFormat::X10,
+                    }
+                }
                 1004 => self.modes.focus_events = set,
                 2004 => self.modes.bracketed_paste = set,
                 2026 => self.sync_output = set,
+                2048 if set => self.report_size(),
                 _ => {}
             }
         }

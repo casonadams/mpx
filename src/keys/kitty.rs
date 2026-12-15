@@ -1,12 +1,13 @@
-use super::csi::param_field;
+use super::csi::{modifier_param, raw_field};
 use super::{KeyCode, KeyEventKind, KeyModifiers};
+use std::fmt::Write;
 
 /// Kitty keyboard protocol flags, as the program sets them.
-const KITTY_DISAMBIGUATE: u8 = 0b1;
-const KITTY_EVENTS: u8 = 0b10;
-const KITTY_ALTERNATES: u8 = 0b100;
-const KITTY_ALL_KEYS: u8 = 0b1000;
-const KITTY_TEXT: u8 = 0b1_0000;
+pub(super) const KITTY_DISAMBIGUATE: u8 = 0b1;
+pub(super) const KITTY_EVENTS: u8 = 0b10;
+pub(super) const KITTY_ALTERNATES: u8 = 0b100;
+pub(super) const KITTY_ALL_KEYS: u8 = 0b1000;
+pub(super) const KITTY_TEXT: u8 = 0b1_0000;
 
 /// The kitty event type field of a key event under `flags`: press is implied (0), repeat 2,
 /// release 3. Zero when the flags do not report event types.
@@ -50,7 +51,7 @@ pub(super) fn kitty_key(
 
 /// Printable characters without Ctrl or Alt, and Enter, Tab and Backspace: the keys whose press
 /// is typed text or a legacy control byte.
-fn is_legacy_text(code: KeyCode, mods: KeyModifiers) -> bool {
+pub(super) fn is_legacy_text(code: KeyCode, mods: KeyModifiers) -> bool {
     let ctrl_or_alt = mods.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
     (matches!(code, KeyCode::Char(_)) && !ctrl_or_alt)
         || matches!(code, KeyCode::Enter | KeyCode::Tab | KeyCode::Backspace)
@@ -98,23 +99,53 @@ impl CsiU {
         }
     }
 
-    /// `CSI key[:shifted][;mods[:event]][;text] u`, leaving out fields at their defaults.
     fn encode(&self) -> Vec<u8> {
-        let mut out = format!("\x1b[{}", self.key);
-        if let Some(shifted) = self.shifted {
-            out.push_str(&format!(":{shifted}"));
-        }
-        let field = param_field(self.mods, self.event);
-        if field.is_some() || self.text.is_some() {
-            out.push(';');
-            out.extend(field);
-        }
-        if let Some(text) = self.text {
-            out.push_str(&format!(";{}", u32::from(text)));
-        }
-        out.push('u');
-        out.into_bytes()
+        encode_u(
+            self.key,
+            self.shifted,
+            None,
+            modifier_param(self.mods),
+            self.event,
+            self.text.into_iter(),
+        )
     }
+}
+
+/// Both physical events and key names use the same CSI u fields.
+/// Only a physical report can carry the alternate layout and several
+/// committed characters in one keystroke.
+pub(super) fn encode_u(
+    key: u32,
+    shifted: Option<u32>,
+    base: Option<u32>,
+    param: u8,
+    event: u8,
+    mut text: impl Iterator<Item = char>,
+) -> Vec<u8> {
+    let mut out = format!("\x1b[{key}");
+    if let Some(c) = shifted {
+        let _ = write!(out, ":{c}");
+    }
+    if let Some(c) = base {
+        if shifted.is_none() {
+            out.push(':');
+        }
+        let _ = write!(out, ":{c}");
+    }
+    let first = text.next();
+    let field = raw_field(param, event);
+    if field.is_some() || first.is_some() {
+        out.push(';');
+        out.extend(field);
+    }
+    if let Some(c) = first {
+        let _ = write!(out, ";{}", u32::from(c));
+        for rest in text {
+            let _ = write!(out, ":{}", u32::from(rest));
+        }
+    }
+    out.push('u');
+    out.into_bytes()
 }
 
 fn csi_u_fields(code: KeyCode, mods: KeyModifiers, flags: u8, event: u8) -> CsiU {

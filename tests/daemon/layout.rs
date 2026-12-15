@@ -273,3 +273,37 @@ async fn a_new_pane_starts_at_the_size_it_takes_in_the_layout() {
     super::support::logs_until(&mut client, "bg", "size=10 90").await;
     kill_all(&mut client, &["left", "right", "bg"]).await;
 }
+
+#[tokio::test]
+async fn failed_creation_preserves_the_active_layout_and_pane_numbers() {
+    let check = async {
+        let (_daemon, mut client) = started_with(task("main", "cat", &[])).await;
+        client.split(split_right("main", "right")).await.unwrap();
+        let before = client.layout(102, 30).await.unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("absent");
+        let bad = super::support::pty("candidate", missing.to_str().unwrap(), &[]);
+        let mut split = split_right("main", "candidate");
+        split.spawn = bad.clone();
+        let window = NewWindowOpts {
+            spawn: bad,
+            ..window_opts("background", "candidate", true)
+        };
+        client.new_window(window).await.unwrap_err();
+        assert_eq!(client.layout(102, 30).await.unwrap(), before);
+        client.split(split).await.unwrap_err();
+        assert_eq!(client.layout(102, 30).await.unwrap(), before);
+        let added = client
+            .new_window(window_opts("next", "candidate", false))
+            .await
+            .unwrap();
+        assert_eq!(added.window, Some(1));
+        let (layout, _, tabs) = client.layout(102, 30).await.unwrap();
+        assert_eq!(layout, before.0);
+        assert!(tabs[0].is_active);
+        kill_all(&mut client, &["main", "right", "candidate"]).await;
+    };
+    tokio::time::timeout(std::time::Duration::from_millis(1500), check)
+        .await
+        .unwrap();
+}

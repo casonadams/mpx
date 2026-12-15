@@ -6,6 +6,26 @@
 mpx [OPTIONS] [COMMAND]
 ```
 
+## Shared workspaces and Rex syntax
+
+Use [the server, desktop and SSH guide](REX.md) for `mpx server`, `mpx tui`, `mpx gui`, `mpx hosts` and Rex-compatible scripts. Prefix an overlapping command with `mpx rex` or use `mpx -S HOST` for the Rex grammar. For instance, `mpx rex run -s dev --wait -- cargo check` runs in a shared session. `mpx api list`, `mpx api describe METHOD` and `mpx api call METHOD JSON` expose the server interface. Use `mpx events` to follow events and `mpx cp` for file transfer.
+
+Use `mpx hosts` to manage offline profiles for both clients. `rex hosts` manages the local server's account directory. Run `mpx rex gui -S NAME` or `mpx rex tui -S NAME` to look up a host there if no device profile matches. See [host selection](REX.md#manage-hosts-from-mpx) for how `-S` uses the two lists.
+
+For scripts, `--json` and `-q` are mutually exclusive. Quiet listings print full IDs. Use `-A` with `block ls` and `window ls`, or `--all` with `events` and `client ls`. To list block IDs for a particular window, use `mpx block ls -A -s dev -w Shell -q`. To send a shortcut, use `mpx send-key -s dev -b tests ctrl+c`. The [key name guide](REX.md#terminal-settings-and-events) covers modifiers, literal plus signs and key releases. See [API targets and exit codes](REX.md#server-and-command-line). To request a download on an attached desktop, use [`mpx open -C CLIENT FILE`](REX.md#open-a-link-in-an-app).
+
+Get help without starting a server with `mpx rex help` or `mpx window focus --help`. Short options accept joined values and switches can be grouped. For example, `mpx -Sbuild ls -q --timeout 1m30s` selects the saved host named `build`. Use a unit for nonzero durations, such as `--timeout 400ms`. Use `mpx block call -s dev -b tests size` for a method on one pane and `mpx api call server.status` for a server request. Use `--` before a child program and its options. Use `mpx window focus -s dev next --wrap` to cycle across the last window.
+
+| Command | Purpose |
+| --- | --- |
+| `mpx server start [--state-dir DIR] [--log-format json] [--log-level LEVEL] [--log-max-size SIZE]` | Start a detached server and record lifecycle events. |
+| `mpx server logs [--state-dir DIR] [-n N] [--all] [--follow]` | Read the last 200 lines by default. Choose either `-n N` or `--all`. Follow across log rotation until shutdown. |
+| `mpx server stop [--if-idle]` | Stop a local server. `--if-idle` protects active sessions and other clients. |
+| `mpx block call -s dev -b editor modes` | Inspect the active input and display modes. |
+| `mpx block call -s dev -b editor format '{"format":"html","trim":true}'` | Capture the current screen with formatting. |
+
+## Local tmux commands
+
 ### Global Options
 
 - `-s, --session <NAME>`: Target session. Default: `$MPX_SESSION`, then `0`, as tmux names its first session.
@@ -147,7 +167,7 @@ Timeout exits with `124`, matching coreutils `timeout`.
 | Command | Description |
 | :--- | :--- |
 | `mpx split [-t pane] [-h \| -v] [--direction h\|v] [-l PERCENT] [-d] [-Z] [--pty] [--env K=V] CMD...` | Split a pane (`-h` side by side, `-v` stacked; `--direction` takes `h` or `v`, default `h`; `-d` keeps focus; `-Z` keeps a zoomed window zoomed). |
-| `mpx new-window [-n name] [-c dir] [-d] [--pty] [--env K=V] [CMD...]` | New window (defaults to user's shell). |
+| `mpx new-window [-n name] [-c dir] [-d] [--pty] [--env K=V] [CMD...]` | With no command, start an interactive PTY using `default_shell` and `default_command`. With a command, use pipes unless you pass `--pty`. |
 | `mpx kill-window [-t index]` / `mpx rename-window [-t index] <name>` | Close / rename a window. |
 | `mpx select-window -t <index>` / `mpx last-window` / `mpx last-pane [-Z]` | Navigation (`-Z` keeps a zoomed window zoomed). |
 | `mpx focus <pane>` | Focus a pane (switches window if needed). |

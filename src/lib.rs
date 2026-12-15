@@ -14,6 +14,7 @@ pub mod layout;
 pub mod node;
 pub mod options;
 pub mod protocol;
+pub mod rex;
 pub mod session_log;
 pub mod source;
 pub mod stall;

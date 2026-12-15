@@ -2,7 +2,6 @@ use std::time::Instant;
 
 use tokio::sync::mpsc;
 
-use super::pacing::TYPING_WINDOW;
 use super::state::{App, AppOptions, AttachOpts, Flow, Mode, StreamRx};
 use crate::client::Client;
 use crate::protocol::{NewWindowOpts, SpawnOpts, StreamEvent};
@@ -125,19 +124,7 @@ impl App {
         if !shown && runs.is_empty() {
             return Flow::Continue;
         }
-        let now = Instant::now();
-        // The focused pane's output right after a keypress is likely its response: it goes out at
-        // once, whatever other panes are flooding, for a few frames per keypress.
-        let typing = echo
-            && self.pacing.key_frames > 0
-            && self
-                .pacing
-                .last_key
-                .is_some_and(|at| now.saturating_duration_since(at) < TYPING_WINDOW);
-        if typing {
-            self.pacing.key_frames -= 1;
-        }
-        self.schedule_output_frame(now, typing);
+        self.pacing.pane_output(Instant::now(), echo);
         Flow::Continue
     }
 
@@ -168,7 +155,7 @@ impl App {
         for name in resized {
             self.pane_dims.remove(&name);
         }
-        self.schedule_output_frame(Instant::now(), true);
+        self.pacing.schedule_output_frame(Instant::now(), true);
     }
 
     /// Applies the events of the current subscription.

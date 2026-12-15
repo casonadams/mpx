@@ -1,0 +1,37 @@
+#!/bin/sh
+# Local SSH stand-in for disposable Rex test servers. No network access.
+set -eu
+{
+    read -r mode
+    read -r endpoint
+} < "$TMPDIR/transport"
+case "$mode" in
+    auth)
+        echo run >> "$TMPDIR/attempts"
+        echo 'Permission denied, rex: command not found, private details' >&2
+        exit 127
+        ;;
+    fallback)
+        while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done
+        shift 2
+        printf '%s\n' "$1" >> "$TMPDIR/helpers"
+        case "$1" in
+            rex) echo 'sh: rex: command not found' >&2; exit 127 ;;
+            '~/.local/bin/rex') ;;
+            *) exit 2 ;;
+        esac
+        ;;
+    single)
+        for opt in "$@"; do
+            case "$opt" in
+                -oControlPath=*) socket=${opt#*=} ;;
+                -oControlMaster=*) master=${opt#*=} ;;
+            esac
+        done
+        printf '%s %s\n' "$master" "$socket" >> "$TMPDIR/routes"
+        # Reject secondary channels before the client submits its ticket.
+        if [ "$master" = no ] && [ "$socket" != none ]; then exit 1; fi
+        ;;
+    *) exit 2 ;;
+esac
+exec "$TMPDIR/mpx-test-cli" rex -S "$endpoint" --autostart=false __internal dial-stdio

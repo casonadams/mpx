@@ -17,18 +17,8 @@ fn tab(index: usize, name: &str, active: bool) -> WindowTab {
         index,
         name: name.to_string(),
         is_active: active,
-        is_last: false,
-        has_activity: false,
-        has_bell: false,
-        has_marked: false,
-        marked_pane: None,
-        agent_badge: None,
-        focused: None,
-        recent: Vec::new(),
-        zoomed: false,
-        has_silence: false,
-        synchronized: false,
         linked: vec![index],
+        ..WindowTab::default()
     }
 }
 

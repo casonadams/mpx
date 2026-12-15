@@ -209,3 +209,76 @@ Set `mode_keys = "emacs"` in `config.toml`, or `set -g mode-keys emacs` at runti
 
 `C-s` and `C-r` are not incremental: the search runs on `Enter`, not on each keystroke as in emacs.
 
+
+## Shared workspace controls
+
+`mpx tui` uses a focused set of controls for local and SSH sessions. When you switch windows, each keeps its zoom setting. For programs that use key releases, set `extended_keys = "on"` in [config.toml](CONFIG.md) and use a terminal that supports Kitty keyboard events. Shortcut keys stay in the TUI. Press `Ctrl-Space` without a prefix to search commands, panes, windows, sessions and configured server actions. Type part of a name, use the arrows to choose a result and press Enter. Esc dismisses the list. Try **Rename pane**, **Grow pane** or **Find in scrollback**. If your terminal intercepts Ctrl-Space, use Ctrl-b `:palette`. A server shortcut bound to the same key takes priority.
+
+The configured prefix defaults to Ctrl-b. After the prefix, use the following keys.
+
+| Keys | Action |
+| --- | --- |
+| `s` or `w` | Choose a host, session or window |
+| `C` / `c` | Create a session / window |
+| `n` / `p` / `1`–`9` | Next / previous / numbered window |
+| `%` / `"` | Split right / below |
+| Arrows, `h`, `j`, `k`, `l` | Move focus. `l` returns to the previous window when available |
+| `o` / `O` | Focus next / previous pane |
+| Ctrl-Arrow / Alt-Arrow | Grow the pane toward the nearest divider by one or five cells |
+| `H` / `J` / `K` / `L` | Grow left, down, up or right by five cells |
+| `:resize-pane -L` / `-R` / `-U` / `-D` with optional cell count | Move a divider. Use `-Z` to toggle zoom |
+| `{` / `}` | Swap with the previous / next visible tiled pane |
+| `:swap-pane -U` / `:swap-pane -D` | Swap in layout order, wrapping at the ends |
+| `:move-window -t N` | Move the active window to position N, starting at 1 |
+| `z` / `t` | Toggle zoom for this window / fit the terminal to this device |
+| `$` / `,` | Rename session / window |
+| `x` / `&` / `u` | Confirm pane close / window close / undo the last close |
+| `[` / `PageUp` | Enter copy mode at the cursor / one page up |
+| `]` | Paste the last local selection into the focused pane |
+| `:` | Run `split`, `vsplit`, `tabnew`, `new`, `popup`, `float`, `minimize`, `restore`, `undo`, `hosts`, `links`, `palette`, `do NAME`, `help` or `q` |
+| `?` / `r` / `d` | Help / reconnect / detach |
+
+Use `:popup` for a new floating terminal or `:float` to move the focused pane into a floating layer. Search for **floating layer** in the palette to move, center, shrink, enlarge or minimize it. Moves and resizes use 5% of the workspace per step. Use **Raise** or **Lower** to change the stacking order when layers overlap. Choose **Restore** with the layer’s name to bring it back.
+
+Repeat a resize key within 500 ms to keep moving the edge without the prefix. The local `resize-pane` key bindings apply to the shared TUI too. A key can only move a divider on that side of the focused pane. For `:resize-pane`, specify one direction and an optional positive cell count, or `-Z` alone. This command acts on the focused pane and rejects `-t`.
+
+Copy mode uses the same local vi or emacs key table as a native attach. With vi keys, search with `/` or `?` and repeat with `n` or `N`. Select characters with `v` or lines with `V`. Use `y` to copy the selection or current line and `q` to leave. Scroll the focused pane with the mouse wheel or drag to copy. Hold Shift to override an application's mouse reporting if your terminal forwards the gesture.
+
+The paste buffer belongs to the current connection and session. It clears when either changes. Remote OSC 52 requests cannot write it. Prefix `]` respects bracketed paste and the 128 KiB input limit. Shared workspaces disable copy commands that invoke a shell pipeline.
+
+In the chooser use `j` and `k`, `/` to filter, Enter to select, `r` to refresh and `n` for a new session. Add a host with `a` and enter `build = alice@build.example.org`. Use `e` to edit and `x` to forget. An available host has answered a read-only session search. Select a session to connect. Esc or `q` goes back and cancels outstanding checks. While disconnected, press `r` to retry or `s` to switch hosts.
+
+Use Ctrl-b `:links` to list links in the focused pane and its scrollback. Press `/` to filter, `j` or `k` to move, `Enter` or `y` to copy the full URL, or `q` to return. The selection also goes into the prefix `]` paste buffer. This command does not start a browser.
+
+The [server keymap](CONFIG.md#rex-server-and-scripts) supports additional keys and sequences in both clients. Run `mpx keymap --json` to inspect it. Type Ctrl-b `:do NAME` in the TUI to run a configured action.
+
+### Questions from server actions
+
+A [Lua action](CONFIG.md#ask-for-input-from-a-lua-action) can prompt in both clients. Type to edit or filter, use ↑ and ↓ to move and press Tab to toggle a checkbox. Ctrl-u clears the field. Enter submits and Esc cancels. When another device answers first, the TUI waits for Esc or Enter before accepting shell input again.
+
+### Native desktop
+
+Click a pane to focus it. Drag a divider to resize. Choose **New floating terminal** in the palette, then drag the cross in its header to move the layer or its lower right grip to resize it. The outline previews the change. Releasing the pointer sends one update for the whole layer, including its splits. For keyboard control, search the command palette for **Grow pane** and choose a direction. Each step moves the nearest divider by 5% of the terminal area. The command palette searches sessions, windows, visible panes, hosts and actions. Use **Swap with next pane** or **Swap with previous pane** in a tiled split. **Move window left** and **Move window right** reorder the current tab. Choose **Next window** or **Previous window** to switch tabs. The palette also offers rename, floating panes, restore, text size and fitting the terminal to this device.
+
+The terminal sends clicks, drags and wheel input to programs that enable mouse reporting. Other panes keep native selection and scrollback. To select text in a mouse-enabled program, choose **Use mouse for local selection** in the command palette. Choose **Send mouse input to programs** to switch back. This preference lasts until you close the window.
+
+Open the command palette and choose **Review terminal links** to search OSC 8 destinations. Links appear underlined. Select a URL and press Enter to review it. Only the **Open link** button opens it on your device. Both clients keep this list fixed while you choose, even if a running program prints new links.
+
+Find searches the focused pane’s text and scrollback as they were when you opened it. It shows the latest 100 matching lines, newest first, and ignores case. Click a result or press `Enter` to copy the full line with its original capitalization. `Esc` returns to the terminal without copying.
+
+| Action | macOS | Linux / Windows |
+| --- | --- | --- |
+| Command palette | Cmd-P or Cmd-K | Ctrl-Shift-P |
+| Find in scrollback | Cmd-F | Ctrl-Shift-F |
+| New session / window | Cmd-N / Cmd-T | Ctrl-Shift-N / Ctrl-Shift-T |
+| Split right / below | Cmd-D / Cmd-Shift-D | Ctrl-Shift-D / Ctrl-Shift-E |
+| Focus another tiled pane | Cmd-Option-Arrow | Ctrl-Alt-Arrow |
+| Toggle zoom | Cmd-Enter | Ctrl-Shift-Enter |
+| Window by number | Cmd-1 through Cmd-9 | Ctrl-Shift-1 through Ctrl-Shift-9 |
+| Toggle sidebar | Cmd-B | Ctrl-Shift-B |
+| Confirm pane close | Cmd-W | Ctrl-Shift-W |
+| Reopen last close | Cmd-Shift-T | Ctrl-Shift-U |
+
+Choose **Find sessions on all hosts** in the palette to search by host and session name. Use ↑ and ↓ to move, Return to connect and Esc to cancel the search.
+
+Closing the desktop window detaches. A close that supports undo keeps its process alive for up to 60 seconds. Use the explicit end-session action to stop the session.

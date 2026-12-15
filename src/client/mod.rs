@@ -1,11 +1,13 @@
 use futures_util::{SinkExt, StreamExt};
 use tokio_util::codec::{Framed, LinesCodec};
 
+use crate::daemon::DaemonState;
 use crate::wire;
+use std::sync::Arc;
 
 use crate::ipc::{IpcStream, connect_stream};
 use crate::layout::{Divider, Rect, WindowTab};
-use crate::protocol::{DaemonMessage, Request, Response};
+use crate::protocol::{Request, Response, StreamEvent};
 
 /// Sends a request and yields the payload of the response variant `$variant` picks out; any other
 /// response is an error for `$op`.
@@ -32,8 +34,14 @@ pub use session::ShellOutput;
 
 pub type LayoutTuple = (Vec<(String, Rect, bool)>, Vec<Divider>, Vec<WindowTab>);
 
+enum Transport {
+    Socket(Framed<IpcStream, LinesCodec>),
+    // Only constructed by the server for daemons it started itself.
+    Local(Arc<DaemonState>),
+}
+
 pub struct Client {
-    framed: Framed<IpcStream, LinesCodec>,
+    transport: Transport,
     /// Idempotency key applied to the next request only.
     pending_key: Option<String>,
 }
@@ -55,9 +63,27 @@ impl Client {
             .await
             .map_err(|e| format!("Failed to connect to daemon at '{}': {}", endpoint, e))?;
         Ok(Self {
-            framed: Framed::new(stream, wire::line_codec()),
+            transport: Transport::Socket(Framed::with_capacity(
+                stream,
+                wire::line_codec(),
+                wire::INITIAL_CAPACITY,
+            )),
             pending_key: None,
         })
+    }
+
+    pub(crate) fn local(state: Arc<DaemonState>) -> Self {
+        Self {
+            transport: Transport::Local(state),
+            pending_key: None,
+        }
+    }
+
+    pub(crate) fn daemon(&self) -> Option<&Arc<DaemonState>> {
+        match &self.transport {
+            Transport::Local(state) => Some(state),
+            Transport::Socket(_) => None,
+        }
     }
 
     /// Makes the next request idempotent under `key`: the daemon runs it at most once per key and
@@ -75,20 +101,31 @@ impl Client {
             },
             None => req,
         };
+        let framed = match &mut self.transport {
+            Transport::Local(state) => return Ok(Box::pin(state.request(req)).await),
+            Transport::Socket(framed) => framed,
+        };
         let req_str = serde_json::to_string(&req).map_err(|e| e.to_string())?;
-        self.framed.send(req_str).await.map_err(|e| e.to_string())?;
-        let line = self
-            .framed
+        framed.send(req_str).await.map_err(|e| e.to_string())?;
+        Self::response(framed).await
+    }
+
+    async fn response(framed: &mut Framed<IpcStream, LinesCodec>) -> Result<Response, String> {
+        let line = framed
             .next()
             .await
             .ok_or_else(|| "Connection closed by daemon".to_string())?
             .map_err(|e| e.to_string())?;
-        match serde_json::from_str(&line).map_err(|e| format!("Failed to parse response: {}", e))? {
-            DaemonMessage::Response(resp) => Ok(resp),
-            DaemonMessage::Event(_) => {
-                Err("Unexpected stream event in request-response".to_string())
+        // The socket is in request-response mode. Decode directly to avoid
+        // buffering a second copy of a large pane list or terminal snapshot
+        // for the untagged response/event union.
+        serde_json::from_str(&line).map_err(|e| {
+            if serde_json::from_str::<StreamEvent>(&line).is_ok() {
+                "Unexpected stream event in request-response".to_string()
+            } else {
+                format!("Failed to parse response: {e}")
             }
-        }
+        })
     }
 
     pub async fn call_ok(&mut self, op: &str, req: Request) -> Result<(), String> {

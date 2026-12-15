@@ -21,6 +21,17 @@ fn shell_reply(resp: Response) -> Result<Option<ShellOutput>, String> {
 }
 
 impl Client {
+    pub async fn edit_layout(
+        &mut self,
+        edit: crate::protocol::LayoutEdit,
+    ) -> Result<crate::protocol::SessionTree, String> {
+        request!(self, "Edit", Request::Session(SessionRequest::Edit(Box::new(edit))), Response::SessionTree(tree) => *tree)
+    }
+
+    pub async fn session_tree(&mut self) -> Result<crate::protocol::SessionTree, String> {
+        request!(self, "Inspect", Request::Session(SessionRequest::Tree), Response::SessionTree(tree) => *tree)
+    }
+
     pub async fn ping(&mut self) -> Result<(), String> {
         request!(self, "Ping", Request::Ping, Response::Pong => ())
     }

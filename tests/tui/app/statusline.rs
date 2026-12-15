@@ -286,3 +286,30 @@ fn mouse_capture_state_follows_every_change_on_every_platform() {
         .collect();
     assert_eq!(captured, MOUSE_SEQUENCE);
 }
+
+#[tokio::test]
+async fn repaint_after_input_updates_format_and_click_targets() {
+    let mut h = start(Config {
+        status_left: "left ".into(),
+        status_right: "right".into(),
+        ..Config::default()
+    })
+    .await;
+    let original = bottom(&h.frame().await);
+    assert!(original.starts_with("left 0:main"), "{original}");
+    assert_eq!(bottom(&h.frame().await), original);
+    h.app.canvas.invalidate();
+    assert_eq!(bottom(&h.frame().await), original);
+    h.app.config.status_left = "changes ".into();
+    let updated = bottom(&h.frame().await);
+    assert!(updated.starts_with("changes 0:main"), "{updated}");
+    assert_eq!(h.app.status_hits.zones.0, 8);
+    h.app.say("hold on");
+    assert!(bottom(&h.frame().await).contains("hold on"));
+    h.app.interaction.message = None;
+    assert_eq!(bottom(&h.frame().await), updated);
+    with_work_window(&mut h).await;
+    let bar = bottom(&h.frame().await);
+    assert!(bar.contains("1:work*"), "{bar}");
+    assert_eq!(h.app.status_hits.targets.len(), 2);
+}

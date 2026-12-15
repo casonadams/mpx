@@ -1,6 +1,6 @@
 use super::cell::Cell;
 use super::edit::heal;
-use super::{Grid, ScreenRow};
+use super::{Grid, RowCells, ScreenRow};
 
 impl Grid {
     /// Resizes the screen. Rows are where the content moves: see `grow_rows` and `shrink_rows`.
@@ -12,19 +12,23 @@ impl Grid {
             return;
         }
         self.scroll_mixed = true;
+        let blank = ScreenRow::blank(new_cols);
         if new_rows > self.rows {
-            self.grow_rows(new_rows);
+            self.grow_rows(new_rows, &blank);
         } else if new_rows < self.rows {
             self.shrink_rows(new_rows);
         }
-        for line in self.lines.iter_mut().chain(&mut self.hidden_lines) {
-            line.resize(new_cols, Cell::default());
-            heal(line, new_cols);
-        }
-        self.hidden_lines.resize_with(new_rows, ScreenRow::default);
+        self.hidden_lines.resize(new_rows, blank.clone());
         self.hidden_wrapped.resize(new_rows, false);
-        for line in self.hidden_lines.iter_mut().filter(|line| line.is_empty()) {
-            line.resize(new_cols, Cell::default());
+        if new_cols != self.cols {
+            for line in self.lines.iter_mut().chain(&mut self.hidden_lines) {
+                if matches!(line.cells, RowCells::Blank(_)) {
+                    *line = blank.clone();
+                } else {
+                    line.resize(new_cols, Cell::default());
+                    heal(line, new_cols);
+                }
+            }
         }
         let kept = self.tab_stops.len().min(new_cols);
         self.tab_stops.truncate(kept);
@@ -44,7 +48,7 @@ impl Grid {
     /// row, the rows history cannot fill go on top too, so the content stays bottom-anchored with
     /// no blank gap below it; otherwise they go below, as tmux does. Marks on the rows that moved
     /// are renumbered with them.
-    fn grow_rows(&mut self, new_rows: usize) {
+    fn grow_rows(&mut self, new_rows: usize, blank: &ScreenRow) {
         let added = new_rows - self.rows;
         let was_bottom = self.cursor.y + 1 == self.rows;
         let pulled = if self.moves_history() {
@@ -67,10 +71,11 @@ impl Grid {
             .map(|row| (row.to_cells(self.cols).into(), row.wrapped))
             .unzip();
 
-        let mut lines: Vec<ScreenRow> = (0..pad_top).map(|_| ScreenRow::default()).collect();
+        let mut lines = Vec::with_capacity(new_rows);
+        lines.resize(pad_top, blank.clone());
         lines.extend(pulled_lines);
         lines.append(&mut self.lines);
-        lines.resize_with(lines.len() + pad_bottom, ScreenRow::default);
+        lines.resize(lines.len() + pad_bottom, blank.clone());
         self.lines = lines;
 
         let mut wrapped = vec![false; pad_top];

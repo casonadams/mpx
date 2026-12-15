@@ -464,7 +464,7 @@ fn every_preset_name_parses_back_to_itself() {
     assert_eq!(LayoutPreset::parse("main-mirrored"), None);
 }
 
-/// Two panes in window 0 (`a` focused, `b` beside it), then a second window `w`.
+/// Two panes in window 0 (`b` focused, `a` beside it), then a second window `w`.
 fn zoomable() -> Workspace {
     let mut ws = Workspace::new("main".to_string());
     ws.add_or_split("a".to_string(), Direction::Horizontal);
@@ -479,6 +479,20 @@ fn zoomable() -> Workspace {
     ws.new_window("w".to_string(), "c".to_string());
     ws.select_window(0);
     ws
+}
+
+#[test]
+fn zooming_a_background_window_keeps_the_active_tab_and_rejects_stale_focus() {
+    let mut ws = zoomable();
+    ws.focus("a");
+    assert!(ws.zoom_focused("c", None));
+    assert!(ws.zoomed_at(Some("c")));
+    assert_eq!(ws.active_window().unwrap().focused.as_deref(), Some("a"));
+    assert!(!ws.zoom_focused("b", Some(true)));
+    assert!(!ws.zoom_focused("removed", None));
+    assert!(!ws.zoomed_at(None));
+    assert!(ws.zoom_focused("c", Some(false)));
+    assert!(!ws.zoomed_at(Some("c")));
 }
 
 #[test]
@@ -616,4 +630,55 @@ fn focus_last_alternates_between_the_two_most_recent_panes() {
     assert_eq!(focused(&ws).as_deref(), Some("pane2"));
     assert!(ws.focus_last());
     assert_eq!(focused(&ws).as_deref(), Some("pane3"));
+}
+
+#[test]
+fn filling_sparse_window_numbers_preserves_the_selected_window() {
+    let mut ws = main_tab_ws();
+    ws.set_renumber_windows(false);
+    let id = ws.window_id_at(0).unwrap();
+    for n in [1, 2, 4, 6, 9, 10, 11, 14, 18, 19] {
+        assert_eq!(ws.link_restored(id, n), n);
+    }
+    for n in [3, 5, 7, 8, 12, 13, 15, 16, 17, 20] {
+        let key = format!("fresh{n}");
+        assert_eq!(ws.new_window_with_focus(key.clone(), key, false), n);
+        let selected = ws.window_tabs().into_iter().find(|t| t.is_active).unwrap();
+        assert_eq!(selected.index, 0);
+        assert_eq!(ws.focused_at(0).as_deref(), Some("pane1"));
+    }
+}
+
+#[test]
+fn pane_listings_follow_links_across_removal_and_reordering() {
+    let mut ws = main_tab_ws();
+    ws.set_renumber_windows(false);
+    let removed = ws.new_window("drop".into(), "gone".into());
+    let keep = ws.new_window("keep".into(), "left".into());
+    ws.split_pane(None, "right".into(), Direction::Horizontal, None, true)
+        .unwrap();
+    ws.kill_window(removed).unwrap();
+    let alias = ws.link_restored(ws.window_id_at(keep).unwrap(), 14);
+    let other = ws.new_window("new".into(), "extra".into());
+    assert_eq!(other, removed);
+    assert!(ws.select_window(alias));
+    assert!(ws.rename_window(keep, "shared".into()));
+    let numbers = ws.pane_numbers();
+    assert_eq!(numbers.len(), 4);
+    assert_eq!(numbers["left"], alias);
+    assert_eq!(numbers["right"], alias);
+    assert_eq!(numbers["extra"], other);
+    let active = ws.window_tabs().into_iter().find(|w| w.is_active).unwrap();
+    assert_eq!(active.name, "shared");
+    assert_eq!(active.linked, [keep, alias]);
+    assert!(ws.select_window(0));
+    assert_eq!(ws.pane_numbers()["right"], keep);
+    ws.swap_windows(other, keep).unwrap();
+    let moved = ws.pane_numbers();
+    assert_eq!(moved["left"], other);
+    assert_eq!(moved["extra"], keep);
+    assert_eq!(ws.focused_at(keep).as_deref(), Some("extra"));
+    for (name, number) in moved {
+        assert_eq!(ws.number_of(name), Some(number));
+    }
 }

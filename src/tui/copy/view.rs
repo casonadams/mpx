@@ -38,7 +38,7 @@ impl CopyState {
         self.cursor_x = local_x;
         self.cursor_y = local_y;
         self.anchor_x = local_x;
-        self.anchor_abs_y = grid.map_or(local_y, |g| g.abs_line(local_y, self.scroll_offset));
+        self.anchor_abs_y = grid.map_or(local_y, |g| self.cursor_abs_y(g));
         self.mode = SelectionKind::None;
     }
 
@@ -73,14 +73,16 @@ impl CopyState {
     /// reflows the lines, so the mark (a row number) and any selection (its anchor row) no longer
     /// name their lines and are dropped.
     pub fn resized(&mut self, old_hist: usize, grid: &Grid, reflowed: bool) {
-        let hist = grid.history_len();
+        let hist = self.history(grid);
         self.scroll_offset = (self.scroll_offset + hist)
             .saturating_sub(old_hist)
             .min(hist);
         let last_col = grid.cols.saturating_sub(1);
         self.cursor_x = self.cursor_x.min(last_col);
         self.anchor_x = self.anchor_x.min(last_col);
-        self.cursor_y = self.cursor_y.min(grid.rows.saturating_sub(1));
+        self.cursor_y = self
+            .cursor_y
+            .min(grid.rows.saturating_sub(self.hidden_rows).saturating_sub(1));
         if reflowed {
             self.mark = None;
             self.mode = SelectionKind::None;
@@ -119,7 +121,11 @@ impl CopyState {
         }
     }
 
+    pub(crate) fn history(&self, grid: &Grid) -> usize {
+        grid.history_len() + self.hidden_rows.min(grid.rows.saturating_sub(1))
+    }
+
     pub fn cursor_abs_y(&self, grid: &Grid) -> usize {
-        grid.abs_line(self.cursor_y, self.scroll_offset)
+        self.history(grid).saturating_sub(self.scroll_offset) + self.cursor_y
     }
 }

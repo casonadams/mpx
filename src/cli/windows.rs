@@ -15,6 +15,7 @@ use crate::tui::panes::size_move;
 
 /// Window and pane-layout commands, flattened into `mpx` next to the pane commands.
 #[derive(Subcommand, Debug)]
+#[command(defer = true)]
 pub enum WindowCommands {
     /// Create a window with a new pane (tmux new-window)
     #[command(name = "new-window")]
@@ -31,7 +32,7 @@ pub enum WindowCommands {
         #[arg(long = "env", value_name = "K=V")]
         env: Vec<String>,
 
-        /// Run inside an interactive PTY
+        /// Run a supplied command inside a PTY. The default shell always uses a PTY.
         #[arg(long)]
         pty: bool,
 
@@ -78,6 +79,7 @@ pub enum WindowCommands {
 
 /// Pane focus, marks and layouts: the pane commands that keep every pane where it is.
 #[derive(Subcommand, Debug)]
+#[command(defer = true)]
 pub enum PaneCommands {
     /// Switch to the previously focused pane
     #[command(name = "last-pane")]
@@ -135,6 +137,7 @@ pub enum PaneCommands {
 
 /// Moving panes: swap two panes, or join one into another pane's window.
 #[derive(Subcommand, Debug)]
+#[command(defer = true)]
 pub enum PaneMoveCommands {
     /// Swap the positions of two panes (defaults to swapping active pane with marked pane)
     #[command(name = "swap-pane")]
@@ -186,6 +189,7 @@ pub enum PaneMoveCommands {
 
 /// Resizing a pane, or zooming its window.
 #[derive(Subcommand, Debug)]
+#[command(defer = true)]
 pub enum ResizeCommands {
     /// Resize a pane: -L/-R/-U/-D move its border by AMOUNT cells; -x/-y set the size
     #[command(name = "resize-pane")]
@@ -232,6 +236,7 @@ pub enum ResizeCommands {
 
 /// Restarting a pane's process or every pane of a window.
 #[derive(Subcommand, Debug)]
+#[command(defer = true)]
 pub enum RespawnCommands {
     /// Restart a pane's process in place (tmux respawn-pane)
     #[command(name = "respawn-pane", alias = "respawnp")]
@@ -285,6 +290,7 @@ pub enum RespawnCommands {
 /// Window order: rotating panes, exchanging and moving windows, and the window commands that are
 /// not supported.
 #[derive(Subcommand, Debug)]
+#[command(defer = true)]
 pub enum WindowOrderCommands {
     /// Rotate the panes of the active window through its layout slots (tmux rotate-window)
     #[command(name = "rotate-window", alias = "rotatew")]
@@ -330,6 +336,7 @@ pub enum WindowOrderCommands {
 /// Window linking and sizing: a window shown at several indices, and a size of its own (tmux
 /// link-window, unlink-window, resize-window).
 #[derive(Subcommand, Debug)]
+#[command(defer = true)]
 pub enum WindowLinkCommands {
     /// Show a window at another index as well (tmux link-window)
     #[command(name = "link-window", alias = "linkw")]
@@ -695,16 +702,6 @@ fn window_ref(raw: Option<String>, session: &str) -> Result<Option<usize>, Strin
         .transpose()
 }
 
-fn shell_command(argv: Vec<String>) -> (String, Vec<String>) {
-    command_and_args(argv).unwrap_or_else(|| {
-        (
-            std::env::var("SHELL")
-                .unwrap_or_else(|_| crate::daemon::plan::fallback_shell().to_string()),
-            Vec::new(),
-        )
-    })
-}
-
 /// The command a respawn runs, or `None` to keep each pane's own command.
 fn respawn_command(argv: Vec<String>) -> Option<Vec<String>> {
     (!argv.is_empty()).then_some(argv)
@@ -721,9 +718,13 @@ pub struct NewWindowRequest {
 }
 
 async fn new_window(r: &Resolved, req: NewWindowRequest) -> Result<i32, String> {
-    let (command, args) = shell_command(req.argv);
+    // As in the TUI, leave the implicit command and an omitted name
+    // empty. The daemon chooses its configured shell and a fresh name.
+    let implicit = req.argv.is_empty();
+    let (command, args) = command_and_args(req.argv).unwrap_or_default();
+    let name = req.name.clone().or_else(|| implicit.then(String::new));
     let mut client = keyed_client(r).await?;
-    let spawn = spawn_opts(req.name.clone(), command, args, req.pty, req.cwd, &req.env)?;
+    let spawn = spawn_opts(name, command, args, implicit || req.pty, req.cwd, &req.env)?;
     let info = daemon_result(
         client
             .new_window(NewWindowOpts {

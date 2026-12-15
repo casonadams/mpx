@@ -13,6 +13,7 @@ use crate::tui::overlay::Overlay;
 use crate::tui::render::Compositor;
 use crate::vt::CursorShape;
 
+pub(crate) use bar::{StatusCache, status_unchanged};
 use bar::{chrome_text, draw_status_extra, draw_status_row};
 use overlay::{covered_by, draw_mode_overlay, overlay_area, shortcut_popup};
 use pane::{blank_uncovered, divider_style, draw_panes};

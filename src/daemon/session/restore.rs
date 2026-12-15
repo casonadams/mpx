@@ -22,7 +22,7 @@ impl Session {
         }
         match self.snapshots.load() {
             Ok(Some(snapshot)) => {
-                self.restore_snapshot(&snapshot).await;
+                self.restore_snapshot(snapshot).await;
                 Response::Ok
             }
             Ok(None) => Response::Error("No snapshot to restore".to_string()),
@@ -39,7 +39,7 @@ impl Session {
             return;
         }
         match self.snapshots.load() {
-            Ok(Some(snapshot)) => self.restore_snapshot(&snapshot).await,
+            Ok(Some(snapshot)) => self.restore_snapshot(snapshot).await,
             Ok(None) => {}
             Err(e) => self.keep_unloadable_snapshot(&e),
         }
@@ -57,9 +57,15 @@ impl Session {
         }
     }
 
-    async fn restore_snapshot(&mut self, snapshot: &SessionSnapshot) {
+    async fn restore_snapshot(&mut self, mut snapshot: SessionSnapshot) {
+        if let Some(policy) = &self.shared_restore {
+            policy.shells(&mut snapshot, true);
+        }
         self.stores.restore_environment(&snapshot.environment);
-        let plan = plan_restore(snapshot, &self.config.resume);
+        let mut plan = plan_restore(&snapshot, &self.config.resume);
+        if let Some(policy) = &self.shared_restore {
+            policy.consume(snapshot, &self.snapshots, &mut plan).await;
+        }
         let names = plan
             .windows
             .iter()

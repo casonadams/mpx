@@ -36,7 +36,25 @@ pub struct PtyTerminal {
 }
 
 impl PtyTerminal {
-    pub fn resize(&self, cols: u16, rows: u16) {
+    /// Read the current line discipline from the master, including changes
+    /// made by raw-mode editors and password prompts.
+    #[cfg(unix)]
+    pub fn input_mode(&self) -> Option<(bool, bool, bool)> {
+        let flags = self.with_master(|m| m.get_termios())?.local_flags.bits();
+        Some((
+            flags & libc::ECHO != 0,
+            flags & libc::ICANON != 0,
+            flags & libc::ISIG != 0,
+        ))
+    }
+
+    #[cfg(not(unix))]
+    pub fn input_mode(&self) -> Option<(bool, bool, bool)> {
+        None
+    }
+
+    pub fn resize(&self, cols: u16, rows: u16, cell: Option<(u16, u16)>) {
+        let (w, h) = cell.unwrap_or_default();
         if let Some(master) = self
             .master
             .lock()
@@ -46,8 +64,8 @@ impl PtyTerminal {
             let _ = master.resize(PtySize {
                 rows: rows.max(1),
                 cols: cols.max(1),
-                pixel_width: 0,
-                pixel_height: 0,
+                pixel_width: cols.max(1).saturating_mul(w),
+                pixel_height: rows.max(1).saturating_mul(h),
             });
         }
     }
@@ -93,11 +111,12 @@ impl PtyNode {
     ) -> Result<Self, NodeError> {
         let pair = {
             let _one_at_a_time = OPEN_PTY.lock().unwrap_or_else(|e| e.into_inner());
+            let (w, h) = spec.cell.unwrap_or_default();
             native_pty_system().openpty(PtySize {
                 rows: spec.size.1.max(1),
                 cols: spec.size.0.max(1),
-                pixel_width: 0,
-                pixel_height: 0,
+                pixel_width: spec.size.0.max(1).saturating_mul(w),
+                pixel_height: spec.size.1.max(1).saturating_mul(h),
             })
         }
         .map_err(|e| NodeError::Internal(format!("Failed to open PTY: {}", e)))?;
@@ -206,7 +225,8 @@ fn pump_output(
 ) {
     let mut chunk = [0u8; 4096];
     loop {
-        pacing.wait_for_room();
+        let current = inflight.destination();
+        current.as_deref().unwrap_or(pacing).wait_for_room();
         inflight.wait_for_room();
         match reader.read(&mut chunk) {
             Ok(0) | Err(_) => break,

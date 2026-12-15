@@ -9,6 +9,9 @@ use crate::command::{Command, CopyAction, Table, parse_in};
 use crate::config::{Config, ModeKeys};
 use crate::keys::KeySpec;
 
+/// Resize keys are repeatable without re-entering the prefix table.
+pub(crate) const REPEAT_WINDOW: std::time::Duration = std::time::Duration::from_millis(500);
+
 /// Bindings typed after the prefix: key (tmux notation) -> command line.
 const WINDOW_PANE_BINDINGS: &[(&str, &str)] = &[
     ("c", "new-window"),

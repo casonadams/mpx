@@ -13,6 +13,7 @@ fn spawn_sh(script: &str) -> (PtyNode, UnboundedReceiver<PaneMsg>) {
 
 fn spawn_sh_sized(script: &str, size: (u16, u16)) -> (PtyNode, UnboundedReceiver<PaneMsg>) {
     let spec = SpawnSpec {
+        cell: None,
         name: "stubborn".to_string(),
         id: 1,
         command: "sh".to_string(),

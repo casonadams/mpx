@@ -35,3 +35,25 @@ fn bracket(text: &str) -> Vec<u8> {
     }
     format!("\x1b[200~{body}{PASTE_END}").into_bytes()
 }
+
+/// A shared terminal paste is text input. Replace the controls that would
+/// interrupt the foreground process, edit the line or close the bracket.
+/// In bracketed mode the program receives the user's original line endings.
+pub fn terminal_paste(text: &str, modes: &TermModes) -> Vec<u8> {
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let mut result = Vec::with_capacity(text.len() + 12);
+    if modes.bracketed_paste {
+        result.extend_from_slice(b"\x1b[200~");
+    }
+    result.extend(text.bytes().map(|b| match b {
+        b'\n' if !modes.bracketed_paste => b'\r',
+        0 | 3..=5 | 8 | 15 | 17..=19 | 21..=23 | 26..=28 | 127 => b' ',
+        _ => b,
+    }));
+    if modes.bracketed_paste {
+        result.extend_from_slice(PASTE_END.as_bytes());
+    }
+    result
+}

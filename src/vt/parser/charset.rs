@@ -61,7 +61,7 @@ fn dec_special_graphic(c: char) -> char {
     }
 }
 
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Charsets {
     g0: Charset,
     g1: Charset,
@@ -69,6 +69,14 @@ pub(super) struct Charsets {
 }
 
 impl Charsets {
+    pub(super) fn graphics(&self) -> (bool, bool, bool) {
+        (
+            self.g0 == Charset::DecSpecialGraphics,
+            self.g1 == Charset::DecSpecialGraphics,
+            self.g1_active,
+        )
+    }
+
     pub(super) fn designate(&mut self, intermediates: &[u8], final_byte: u8) -> bool {
         let slot = match intermediates {
             b"(" => &mut self.g0,

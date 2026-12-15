@@ -9,16 +9,104 @@ use crate::tui::render::{Compositor, draw_status_segments, parse_color};
 use crate::tui::status::pane_items;
 use crate::tui::statusline::{Item, Line, Seg, Target, compose, parse_styled, truncate};
 
+/// A pane's output is often the only thing changing for hundreds of
+/// frames. Keep the normal status row until one of its inputs changes.
+/// The clock can change once per second. Still present the cached bytes
+/// to the canvas, which knows whether a repaint is necessary.
+pub(crate) struct StatusCache {
+    second: u64,
+    width: u16,
+    y: u16,
+    config: crate::config::Config,
+    session: String,
+    times: crate::format::SessionTimes,
+    attached: usize,
+    active: String,
+    panes: Vec<crate::tui::panes::PaneRect>,
+    tabs: Vec<crate::layout::WindowTab>,
+    nodes: Vec<crate::protocol::NodeInfo>,
+    bytes: Vec<u8>,
+}
+
+impl StatusCache {
+    fn matches(&self, app: &App, second: u64, y: u16) -> bool {
+        self.second == second
+            && self.y == y
+            && self.width == app.viewport.0
+            && self.session == app.session
+            && self.times == app.attachment.times
+            && self.attached == app.attachment.attached
+            && self.active == app.active_pane
+            && self.panes == app.panes
+            && self.tabs == app.layout.tabs
+            && self.nodes == app.nodes
+            && self.config == app.config
+    }
+
+    fn build(app: &mut App, second: u64, y: u16) -> io::Result<Box<Self>> {
+        let mut bytes = Vec::new();
+        status_row(app, &mut bytes)?;
+        Ok(Box::new(Self {
+            second,
+            width: app.viewport.0,
+            y,
+            config: app.config.clone(),
+            session: app.session.clone(),
+            times: app.attachment.times,
+            attached: app.attachment.attached,
+            active: app.active_pane.clone(),
+            panes: app.panes.clone(),
+            tabs: app.layout.tabs.clone(),
+            nodes: app.nodes.clone(),
+            bytes,
+        }))
+    }
+}
+
+/// Compare the visible row without changing the canvas during a direct-render lease.
+pub(crate) fn status_unchanged(app: &mut App) -> bool {
+    if app.rows.status.is_none()
+        || !crate::tui::statusline::status_due(
+            app.config.status_interval,
+            app.pacing.drawn_at,
+            std::time::Instant::now(),
+        )
+    {
+        return true;
+    }
+    let mut bytes = Vec::new();
+    status_row(app, &mut bytes).is_ok()
+        && app.status_cache.as_ref().is_some_and(|c| c.bytes == bytes)
+}
+
 /// Bottom row: the command line while typing or confirming, else a live message, else the status bar.
 /// Sent only when it differs from the row already on screen.
 pub(super) fn draw_status_row<W: Write>(app: &mut App, out: &mut W) -> io::Result<()> {
-    let mut row = Vec::new();
-    status_row(app, &mut row)?;
-    if app.canvas.status_changed(0, &row) {
+    let mut rendered = Vec::new();
+    let row = if let Some(y) = app.rows.status
+        && matches!(app.mode, Mode::Normal)
+        && app.parked_copy.is_empty()
+        && app.live_message().is_none()
+    {
+        let second = crate::node::now_ms() / 1000;
+        if app
+            .status_cache
+            .as_ref()
+            .is_none_or(|c| !c.matches(app, second, y))
+        {
+            app.status_cache = Some(StatusCache::build(app, second, y)?);
+        }
+        &app.status_cache.as_ref().expect("rendered above").bytes
+    } else {
+        app.status_cache = None;
+        status_row(app, &mut rendered)?;
+        &rendered
+    };
+    if app.canvas.status_changed(0, row) {
         if !row.is_empty() {
             app.canvas.box_rows.invalidate_row(app.rows.prompt);
         }
-        out.write_all(&row)?;
+        out.write_all(row)?;
     }
     Ok(())
 }

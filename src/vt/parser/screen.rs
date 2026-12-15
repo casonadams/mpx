@@ -14,13 +14,36 @@ pub enum Alert {
 
 pub struct VtScreen {
     parser: Parser,
-    handler: VtHandler,
+    palette_input: Vec<u8>,
+    pub(super) handler: VtHandler,
 }
 
 impl VtScreen {
+    /// A peer display can restrict which OSC 8 destinations reach its
+    /// cells before any untrusted identifier is interned.
+    pub(crate) fn resolve_hyperlinks_with(
+        &mut self,
+        resolve: fn(&str) -> Option<crate::vt::LinkId>,
+    ) {
+        self.handler.hyperlink = resolve;
+    }
+
+    pub fn listen_reports(&mut self) {
+        self.handler.reports.get_or_insert_default();
+    }
+
+    pub fn take_reports(&mut self) -> Vec<super::Report> {
+        self.handler
+            .reports
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
+    }
+
     pub fn new(cols: usize, rows: usize) -> Self {
         Self {
             parser: Parser::new(),
+            palette_input: Vec::new(),
             handler: VtHandler::new(cols, rows),
         }
     }
@@ -85,7 +108,144 @@ impl VtScreen {
     }
 
     pub fn feed(&mut self, bytes: &[u8]) {
-        self.parser.advance(&mut self.handler, bytes);
+        // If plain lines in this packet scroll completely off screen,
+        // send them straight to history without painting every cell.
+        let bytes = if bytes.len() >= 512 {
+            self.skip_covered_lines(bytes)
+        } else {
+            bytes
+        };
+        self.advance(bytes);
+    }
+
+    /// vte dispatches at most 16 fields. Stop exactly where it recognized
+    /// a longer OSC 4 and recover the remaining pairs from the input. Keep
+    /// only a possible unfinished palette command across packet boundaries.
+    fn advance(&mut self, mut bytes: &[u8]) {
+        if self.handler.theme.is_none()
+            || (self.palette_input.is_empty()
+                && !bytes.ends_with(b"\x1b")
+                && memchr::memchr(b']', bytes).is_none())
+        {
+            self.parser.advance(&mut self.handler, bytes);
+            // Ignore a truncated command which already exceeded the limit.
+            self.handler.long_palette = None;
+            return;
+        }
+        while !bytes.is_empty() {
+            let n = self
+                .parser
+                .advance_until_terminated(&mut self.handler, bytes);
+            let (part, rest) = bytes.split_at(n);
+            bytes = rest;
+            let end = self.handler.long_palette.take();
+            let input = &part[..n - usize::from(end.is_some())];
+            let cmd = &mut self.palette_input;
+            const PREFIX: &[u8] = b"\x1b]4;";
+            let tail = match memchr::memrchr(b'\x1b', input) {
+                Some(pos) => {
+                    cmd.clear();
+                    &input[pos..]
+                }
+                None if cmd.is_empty() => continue,
+                None => input,
+            };
+            let needed = PREFIX.get(cmd.len()..).unwrap_or_default();
+            if cmd.len() + tail.len() > 16 * 1024
+                || !tail.starts_with(needed) && !needed.starts_with(tail)
+                || memchr::memchr3(b'\x07', b'\x18', b'\x1a', tail).is_some()
+            {
+                cmd.clear();
+            } else {
+                cmd.extend_from_slice(tail);
+            }
+            if let Some(bell) = end {
+                if cmd.starts_with(PREFIX) {
+                    let params: Vec<_> = cmd[2..].split(|&b| b == b';').take(513).collect();
+                    self.handler.color_osc(&params, bell);
+                }
+                cmd.clear();
+                if !bell {
+                    cmd.push(b'\x1b');
+                }
+            }
+        }
+    }
+
+    fn skip_covered_lines<'a>(&mut self, bytes: &'a [u8]) -> &'a [u8] {
+        let rows = self.handler.grid.rows;
+        // Reads often split CRLF, or start with the CR of a line whose text
+        // was in the previous packet. Include those delimiters in the part
+        // parsed by vte, through the first nonempty line in this packet.
+        let Some(first) = bytes.iter().position(|b| !matches!(b, b'\n' | b'\r')) else {
+            return bytes;
+        };
+        // On a screen with scrollback, keep parsing until a newline
+        // scrolls in a fresh bottom row, even on the first packet.
+        let grid = &self.handler.grid;
+        let prefix_rows = if grid.history_limit > 0 {
+            grid.scroll_bottom.saturating_sub(grid.cursor.y)
+        } else {
+            0
+        };
+        let Some(lf) = memchr::memchr_iter(b'\n', &bytes[first..]).nth(prefix_rows) else {
+            return bytes;
+        };
+        let start = first + lf + 1;
+        let rest = &bytes[start..];
+        let Some(end) = memchr::memrchr_iter(b'\n', rest).nth(rows).map(|i| i + 1) else {
+            return bytes;
+        };
+        // A packet might start in the middle of an escape, a DCS/OSC
+        // string or UTF-8. Let vte parse the first line. Only printing
+        // followed by plain text proves we are back in ground state.
+        if !bytes[first..start - 1]
+            .iter()
+            .all(|b| matches!(*b, b'\r' | b'\n' | b' '..=b'~'))
+        {
+            return bytes;
+        }
+        self.handler.printed = false;
+        self.advance(&bytes[..start]);
+        let grid = &self.handler.grid;
+        if !self.handler.printed
+            || grid.cursor.x != 0
+            || self.handler.charsets != Default::default()
+            || !grid.can_skip_lines()
+        {
+            return rest;
+        }
+        let mut count = 0;
+        let mut last = None;
+        let mut len = 0;
+        // Every skipped line starts at column zero and fits on one row.
+        // The trailing screenful must be free of control sequences too.
+        for (i, &b) in rest.iter().enumerate() {
+            match b {
+                b' '..=b'~' => {
+                    len += 1;
+                    if i < end {
+                        last = Some(b as char);
+                    }
+                }
+                // A bare CR may overwrite characters in this row.
+                b'\r' if i >= end || rest[i + 1] == b'\n' => len = 0,
+                b'\n' if i > 0 && rest[i - 1] == b'\r' => {
+                    if i < end {
+                        count += 1
+                    }
+                }
+                _ => return rest,
+            }
+            if len > grid.cols {
+                return rest;
+            }
+        }
+        self.handler.grid.skip_lines(count, &rest[..end]);
+        if last.is_some() {
+            self.handler.last_char = last
+        }
+        &rest[end..]
     }
 
     pub fn take_responses(&mut self) -> Vec<Vec<u8>> {
@@ -98,6 +258,16 @@ impl VtScreen {
 
     pub fn grid(&self) -> &Grid {
         &self.handler.grid
+    }
+
+    /// The printable character a subsequent REP command would repeat.
+    pub fn last_printed(&self) -> Option<char> {
+        self.handler.last_char
+    }
+
+    pub(crate) fn restore_metadata(&mut self, title: String, last: Option<char>) {
+        self.handler.title = (!title.is_empty()).then_some(title);
+        self.handler.last_char = last;
     }
 
     pub fn grid_mut(&mut self) -> &mut Grid {

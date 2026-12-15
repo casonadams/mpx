@@ -8,6 +8,74 @@ use mpx::tui::terminal::{
 };
 
 #[cfg(unix)]
+#[test]
+fn terminal_keys_paste_and_mouse_survive_every_input_boundary() {
+    use mpx::tui::terminal::InputDecoder;
+    let bytes = "Xé\x1b[200~\x02d世界\x1b[A\x1b[201~\x1b[I\x1b[<0;4;6M\x1b[1;5D\x1b[O";
+    let key = |code, mods| Event::Key(KeyEvent::new(code, mods));
+    let events = [
+        key(KeyCode::Char('X'), KeyModifiers::SHIFT),
+        key(KeyCode::Char('é'), KeyModifiers::NONE),
+        Event::Paste("\x02d世界\x1b[A".into()),
+        Event::FocusGained,
+        Event::Mouse(MouseEvent {
+            column: 3,
+            row: 5,
+            modifiers: KeyModifiers::NONE,
+            kind: MouseEventKind::Down(MouseButton::Left),
+        }),
+        key(KeyCode::Left, KeyModifiers::CONTROL),
+        Event::FocusLost,
+    ];
+    for at in 0..=bytes.len() {
+        let mut input = InputDecoder::default();
+        let (a, b) = bytes.as_bytes().split_at(at);
+        input.push(a).unwrap();
+        input.push(b).unwrap();
+        assert!(!input.idle());
+        assert_eq!(
+            std::iter::from_fn(|| input.pop()).collect::<Vec<_>>(),
+            events,
+            "at {at}"
+        );
+        assert!(input.idle());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_partial_paste_cannot_give_input_to_a_pane_and_esc_can_stand_alone() {
+    use mpx::tui::terminal::InputDecoder;
+    let mut input = InputDecoder::default();
+    input.push(b"\x1b").unwrap();
+    assert!(input.escape_pending());
+    input.finish_escape();
+    assert_eq!(
+        input.pop(),
+        Some(Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)))
+    );
+    input.push(b"\x1b[200~").unwrap();
+    assert!(input.pop().is_none() && !input.idle());
+    input.push(&[b'a'; 16384]).unwrap();
+    input.push(b"\x1b[201").unwrap();
+    input.finish_escape();
+    assert!(input.pop().is_none() && !input.idle());
+    input.push(b"~\x1b[97;1:3u").unwrap();
+    assert_eq!(input.pop(), Some(Event::Paste("a".repeat(16384))));
+    assert_eq!(
+        input.pop(),
+        Some(Event::Key(KeyEvent::new_with_kind(
+            KeyCode::Char('a'),
+            KeyModifiers::NONE,
+            KeyEventKind::Release
+        )))
+    );
+    assert!(input.idle());
+    input.push(b"\x1b[").unwrap();
+    assert!(input.push(&[b'1'; 512]).is_err());
+}
+
+#[cfg(unix)]
 mod writer {
     use std::fs::File;
     use std::io::{ErrorKind, Write};
@@ -307,4 +375,111 @@ fn palette_answers_are_matched_by_index_not_by_prefix() {
 fn without_dimming_the_attach_query_asks_only_about_margins() {
     let query = String::from_utf8(attach_query(false)).unwrap();
     assert_eq!(query, "\x1b[?69$p\x1b[c");
+}
+
+#[tokio::test]
+async fn queued_resizes_collapse_but_the_paste_between_them_keeps_its_place() {
+    use mpx::tui::terminal::{Received, TerminalInput};
+    use std::time::{Duration, Instant};
+    let (tx, rx) = tokio::sync::mpsc::channel(5);
+    let mut input = TerminalInput::new(rx);
+    let at = Instant::now();
+    let paste = Event::Paste("keep this".into());
+    for (i, event) in [
+        Event::Resize(80, 25),
+        Event::Resize(90, 26),
+        paste.clone(),
+        Event::Resize(100, 27),
+        Event::Resize(120, 28),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        tx.try_send(Received {
+            event,
+            at: at + Duration::from_millis(i as u64),
+        })
+        .unwrap();
+    }
+    drop(tx);
+    tokio::time::timeout(Duration::from_millis(200), async {
+        for (event, delay) in [
+            (Event::Resize(90, 26), 0),
+            (paste, 2),
+            (Event::Resize(120, 28), 3),
+        ] {
+            assert_eq!(
+                input.recv().await,
+                Some(Received {
+                    event,
+                    at: at + Duration::from_millis(delay)
+                })
+            );
+        }
+        assert_eq!(input.recv().await, None);
+    })
+    .await
+    .unwrap();
+}
+
+#[test]
+fn automatic_daemon_rendering_can_always_be_disabled() {
+    use mpx::tui::app::daemon_render_enabled;
+    assert_eq!(
+        daemon_render_enabled(None),
+        cfg!(any(target_os = "macos", target_os = "linux"))
+    );
+    assert_eq!(daemon_render_enabled(Some("1".as_ref())), cfg!(unix));
+    for choice in ["0", "off", ""] {
+        assert!(!daemon_render_enabled(Some(choice.as_ref())));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn malformed_mouse_and_late_terminal_replies_do_not_leak_into_the_next_key_or_paste() {
+    use mpx::tui::terminal::InputDecoder;
+    let bytes = b"\x1b[<0;0;1M\x1b[<0;2;00m\x1b[32;0;0M\x1b[?2004;1$y\x1b[123456789u\x1b]11;rgb:0101/0202/0303\x1b\\\x1bPtest\x1b\\\x1b\x1b[200~\x02d\x1b[201~\x1b[A";
+    for at in 0..=bytes.len() {
+        let mut input = InputDecoder::default();
+        input.push(&bytes[..at]).unwrap();
+        input.push(&bytes[at..]).unwrap();
+        let next = |code| Event::Key(KeyEvent::new(code, KeyModifiers::NONE));
+        assert_eq!(
+            std::iter::from_fn(|| input.pop()).collect::<Vec<_>>(),
+            [
+                next(KeyCode::Esc),
+                Event::Paste("\x02d".into()),
+                next(KeyCode::Up)
+            ],
+            "split at {at}"
+        );
+        assert!(input.idle());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn legacy_mouse_function_and_alt_unicode_keys_are_complete_across_reads() {
+    use mpx::tui::terminal::InputDecoder;
+    let mut input = InputDecoder::default();
+    for b in "\x1b[M !\"\x1b[[C\x1bOQ\x1bé".bytes() {
+        input.push(&[b]).unwrap();
+    }
+    let key = |code| Event::Key(KeyEvent::new(code, KeyModifiers::NONE));
+    assert_eq!(
+        std::iter::from_fn(|| input.pop()).collect::<Vec<_>>(),
+        [
+            Event::Mouse(MouseEvent {
+                column: 0,
+                row: 1,
+                modifiers: KeyModifiers::NONE,
+                kind: MouseEventKind::Down(MouseButton::Left),
+            }),
+            key(KeyCode::F(3)),
+            key(KeyCode::F(2)),
+            Event::Key(KeyEvent::new(KeyCode::Char('é'), KeyModifiers::ALT))
+        ]
+    );
+    assert!(input.idle());
 }

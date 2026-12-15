@@ -4,8 +4,19 @@ use std::path::PathBuf;
 use crate::client::Client;
 use crate::config::PaneStyle;
 use crate::protocol::{DirectRenderTarget, Request, Response};
+#[cfg(unix)]
+use crate::tui::terminal::TerminalInput;
 
 use super::{App, Mode};
+
+/// Automatic local rendering is limited to platforms with tested PTY support.
+/// An explicit override can disable it, or opt in on another Unix host.
+pub fn daemon_render_enabled(value: Option<&std::ffi::OsStr>) -> bool {
+    match value {
+        None => cfg!(any(target_os = "linux", target_os = "macos")),
+        Some(v) => cfg!(unix) && v == "1",
+    }
+}
 
 pub(super) struct DirectDisplay {
     tty: Option<PathBuf>,
@@ -16,7 +27,7 @@ impl DirectDisplay {
     pub(super) fn new() -> Self {
         let tty = None;
         #[cfg(unix)]
-        let tty = if std::env::var_os("MPX_DAEMON_RENDER").as_deref() == Some("1".as_ref()) {
+        let tty = if daemon_render_enabled(std::env::var_os("MPX_DAEMON_RENDER").as_deref()) {
             crate::clients::tty_path(libc::STDOUT_FILENO).map(PathBuf::from)
         } else {
             tty
@@ -28,26 +39,85 @@ impl DirectDisplay {
         self.lease.is_some()
     }
 
+    #[cfg(unix)]
+    pub(super) async fn delegate(&mut self, app: &App, keys: &mut TerminalInput) -> io::Result<()> {
+        use crate::keys::{KeyEvent, KeyPolicy};
+        let Some(client) = &mut self.lease else {
+            return Ok(());
+        };
+        let terminal = &app.attachment.terminal;
+        if !keys.available()
+            || terminal.readonly
+            || app.repeating()
+            || app
+                .layout
+                .tabs
+                .iter()
+                .any(|tab| tab.is_active && tab.synchronized)
+            || self.tty.as_deref() != Some(std::path::Path::new(&terminal.name))
+        {
+            return Ok(());
+        }
+        let allowed: String = (b' '..=b'~')
+            .filter(|b| KeyEvent::printable(*b).is_some_and(|key| app.directly_forwarded_key(&key)))
+            .map(char::from)
+            .collect();
+        if allowed.is_empty() {
+            return Ok(());
+        }
+        keys.lend(
+            client,
+            terminal.created_ms,
+            allowed,
+            KeyPolicy::of(&app.config),
+        )
+        .await
+    }
+
+    fn eligible(app: &App) -> bool {
+        let style = &app.config.style;
+        matches!(app.mode, Mode::Normal)
+            && !app.panes.is_empty()
+            && app.marked_rect.is_none()
+            && app.parked_copy.is_empty()
+            && app.live_message().is_none()
+            && app.interaction.border_drag.is_none()
+            && !app.config.terminal.set_titles
+            && app.outer.sync_since.is_empty()
+            && !style.dim_inactive
+            && style.active == PaneStyle::default()
+            && style.inactive == PaneStyle::default()
+            && app
+                .panes
+                .iter()
+                .all(|(_, rect, _)| rect.x == 0 && rect.width == app.viewport.0 && rect.height != 0)
+    }
+
+    /// A tick refreshes session metadata. Keep the lease when the only
+    /// changing pixels still belong to the daemon. A revoked lease, a new
+    /// layout, or a status change needs a proper handoff and a fresh frame.
+    pub(super) async fn retain(&mut self, app: &mut App) -> bool {
+        let Some(lease) = self.lease.as_mut() else {
+            return false;
+        };
+        if app.panes.len() != 1 || app.rows.status_h > 1 || app.pacing.frame_due.is_some() {
+            return false;
+        }
+        let rows = app.rows;
+        let panes = app.panes.clone();
+        app.prepare_frame().await
+            && app.rows == rows
+            && app.panes == panes
+            && Self::eligible(app)
+            && crate::tui::frame::status_unchanged(app)
+            && lease.ping().await.is_ok()
+    }
+
     pub(super) async fn start(&mut self, app: &App) -> io::Result<()> {
         let Some(tty) = self.tty.as_ref() else {
             return Ok(());
         };
-        let style = &app.config.style;
-        if !matches!(app.mode, Mode::Normal)
-            || app.panes.is_empty()
-            || !app.parked_copy.is_empty()
-            || app.live_message().is_some()
-            || app.interaction.border_drag.is_some()
-            || app.config.terminal.set_titles
-            || !app.outer.sync_since.is_empty()
-            || style.dim_inactive
-            || style.active != PaneStyle::default()
-            || style.inactive != PaneStyle::default()
-            || app
-                .panes
-                .iter()
-                .any(|(_, rect, _)| rect.x != 0 || rect.width != app.viewport.0 || rect.height == 0)
-        {
+        if !Self::eligible(app) {
             return Ok(());
         }
         let Ok(mut client) = Client::connect(&app.endpoint).await else {
@@ -78,9 +148,7 @@ impl DirectDisplay {
             .call_ok("StopDirectRender", Request::StopDirectRender)
             .await
             .map_err(io::Error::other)?;
-        // A lease can end partway through a write: cancel the sequence and reset scroll margins.
-        out.write_all(b"\x18\x1b\\\x1b[?2026l\x1b[r\x1b[0m")?;
-        out.flush()?;
+        crate::tui::terminal::reset_display(out)?;
         Ok(true)
     }
 }

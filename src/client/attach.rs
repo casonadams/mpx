@@ -2,6 +2,42 @@ use super::Client;
 use crate::protocol::{ClientInfo, ClientRequest, ClientTarget, Request, Response};
 
 impl Client {
+    /// Delegate unbound ASCII keys on an active local rendering connection.
+    /// Stop reading the terminal until the returned stream has reached EOF.
+    /// Its contents are the first unhandled bytes, in order. A refusal
+    /// leaves the caller reading its original descriptor.
+    #[cfg(unix)]
+    pub async fn direct_keys(
+        &mut self,
+        input: &std::fs::File,
+        created_ms: u64,
+        allowed: String,
+        policy: crate::keys::KeyPolicy,
+    ) -> Result<Option<tokio::net::UnixStream>, String> {
+        use crate::ipc::terminal;
+        let request = Request::DirectKeys {
+            created_ms,
+            allowed,
+            policy,
+        };
+        if !matches!(self.call(request).await?, Response::Ok) {
+            return Ok(None);
+        }
+        let super::Transport::Socket(framed) = &mut self.transport else {
+            return Ok(None);
+        };
+        // The first response ensures the codec has stopped reading JSON.
+        // The second acknowledges descriptor validation and registration.
+        tokio::time::timeout(terminal::TIMEOUT, async {
+            let returned = terminal::lend(framed.get_ref(), input)
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(matches!(Self::response(framed).await?, Response::Ok).then_some(returned))
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+
     /// The clients attached to this session.
     pub async fn list_clients(&mut self) -> Result<Vec<ClientInfo>, String> {
         request!(self, "ListClients", Request::Client(ClientRequest::List), Response::Clients(clients) => clients)

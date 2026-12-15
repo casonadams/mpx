@@ -21,7 +21,7 @@ fn terminal(name: &str) -> ClientInfo {
 
 /// Subscribes as `info` on a new connection. `hangup` makes the session hang up the parents of the
 /// clients it detaches (`attach -x`). The session's events for it arrive on the receiver.
-async fn attach(
+pub(super) async fn attach(
     endpoint: &str,
     info: ClientInfo,
     exclusive: bool,
@@ -38,7 +38,7 @@ async fn attach(
 }
 
 /// The session's clients once there are `count` of them (bounded; the caller checks the result).
-async fn await_clients(probe: &mut Client, count: usize) -> Vec<ClientInfo> {
+pub(super) async fn await_clients(probe: &mut Client, count: usize) -> Vec<ClientInfo> {
     let deadline = Instant::now() + WAIT;
     loop {
         let clients = probe.list_clients().await.expect("list clients");
@@ -69,6 +69,28 @@ async fn a_terminal_subscription_registers_a_client_of_its_session() {
     assert_eq!(clients.len(), 1);
     assert_eq!(clients[0].name, "/dev/ttys001");
     assert_eq!(clients[0].session, SESSION);
+}
+
+#[tokio::test]
+async fn refreshing_one_session_client_resizes_only_its_terminal() {
+    let daemon = start().await;
+    let mut phone = attach(&daemon.endpoint, terminal("phone"), false, false).await;
+    let _desk = attach(&daemon.endpoint, terminal("desk"), false, false).await;
+    let mut probe = connect(&daemon.endpoint).await;
+    assert_eq!(await_clients(&mut probe, 2).await.len(), 2);
+
+    probe.refresh_client("phone", Some((37, 51))).await.unwrap();
+    assert!(matches!(
+        next_event(&mut phone).await,
+        Some(StreamEvent::Refresh)
+    ));
+    let clients = probe.list_clients().await.unwrap();
+    let size = |name| {
+        let c = clients.iter().find(|c| c.name == name).unwrap();
+        (c.width, c.height)
+    };
+    assert_eq!(size("phone"), (37, 51));
+    assert_eq!(size("desk"), (80, 24));
 }
 
 #[tokio::test]

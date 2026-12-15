@@ -21,6 +21,7 @@ impl Session {
             .tempdir()
             .expect("temp dir");
         let runtime = dir.path().to_path_buf();
+        std::fs::write(runtime.join("config.toml"), "").unwrap();
         let name = format!("{tag}{}", std::process::id() % 100_000);
         Self {
             _dir: dir,
@@ -39,7 +40,11 @@ impl Session {
 
     fn base(&self) -> Command {
         let mut cmd = Command::new(BIN);
-        cmd.env("XDG_RUNTIME_DIR", &self.runtime)
+        cmd.env("HOME", &self.runtime)
+            .env("SHELL", "/bin/sh")
+            .env("XDG_CONFIG_HOME", &self.runtime)
+            .env("MPX_CONFIG", self.runtime.join("config.toml"))
+            .env("XDG_RUNTIME_DIR", &self.runtime)
             .env("MPX_STATE_DIR", self.runtime.join("state"))
             .env_remove("MPX_ENDPOINT")
             .env_remove("MPX_SESSION")
@@ -418,4 +423,51 @@ fn environment_set_on_the_command_line_reaches_the_next_pane() {
 
     assert_eq!(s.code(&["set-environment", "-u", "MPX_E2E_WORD"]), 0);
     assert_eq!(s.stdout(&["show-environment"]), "-HOME\n");
+}
+
+#[test]
+fn empty_windows_run_the_configured_shell_with_a_tty_and_unique_pane_names() {
+    let s = Session::new("win");
+    std::fs::write(
+        s.runtime.join("config.toml"),
+        r#"
+default_shell = "/bin/sh"
+default_command = "test -t 0 && echo terminal-ready; exec cat"
+"#,
+    )
+    .unwrap();
+    for cmd in [
+        vec!["new-window", "-d"],
+        vec!["new-window", "-d"],
+        vec!["new-window", "-n", "piped", "--", "cat"],
+    ] {
+        let out = s.run(&cmd);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let panes: Vec<serde_json::Value> =
+        serde_json::from_str(&s.stdout(&["list-panes", "--json"])).unwrap();
+    assert_eq!(panes.len(), 3);
+    let mut names = std::collections::HashSet::new();
+    let deadline = Instant::now() + Duration::from_millis(700);
+    for p in panes {
+        let name = p["name"].as_str().unwrap();
+        if name == "piped" {
+            assert_eq!(p["pty"], false);
+        } else {
+            assert!(names.insert(name.to_owned()));
+            assert_eq!(p["pty"], true);
+            while !s.stdout(&["logs", name]).contains("terminal-ready") {
+                assert!(
+                    Instant::now() < deadline,
+                    "configured command did not see a PTY"
+                );
+                std::thread::sleep(Duration::from_millis(12));
+            }
+        }
+    }
+    assert_eq!(names.len(), 2);
 }

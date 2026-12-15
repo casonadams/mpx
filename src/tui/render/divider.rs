@@ -78,7 +78,7 @@ fn divider_cell(
             bg: own_bg.or(style.bg),
             ..CellStyle::default()
         },
-        combining: None,
+        ..Cell::default()
     }
 }
 fn vertical_char(style: BorderStyle) -> char {

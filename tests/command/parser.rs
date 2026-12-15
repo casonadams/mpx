@@ -263,6 +263,12 @@ fn resize_pane_defaults_to_five_cells_and_supports_zoom() {
     assert_eq!(ok("resize-pane -Z"), Command::Zoom);
     assert!(err("resize-pane").contains("need -L/-R/-U/-D or -Z"));
     assert!(err("resize-pane -L many").contains("invalid cell count"));
+    assert!(err("resize-pane -L 0").contains("invalid cell count"));
+    assert!(err("resize-pane -L 1 -t work").contains("active pane"));
+    assert!(err("resize-pane -U -D").contains("one direction"));
+    assert!(err("resize-pane -L 2 3").contains("optional cell count"));
+    assert!(err("resize-pane -Z -R").contains("direction or size"));
+    assert!(err("resize-pane -Z 2").contains("direction or size"));
 }
 
 #[test]

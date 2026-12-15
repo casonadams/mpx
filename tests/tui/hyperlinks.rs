@@ -6,7 +6,7 @@ fn cell(c: char, style: CellStyle) -> Cell {
     Cell {
         c,
         style,
-        combining: None,
+        ..Cell::default()
     }
 }
 

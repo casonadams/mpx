@@ -25,6 +25,7 @@ fn blanked(cell: Cell) -> Cell {
     Cell {
         c: ' ',
         combining: None,
+        printed_space: false,
         ..cell
     }
 }
@@ -40,6 +41,7 @@ impl Grid {
                 ..CellStyle::default()
             },
             combining: None,
+            printed_space: false,
         }
     }
 
@@ -97,6 +99,7 @@ impl Grid {
             c,
             style,
             combining: None,
+            printed_space: c == ' ',
         };
         if !replaced.is_plain() {
             heal_around(row, x);
@@ -137,11 +140,13 @@ impl Grid {
             c,
             style,
             combining: None,
+            printed_space: false,
         };
         row[x + 1] = Cell {
             c: WIDE_SPACER,
             style,
             combining: None,
+            printed_space: false,
         };
         if left.is_wide_spacer() {
             heal(row, x);
@@ -189,6 +194,7 @@ impl Grid {
                 c: WIDE_SPACER,
                 style: cell.style,
                 combining: None,
+                printed_space: false,
             };
             heal(row, x + 1);
             self.cursor.x = if self.autowrap || x + 1 < cols {
@@ -295,18 +301,18 @@ impl Grid {
             0 => {
                 self.clear_line(0);
                 for line in &mut self.lines[self.cursor.y + 1..] {
-                    line.fill(blank);
+                    line.erase(blank);
                 }
             }
             1 => {
                 for line in &mut self.lines[..self.cursor.y] {
-                    line.fill(blank);
+                    line.erase(blank);
                 }
                 self.clear_line(1);
             }
             2 => {
                 for line in &mut self.lines {
-                    line.fill(blank);
+                    line.erase(blank);
                 }
             }
             _ => {}

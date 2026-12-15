@@ -15,7 +15,7 @@ use super::waits::Cond;
 use super::{NodeError, Process, SpawnSpec};
 use crate::buffer::{RingBuffer, lossy, strip_ansi};
 use crate::keys::TermModes;
-use crate::protocol::{NodeInfo, PaneId, StreamEvent, WaitCondition, WaitOutcome};
+use crate::protocol::{NodeInfo, PaneId, ResizeSource, StreamEvent, WaitCondition, WaitOutcome};
 use crate::vt::VtScreen;
 use crate::vt::capture::CaptureSpec;
 
@@ -109,28 +109,22 @@ pub fn replay_text(
     screen.scrollback_text(tail)
 }
 
-/// Messages to a pane actor.
-pub enum PaneMsg {
-    /// Output bytes from the reader thread.
-    Output(Vec<u8>),
-    /// The child ended (from the waiter thread).
-    Exited(Option<i32>),
+/// Single replies read from the pane at one position in its output stream.
+pub enum PaneQuery {
     Info {
         full: bool,
         reply: Reply<NodeInfo>,
     },
-    Label {
-        reply: Reply<Option<String>>,
-    },
+    Label(Reply<Option<String>>),
     Logs {
         query: LogQuery,
         reply: Reply<(String, u64)>,
     },
-    Screen {
-        reply: Reply<String>,
-    },
-    Keyframe {
-        reply: Reply<(String, u64, (u16, u16))>,
+    Screen(Reply<String>),
+    Keyframe(Reply<(String, u64, (u16, u16))>),
+    TerminalSnapshot {
+        cell: (u16, u16),
+        reply: Reply<(Vec<u8>, crate::protocol::TerminalPosition)>,
     },
     Capture {
         spec: CaptureSpec,
@@ -141,8 +135,25 @@ pub enum PaneMsg {
         force: bool,
         reply: Reply<Option<SavedScrollback>>,
     },
-    Cwd {
-        reply: Reply<Option<String>>,
+    Cwd(Reply<Option<String>>),
+}
+
+/// Messages to a pane actor.
+pub enum PaneMsg {
+    /// Change the session receiving output and lifecycle events without
+    /// disturbing the child, screen or the log.
+    Move {
+        id: PaneId,
+        ctx: Box<PaneCtx>,
+    },
+    /// Output bytes from the PTY or task reader.
+    Output(Vec<u8>),
+    /// The child ended and its output drained.
+    Exited(Option<i32>),
+    Query(PaneQuery),
+    Terminal {
+        op: crate::protocol::TerminalOp,
+        reply: Reply<crate::Response>,
     },
     Input {
         build: InputBuild,
@@ -151,6 +162,7 @@ pub enum PaneMsg {
     Resize {
         cols: u16,
         rows: u16,
+        source: Option<ResizeSource>,
         reply: Reply<Result<(), String>>,
     },
     #[cfg(unix)]
@@ -176,16 +188,21 @@ impl PaneMsg {
         match self {
             #[cfg(unix)]
             PaneMsg::DirectRender(..) => "attach terminal renderer",
+            PaneMsg::Move { .. } => "move pane",
             PaneMsg::Output(_) => "parsing output",
             PaneMsg::Exited(_) => "handling its exit",
-            PaneMsg::Info { .. } => "info",
-            PaneMsg::Label { .. } => "label",
-            PaneMsg::Logs { .. } => "reading its log",
-            PaneMsg::Screen { .. } => "screen snapshot",
-            PaneMsg::Keyframe { .. } => "keyframe",
-            PaneMsg::Capture { .. } => "capture",
-            PaneMsg::UnsavedScrollback { .. } => "handing out scrollback to save",
-            PaneMsg::Cwd { .. } => "working directory",
+            PaneMsg::Terminal { .. } => "terminal control",
+            PaneMsg::Query(query) => match query {
+                PaneQuery::Info { .. } => "info",
+                PaneQuery::Label(_) => "label",
+                PaneQuery::Logs { .. } => "reading its log",
+                PaneQuery::Screen(_) => "screen snapshot",
+                PaneQuery::Keyframe(_) => "keyframe",
+                PaneQuery::TerminalSnapshot { .. } => "terminal checkpoint",
+                PaneQuery::Capture { .. } => "capture",
+                PaneQuery::UnsavedScrollback { .. } => "handing out scrollback to save",
+                PaneQuery::Cwd(_) => "working directory",
+            },
             PaneMsg::Input { .. } => "input",
             PaneMsg::Resize { .. } => "resize",
             PaneMsg::Kill { .. } => "kill",
@@ -244,6 +261,14 @@ pub async fn ask_actor<M, T>(
 }
 
 impl PaneHandle {
+    pub(crate) fn move_to(&mut self, id: PaneId, ctx: PaneCtx) {
+        self.id = id;
+        let _ = self.tx.send(PaneMsg::Move {
+            id,
+            ctx: Box::new(ctx),
+        });
+    }
+
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -264,6 +289,10 @@ impl PaneHandle {
         ask_actor(&self.tx, GONE, make).await
     }
 
+    async fn query<T>(&self, make: impl FnOnce(Reply<T>) -> PaneQuery) -> Result<T, String> {
+        self.ask(|reply| PaneMsg::Query(make(reply))).await
+    }
+
     #[cfg(unix)]
     pub(crate) async fn direct_render(
         &self,
@@ -274,50 +303,74 @@ impl PaneHandle {
     }
 
     pub async fn info(&self, full: bool) -> Result<NodeInfo, String> {
-        self.ask(|reply| PaneMsg::Info { full, reply }).await
+        self.query(|reply| PaneQuery::Info { full, reply }).await
     }
 
     /// Automatic window label: the foreground process name.
     pub async fn label(&self) -> Result<Option<String>, String> {
-        self.ask(|reply| PaneMsg::Label { reply }).await
+        self.query(PaneQuery::Label).await
     }
 
     pub async fn logs(&self, query: LogQuery) -> Result<(String, u64), String> {
-        self.ask(|reply| PaneMsg::Logs { query, reply }).await
+        self.query(|reply| PaneQuery::Logs { query, reply }).await
     }
 
     pub async fn screen(&self) -> Result<String, String> {
-        self.ask(|reply| PaneMsg::Screen { reply }).await
+        self.query(PaneQuery::Screen).await
     }
 
     /// The live screen as sequences that rebuild it, the stream offset they are current to and the
     /// screen's size.
     pub async fn keyframe(&self) -> Result<(String, u64, (u16, u16)), String> {
-        self.ask(|reply| PaneMsg::Keyframe { reply }).await
+        self.query(PaneQuery::Keyframe).await
+    }
+
+    pub async fn terminal_snapshot(
+        &self,
+        cell: (u16, u16),
+    ) -> Result<(Vec<u8>, crate::protocol::TerminalPosition), String> {
+        self.query(|reply| PaneQuery::TerminalSnapshot { cell, reply })
+            .await
+    }
+
+    pub async fn terminal(&self, op: crate::protocol::TerminalOp) -> crate::Response {
+        self.ask(|reply| PaneMsg::Terminal { op, reply })
+            .await
+            .unwrap_or_else(crate::Response::Error)
     }
 
     pub async fn capture(&self, spec: CaptureSpec) -> Result<String, String> {
-        self.ask(|reply| PaneMsg::Capture { spec, reply }).await
+        self.query(|reply| PaneQuery::Capture { spec, reply }).await
     }
 
     /// The newest output, from a line start, and the screen size (cols, rows), when the pane wrote
     /// output since the last call; `None` when it wrote none.
     pub async fn unsaved_scrollback(&self, force: bool) -> Result<Option<SavedScrollback>, String> {
-        self.ask(|reply| PaneMsg::UnsavedScrollback { force, reply })
+        self.query(|reply| PaneQuery::UnsavedScrollback { force, reply })
             .await
     }
 
     pub async fn cwd(&self) -> Result<Option<String>, String> {
-        self.ask(|reply| PaneMsg::Cwd { reply }).await
+        self.query(PaneQuery::Cwd).await
     }
 
     pub async fn input(&self, build: InputBuild) -> Result<(), String> {
         self.ask(|reply| PaneMsg::Input { build, reply }).await?
     }
 
-    pub async fn resize(&self, cols: u16, rows: u16) -> Result<(), String> {
-        self.ask(|reply| PaneMsg::Resize { cols, rows, reply })
-            .await?
+    pub async fn resize(
+        &self,
+        cols: u16,
+        rows: u16,
+        source: Option<ResizeSource>,
+    ) -> Result<(), String> {
+        self.ask(|reply| PaneMsg::Resize {
+            cols,
+            rows,
+            source,
+            reply,
+        })
+        .await?
     }
 
     /// Starts a kill. The receiver resolves once the process has exited (immediately if it had).
@@ -351,6 +404,15 @@ impl PaneHandle {
 
 /// Starts a process and its pane actor.
 pub fn spawn(spec: SpawnSpec, pty: bool, ctx: PaneCtx) -> Result<PaneHandle, NodeError> {
+    spawn_with_theme(spec, pty, ctx, None)
+}
+
+pub(crate) fn spawn_with_theme(
+    spec: SpawnSpec,
+    pty: bool,
+    ctx: PaneCtx,
+    theme: Option<Arc<crate::vt::Theme>>,
+) -> Result<PaneHandle, NodeError> {
     let (tx, rx) = mpsc::unbounded_channel();
     let inflight = Arc::new(Inflight::default());
     let (process, terminal): (Box<dyn Process>, Option<PtyTerminal>) = if pty {
@@ -383,9 +445,36 @@ pub fn spawn(spec: SpawnSpec, pty: bool, ctx: PaneCtx) -> Result<PaneHandle, Nod
     } else {
         InputGate::default()
     };
-    let actor = PaneActor::new(&spec, process, terminal, ctx)
+    let mut actor = PaneActor::new(&spec, process, terminal, ctx)
         .with_inflight(inflight)
         .with_input_gate(gate);
-    tokio::spawn(actor.run(rx));
+    // The first PTY read can already contain a color query.
+    if let Some(theme) = theme {
+        actor.set_theme(theme);
+    }
+    // Borrow the captured state across awaits so the task needs only one copy.
+    tokio::spawn(async move { actor.run(rx).await });
     Ok(handle)
+}
+
+/// Register a display-only layout slot. Its content comes from this build,
+/// not from a remote client, an executable, or a previous pane's scrollback.
+pub fn display(
+    mut spec: SpawnSpec,
+    display: crate::protocol::DisplayPane,
+    ctx: PaneCtx,
+) -> PaneHandle {
+    let (tx, rx) = mpsc::unbounded_channel();
+    spec.restored = display.text().as_bytes().to_vec();
+    spec.scrollback = 0;
+    let mut actor = PaneActor::display(&spec, ctx);
+    let handle = PaneHandle {
+        name: Arc::from(spec.name.as_str()),
+        id: spec.id,
+        pid: None,
+        pty: false,
+        tx,
+    };
+    tokio::spawn(async move { actor.run(rx).await });
+    handle
 }

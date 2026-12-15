@@ -92,7 +92,12 @@ where
     tokio::spawn(async move {
         let mut chunk = [0u8; 4096];
         loop {
-            pacing.wait_for_room_async().await;
+            let current = inflight.destination();
+            current
+                .as_deref()
+                .unwrap_or(&pacing)
+                .wait_for_room_async()
+                .await;
             inflight.wait_for_room_async().await;
             match pipe.read(&mut chunk).await {
                 Ok(0) | Err(_) => break,
@@ -145,14 +150,7 @@ impl Process for TaskNode {
     }
 
     fn kill(&self) -> Result<(), NodeError> {
-        if let Some(tx) = self
-            .kill_tx
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()
-        {
-            let _ = tx.send(());
-        }
+        crate::node::request_stop(&self.kill_tx);
         Ok(())
     }
 }
