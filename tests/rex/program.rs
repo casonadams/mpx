@@ -103,13 +103,18 @@ fn copy_events_are_scoped_to_the_latest_write_expire_and_split_on_utf8() {
 
 #[test]
 fn resume_requires_the_live_token_a_recent_owner_and_valid_arguments() {
+    use base64::{Engine, engine::general_purpose::STANDARD_NO_PAD};
     let key = "dummy-token-replace-me";
     let signed = |body: &str| {
         let digest = Sha256::digest(format!("{body}:{key}"));
         format!("{body}:mac={digest:x}")
     };
     let mut r = Records::default();
-    let good = signed("pid=10:time=100:argv=Y2F0,,YQ==:cwd=L3RtcA");
+    let cwd = if cfg!(windows) { r"C:\tmp" } else { "/tmp" };
+    let good = signed(&format!(
+        "pid=10:time=100:argv=Y2F0,,YQ==:cwd={}",
+        STANDARD_NO_PAD.encode(cwd)
+    ));
     let receive =
         |r: &mut Records, msg: &str| r.resume(msg.as_bytes(), key, 100_000, (10, "cat"), None);
     let (kind, changed) = receive(&mut r, &good).unwrap();
@@ -128,7 +133,7 @@ fn resume_requires_the_live_token_a_recent_owner_and_valid_arguments() {
         (true, None)
     );
     assert_eq!(saved["records"][0]["untrusted_reason"], "no_rule");
-    assert_eq!(saved["records"][0]["cwd"], "/tmp");
+    assert_eq!(saved["records"][0]["cwd"], cwd);
     assert!(
         r.resume(
             good.as_bytes(),

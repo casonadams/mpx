@@ -146,7 +146,8 @@ async fn detect(change: Change) {
     let dir = temp();
     let root = dir.path();
     let file = root.join("output");
-    let reader = root.join("reader");
+    // Some coreutils builds validate the basename of argv[0].
+    let reader = root.join("cat");
     std::fs::write(&file, "eligible\n").unwrap();
     let config = root.join("init.lua");
     let rule = format!(
@@ -183,8 +184,12 @@ async fn detect(change: Change) {
     match change {
         Change::None => (),
         Change::Executable => {
+            use std::os::unix::fs::PermissionsExt;
+            let replacement = root.join("replacement");
+            std::fs::write(&replacement, "#!/bin/sh\nprintf '%s\\n' \"$1\"\n").unwrap();
+            std::fs::set_permissions(&replacement, std::fs::Permissions::from_mode(0o700)).unwrap();
             std::fs::remove_file(&reader).unwrap();
-            symlink("/bin/echo", &reader).unwrap();
+            symlink(replacement, &reader).unwrap();
         }
         Change::Rule => std::fs::write(config, "rex.set('resume.defaults',false)").unwrap(),
     }

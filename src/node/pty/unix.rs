@@ -134,7 +134,8 @@ fn open_pty(mut window: libc::winsize) -> io::Result<(File, File, Option<String>
             &mut slave,
             std::ptr::null_mut(),
             std::ptr::null_mut(),
-            &mut window,
+            // glibc and musl take a const pointer, uClibc takes a mutable one.
+            &raw mut window,
         ) != 0
         {
             return Err(io::Error::last_os_error());

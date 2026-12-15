@@ -13,7 +13,7 @@ fn nested_commands_preserve_argv_and_never_interpolate_shell_code() {
     let command = json!(["printf", "$(oops)", ";", "two words", ""]);
     let p = json!({"layout":{"split":{"direction":"horizontal","ratio":0.4,
         "before":{"block":{"flavor":SHELL,"options":{"command":command,"shell":"none","cwd":"/tmp","exit":{"on_completion":false}}}},
-        "after":{"block":{"flavor":SHELL,"label":"log","options":{"command":command,"env":{"REX_BLOCK":"bad","VAR":"yes"}}}}
+        "after":{"block":{"flavor":SHELL,"label":"log","options":{"command":command,"login":true,"env":{"REX_BLOCK":"bad","VAR":"yes"}}}}
     }}});
     let plan = plan(&p, window(), "unix:///safe", "/bin/sh").unwrap();
     let panes = plan.edit.panes;
@@ -23,10 +23,19 @@ fn nested_commands_preserve_argv_and_never_interpolate_shell_code() {
     assert_eq!(panes[0].cwd.as_deref(), Some("/tmp"));
     assert_eq!(panes[0].remain_on_exit, Some(true));
     assert_eq!(panes[1].command, "/bin/sh");
-    assert!(
-        panes[1]
-            .args
-            .ends_with(&["printf", "$(oops)", ";", "two words", ""].map(String::from))
+    assert_eq!(
+        panes[1].args,
+        [
+            "-l",
+            "-c",
+            "exec \"$@\"",
+            "/bin/sh",
+            "printf",
+            "$(oops)",
+            ";",
+            "two words",
+            ""
+        ]
     );
     assert!(
         panes[1]
