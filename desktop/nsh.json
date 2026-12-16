@@ -1,7 +1,7 @@
 {
   "name": "mpx",
   "id": "com.casonadams.mpx",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "build": 1,
   "icon": "icon.png",
   "rust": ".",
