@@ -2,6 +2,7 @@
 //! No live terminal, server, network, or desktop window is needed.
 use mpx::rex::{tui::App as Mpx, workspace::Board};
 use mpx::vt::VtScreen;
+use mpx_gui::emulator;
 use nsh_base::{Terminal, TerminalApi, TerminalEvent};
 use nsh_core::prelude::*;
 use nsh_platform_tui::{AppOptions, AppView, Root};
@@ -10,9 +11,6 @@ use serde_json::json;
 use std::fmt::Write;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
-
-#[path = "../src/emulator.rs"]
-mod emulator;
 
 const WIDTH: u16 = 120;
 const HEIGHT: u16 = 36;

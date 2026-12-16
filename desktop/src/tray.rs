@@ -1,0 +1,399 @@
+//! Native app controls live at the application root. Closing the workspace
+//! drops its subscriptions. Opening it again mounts a fresh client.
+mod server;
+pub use server::{Request, Running, manage};
+
+use crate::{preferences, state::runtime};
+use mpx::rex::remote::Endpoint;
+use nsh_core::{
+    desktop::{LaunchAtLoginError, QuitMode},
+    element::{
+        ImageSrc,
+        desktop::{self, MenuItem, WindowRef},
+    },
+    prelude::*,
+};
+use std::{path::PathBuf, time::Duration};
+
+pub struct Options {
+    pub local: Endpoint,
+    pub path: PathBuf,
+    pub foreground: bool,
+    pub autostart: bool,
+    #[cfg(unix)]
+    pub ssh_target: fn() -> String,
+}
+
+const SHORTCUT: &str = if cfg!(target_os = "macos") {
+    "ctrl+cmd+m"
+} else {
+    "ctrl+alt+m"
+};
+
+#[derive(Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct Preferences {
+    start_hidden: bool,
+    global_shortcut: bool,
+}
+
+#[derive(Clone, Copy)]
+struct App {
+    root: Owner,
+    options: Stored<Options>,
+    open: Signal<bool>,
+    window: Stored<Option<WindowRef>>,
+    preferences: Signal<Preferences>,
+    shortcut: Signal<Option<bool>>,
+    login: Signal<Option<bool>>,
+    status: Signal<Option<Result<Option<Running>, String>>>,
+    check: Stored<u64>,
+    busy: Signal<bool>,
+    notice: Signal<String>,
+}
+
+pub fn application<E: IntoElement>(
+    options: Options,
+    content: impl Fn() -> E + 'static,
+) -> impl IntoElement {
+    let preferences = preferences::read::<Preferences>(&options.path).unwrap_or_default();
+    let open = options.foreground || !preferences.start_hidden;
+    let start = !open && options.autostart;
+    let app = App {
+        root: Owner::current(),
+        options: stored(options),
+        open: signal(open),
+        window: stored(None),
+        preferences: signal(preferences),
+        shortcut: signal(Some(false)),
+        login: signal(None),
+        status: signal(None),
+        check: stored(0),
+        busy: signal(false),
+        notice: signal(String::new()),
+    };
+    desktop::set_quit_mode(QuitMode::Explicit);
+    desktop::on_reopen(move || app.show());
+    if preferences.global_shortcut {
+        app.enable_shortcut();
+    }
+    effect(move || app.render());
+    spawn(async move {
+        app.login.set(Some(desktop::launch_at_login().await));
+        if start {
+            app.run(Request::Start);
+        } else {
+            // Give a foreground workspace a chance to start its own server.
+            timer(Duration::from_millis(450)).await;
+            app.run(Request::Inspect);
+        }
+        loop {
+            timer(Duration::from_secs(15)).await;
+            app.run(Request::Inspect);
+        }
+    });
+    desktop::window()
+        .id("main")
+        .title("mpx".to_string())
+        .default_size(size(px(1180.), px(752.)))
+        .restore_bounds(true)
+        .open(app.open)
+        .on_open_change(move |_| {
+            // Closing a viewer leaves the server running. Keep the menu
+            // and its Open Workspace action stable across the close.
+            app.window.replace(None);
+            app.open.set(false);
+        })
+        .content(move || {
+            app.window.replace(Some(desktop::current_window()));
+            content()
+        })
+}
+
+impl App {
+    fn show(self) {
+        if let Some(window) = self.window.get() {
+            window.focus();
+        } else {
+            self.open.set(true);
+            self.root.run(move || {
+                spawn(async move {
+                    timer(Duration::from_millis(450)).await;
+                    self.run(Request::Inspect);
+                });
+            });
+        }
+    }
+
+    fn run(self, request: Request) {
+        if self.busy.get_untracked() {
+            return;
+        }
+        // A passive poll must not swap out the native menu under the
+        // pointer. An explicit command supersedes any pending inspection.
+        let inspection = matches!(request, Request::Inspect);
+        if !inspection {
+            self.busy.set(true);
+        }
+        let check = self.check.get().wrapping_add(1);
+        self.check.replace(check);
+        let local = self.options.with(|o| o.local.clone());
+        self.root.run(move || {
+            spawn(async move {
+                let task = runtime().spawn(manage(local, request));
+                let state = task.await.unwrap_or_else(|e| Err(e.to_string()));
+                if self.check.get() == check {
+                    self.status.set(Some(state));
+                    if !inspection {
+                        self.busy.set(false);
+                    }
+                }
+            });
+        });
+    }
+
+    fn refresh(self) {
+        self.notice.set(String::new());
+        self.run(Request::Inspect);
+        if self.login.get_untracked().is_some() {
+            self.login.set(None);
+            self.root.run(move || {
+                spawn(async move {
+                    self.login.set(Some(desktop::launch_at_login().await));
+                });
+            });
+        }
+    }
+
+    fn toggle_login(self, enable: bool) {
+        self.login.set(None);
+        self.notice.set(String::new());
+        self.root.run(move || {
+            spawn(async move {
+                let result = desktop::set_launch_at_login(enable).await;
+                let enabled = desktop::launch_at_login().await;
+                let message = match result {
+                    Err(LaunchAtLoginError::Unavailable) => {
+                        "Use the packaged mpx app to change login items".into()
+                    }
+                    Err(error) => error.to_string(),
+                    Ok(()) if enable && !enabled => {
+                        "Approve mpx in your system’s login settings".into()
+                    }
+                    Ok(()) => String::new(),
+                };
+                self.login.set(Some(enabled));
+                self.notice.set(message);
+            });
+        });
+    }
+
+    fn save(self, edit: impl FnOnce(&mut Preferences)) -> bool {
+        let mut settings = self.preferences.get_untracked();
+        edit(&mut settings);
+        match self.options.with(|o| preferences::save(&o.path, &settings)) {
+            Ok(()) => {
+                self.preferences.set(settings);
+                self.notice.set(String::new());
+                true
+            }
+            Err(e) => {
+                self.notice
+                    .set(format!("Could not save tray settings ({e})"));
+                false
+            }
+        }
+    }
+
+    fn toggle_window(self) {
+        if let Some(window) = self.window.get()
+            && window.state().is_some_and(|s| s.visible && s.focused)
+        {
+            // Preserve selection, scrollback and in-progress dialogs.
+            window.hide();
+        } else {
+            self.show();
+        }
+    }
+
+    fn enable_shortcut(self) {
+        self.shortcut.set(None);
+        self.root.run(move || {
+            // Bind to the app owner so closing a window or refreshing the
+            // tray can't unregister the key.
+            let registered =
+                desktop::register_global_shortcut(SHORTCUT, move || self.toggle_window());
+            spawn(async move {
+                let enabled = registered.await;
+                if enabled
+                    && !self.preferences.get_untracked().global_shortcut
+                    && !self.save(|settings| settings.global_shortcut = true)
+                {
+                    desktop::unregister_global_shortcut(SHORTCUT);
+                    self.shortcut.set(Some(false));
+                    return;
+                }
+                self.shortcut.set(Some(enabled));
+                if !enabled {
+                    self.notice
+                        .set("Global shortcut unavailable or already in use".into());
+                }
+            });
+        });
+    }
+
+    fn toggle_shortcut(self) {
+        if !self.preferences.get_untracked().global_shortcut {
+            self.enable_shortcut();
+        } else if self.save(|settings| settings.global_shortcut = false) {
+            desktop::unregister_global_shortcut(SHORTCUT);
+            self.shortcut.set(Some(false));
+        }
+    }
+
+    #[cfg(unix)]
+    fn copy_address(self) {
+        let uri = self
+            .options
+            .with(|o| o.local.phone_address(&(o.ssh_target)()));
+        self.root.run(move || {
+            spawn(async move {
+                let text = match uri {
+                    Ok(uri) => match set_clipboard(uri).await {
+                        ClipboardWrite::Failed => "Clipboard unavailable".into(),
+                        _ => "Rex SSH address copied".into(),
+                    },
+                    Err(e) => e.message,
+                };
+                self.notice.set(text);
+            });
+        });
+    }
+
+    fn render(self) {
+        let status = self.status.get();
+        let busy = self.busy.get();
+        let running = match &status {
+            Some(Ok(Some(server))) => Some(server),
+            _ => None,
+        };
+        let title = match &status {
+            None => "Checking local server…".into(),
+            Some(Ok(None)) => "Local server stopped".into(),
+            Some(Ok(Some(s))) => format!("mpx {} running · {}", s.version, sessions(s.sessions)),
+            Some(Err(_)) => "Local server unavailable".into(),
+        };
+        let mut items = vec![MenuItem::new(&title).disabled(true)];
+        if let Some(Err(error)) = status.as_ref() {
+            items.push(MenuItem::new(short(error)).disabled(true));
+        }
+        let notice = self.notice.get();
+        if !notice.is_empty() {
+            items.push(MenuItem::new(short(&notice)).disabled(true));
+        }
+        items.push(MenuItem::separator());
+        items.push(MenuItem::new("Open Workspace").on_select(move || self.show()));
+        if let Some(server) = running {
+            #[cfg(unix)]
+            items
+                .push(MenuItem::new("Copy Rex SSH Address").on_select(move || self.copy_address()));
+            let expected = server.clone();
+            let confirm = match expected.sessions {
+                0 => "Disconnect Clients and Stop".into(),
+                n => format!("Stop and End {}", sessions(n)),
+            };
+            items.push(
+                MenuItem::submenu(
+                    "Stop Local Server",
+                    [
+                        MenuItem::new("Disconnects all devices").disabled(true),
+                        MenuItem::new(confirm)
+                            .destructive(true)
+                            .on_select(move || self.run(Request::Stop(expected.clone()))),
+                    ],
+                )
+                .disabled(busy),
+            );
+        } else if matches!(status, Some(Ok(None))) {
+            items.push(
+                MenuItem::new("Start Local Server")
+                    .disabled(busy)
+                    .on_select(move || self.run(Request::Start)),
+            );
+        }
+        items.push(
+            MenuItem::new("Refresh Status")
+                .disabled(busy)
+                .on_select(move || self.refresh()),
+        );
+        items.push(MenuItem::separator());
+        let login = self.login.get();
+        items.push(
+            MenuItem::new("Start at Login")
+                .disabled(login.is_none())
+                .checked(login.unwrap_or_default())
+                .on_select(move || self.toggle_login(login != Some(true))),
+        );
+        let background = if cfg!(target_os = "macos") {
+            "Start in Menu Bar"
+        } else {
+            "Start in Tray"
+        };
+        let preferences = self.preferences.get();
+        items.push(
+            MenuItem::new(background)
+                .checked(preferences.start_hidden)
+                .on_select(move || {
+                    self.save(|s| s.start_hidden = !s.start_hidden);
+                }),
+        );
+        let shortcut = if cfg!(target_os = "macos") {
+            "Global Shortcut · ⌃⌘M"
+        } else {
+            "Global Shortcut · Ctrl+Alt+M"
+        };
+        items.push(
+            MenuItem::new(shortcut)
+                .checked(preferences.global_shortcut)
+                .disabled(self.shortcut.get().is_none())
+                .on_select(move || self.toggle_shortcut()),
+        );
+        items.push(MenuItem::separator());
+        items.push(MenuItem::new("Quit mpx").on_select(desktop::quit));
+        desktop::set_tray(
+            desktop::tray()
+                .icon(icon(running.is_some()))
+                .tooltip(if running.is_some() {
+                    title
+                } else {
+                    format!("mpx · {title}")
+                })
+                .menu(items),
+        );
+    }
+}
+
+fn short(message: &str) -> String {
+    message
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .take(90)
+        .collect()
+}
+
+fn sessions(count: u64) -> String {
+    format!("{count} session{}", if count == 1 { "" } else { "s" })
+}
+
+// The split terminal doubles as a status indicator. An open circle remains
+// distinguishable from the solid one in a monochrome macOS menu bar.
+fn icon(running: bool) -> ImageSrc {
+    let fill = if running { "#77dfc0" } else { "none" };
+    ImageSrc::svg_markup(&format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#77dfc0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+        <path d="M13 20H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v6M14 4v9M6 9l3 3-3 3"/>
+        <circle cx="19" cy="18" r="3" fill="{fill}"/></svg>"##
+    ))
+}

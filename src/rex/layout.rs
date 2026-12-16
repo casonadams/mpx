@@ -26,6 +26,14 @@ pub struct NewBlock {
 }
 
 pub fn border(p: &Value) -> Result<(Direction, f32)> {
+    parse_border(p, false)
+}
+
+pub(super) fn split_border(p: &Value) -> Result<(Direction, f32)> {
+    parse_border(p, true)
+}
+
+fn parse_border(p: &Value, creating: bool) -> Result<(Direction, f32)> {
     let direction = match required(p, "direction")? {
         "horizontal" => Direction::Horizontal,
         "vertical" => Direction::Vertical,
@@ -33,6 +41,8 @@ pub fn border(p: &Value) -> Result<(Direction, f32)> {
     };
     let ratio = match p.get("ratio") {
         None | Some(Value::Null) => 0.5,
+        // Rex also accepts an explicitly zero ratio when creating a split.
+        Some(value) if creating && value.as_f64() == Some(0.) => 0.5,
         Some(value) => value.as_f64().unwrap_or_default() as f32,
     };
     if !(ratio > 0. && ratio < 1.) {

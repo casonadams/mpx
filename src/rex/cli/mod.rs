@@ -64,8 +64,10 @@ pub fn arguments(argv: &[String]) -> Option<&[String]> {
     }
 }
 
-pub(crate) async fn main(args: &[String], rex: bool) -> i32 {
-    match run(args, rex).await {
+pub(crate) type GuiLauncher<'a> = &'a mut dyn FnMut(Args) -> Result<i32>;
+
+pub(crate) async fn main(args: &[String], rex: bool, gui: GuiLauncher<'_>) -> i32 {
+    match run(args, rex, gui).await {
         Ok(code) => code,
         Err(e) => {
             eprintln!("Error: {e}");
@@ -79,7 +81,7 @@ pub(crate) async fn main(args: &[String], rex: bool) -> i32 {
     }
 }
 
-async fn run(args: &[String], rex: bool) -> Result<i32> {
+async fn run(args: &[String], rex: bool, gui: GuiLauncher<'_>) -> Result<i32> {
     let mut a = Args::parse(args)?;
     a.rex = rex;
     if a.get("autostart").is_none() && std::env::var("REX_AUTOSTART").as_deref() == Ok("0") {
@@ -126,7 +128,7 @@ async fn run(args: &[String], rex: bool) -> Result<i32> {
         if a.word(0) == "tui" {
             return super::tui::run(&a).await;
         }
-        return desktop(&a, &std::env::current_exe()?);
+        return gui(a);
     }
     if a.word(0) == "cp" {
         return copy::run(a).await;
@@ -226,6 +228,12 @@ async fn status(a: &Args, c: &mut Control, connected: &Endpoint) -> Result<i32> 
         pretty(&s)?;
     } else {
         print!("{}", output::status(&s, None));
+        #[cfg(unix)]
+        if connected.is_local_listener(&s)
+            && let Ok(uri) = connected.phone_address(&super::remote::local_ssh_target())
+        {
+            println!("Rex over SSH: {uri}");
+        }
     }
     Ok(0)
 }

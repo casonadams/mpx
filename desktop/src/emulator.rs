@@ -50,18 +50,25 @@ struct Surface {
     bell: bool,
 }
 
-fn color(c: Color) -> TerminalColor {
-    match c {
-        Color::Rgb(r, g, b) => TerminalColor::Rgb(r, g, b),
-        Color::Indexed(n) => TerminalColor::Indexed(n),
-        named => TerminalColor::Indexed(named.named_slot().unwrap_or(7)),
+fn color(c: Color, palette: &crate::theme::Palette) -> TerminalColor {
+    let slot = match c {
+        Color::Rgb(r, g, b) => return TerminalColor::Rgb(r, g, b),
+        Color::Indexed(n) => n,
+        named => named.named_slot().unwrap_or(7),
+    };
+    match palette.ansi.get(usize::from(slot)) {
+        Some(rgb) => {
+            let [_, r, g, b] = rgb.to_be_bytes();
+            TerminalColor::Rgb(r, g, b)
+        }
+        None => TerminalColor::Indexed(slot),
     }
 }
 
-fn style(cell: CellStyle) -> TerminalStyle {
+fn style(cell: CellStyle, palette: &crate::theme::Palette) -> TerminalStyle {
     let mut s = TerminalStyle::default();
-    s.fg = cell.fg.map(color);
-    s.bg = cell.bg.map(color);
+    s.fg = cell.fg.map(|c| color(c, palette));
+    s.bg = cell.bg.map(|c| color(c, palette));
     s.bold = cell.bold;
     s.dim = cell.faint;
     s.italic = cell.italic;
@@ -97,6 +104,7 @@ impl TerminalEmulator for Surface {
             return TerminalLine::default();
         };
         let colors = terminal.screen().color_overrides();
+        let palette = crate::theme::current();
         let mut runs: Vec<TerminalRun> = Vec::new();
         let mut previous = None;
         for cell in cells.iter() {
@@ -106,7 +114,7 @@ impl TerminalEmulator for Surface {
             if previous != Some(cell.style) {
                 previous = Some(cell.style);
                 let resolved = colors.map_or(cell.style, |c| c.style(cell.style));
-                runs.push(TerminalRun::new(String::new(), style(resolved)));
+                runs.push(TerminalRun::new(String::new(), style(resolved, palette)));
             }
             if let Some(run) = runs.last_mut() {
                 cell.push_text(&mut run.text)

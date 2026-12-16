@@ -144,12 +144,14 @@ pub(super) fn place(
             if !(ratio > 0. && ratio < 1.) {
                 return Err("invalid split ratio".into());
             }
-            let root = workspace
+            let window = workspace
                 .windows
                 .iter_mut()
                 .find(|w| w.contains(&first) && w.contains(&last))
-                .and_then(|w| w.root.as_mut())
                 .ok_or("split anchor disappeared")?;
+            // A split must reveal both sides even when focus stays put.
+            window.zoomed = false;
+            let root = window.root.as_mut().ok_or("split anchor disappeared")?;
             let anchor = common_ancestor(root, &first, &last);
             let mut old = anchor.clone();
             let mut new = tree;

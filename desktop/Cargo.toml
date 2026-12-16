@@ -5,13 +5,30 @@ edition = "2024"
 rust-version = "1.97"
 license = "Apache-2.0"
 publish = false
+default-run = "mpx-gui"
 
 [workspace]
 
+[profile.release]
+strip = "symbols"
+
+[features]
+portable = []
+
+[[bin]]
+name = "mpx"
+path = "src/portable.rs"
+required-features = ["portable"]
+
 [dependencies]
+fontdb = "0.24"
 mpx = { path = ".." }
 nsh-core = "=0.8.1"
 nsh-base = { version = "=0.8.1", default-features = false, features = ["term"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+skrifa = { version = "0.44", default-features = false, features = ["std"] }
+tempfile = "3.17"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -19,6 +36,7 @@ nsh-platform-linux = { version = "=0.8.1", default-features = false, features = 
 
 [target.'cfg(target_os = "macos")'.dependencies]
 nsh-platform-macos = { version = "=0.8.1", default-features = false, features = ["term", "svg"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSDictionary", "NSString", "NSUserDefaults", "NSValue"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 nsh-platform-windows = { version = "=0.8.1", default-features = false, features = ["term", "svg"] }
@@ -26,11 +44,9 @@ nsh-platform-windows = { version = "=0.8.1", default-features = false, features 
 # Keep the headless driver and the alternative terminal renderer out of the app.
 [dev-dependencies]
 nsh-testing = { version = "=0.8.1", default-features = false }
-tempfile = "3.17"
 nsh-platform-tui = { version = "=0.8.1", default-features = false }
 nsh-engine = { version = "=0.8.1", default-features = false }
 ratatui-core = "0.1.2"
-serde_json = "1"
 
 [[bench]]
 name = "tui"

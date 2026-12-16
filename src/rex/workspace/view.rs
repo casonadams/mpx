@@ -80,6 +80,8 @@ pub struct Board {
     pub activity: String,
     pub shortcuts: std::sync::Arc<super::Shortcuts>,
     pub identity: Identity,
+    /// The connected local socket, verified against this server's listeners.
+    pub local_listener: Option<super::Endpoint>,
     pub client: String,
     pub sessions: Vec<Item>,
     pub windows: Vec<Item>,
@@ -193,6 +195,7 @@ impl Board {
                 session: identifier(view, "session_id")?,
             },
             shortcuts: self.shortcuts.clone(),
+            local_listener: self.local_listener.clone(),
             client: self.client.clone(),
             sessions: self.sessions.clone(),
             windows: items(&view["windows"], "window_id")?,
@@ -358,5 +361,33 @@ impl Board {
             self.revision = 0;
         }
         Ok(())
+    }
+
+    /// After queuing a pointer focus, target the next edit immediately.
+    /// The next server view replaces this preview, including layer order.
+    pub fn preview_focus(&mut self, id: &str) {
+        let Some(target) = self.panes.iter().find(|p| p.item.id == id) else {
+            return;
+        };
+        let layer = target.layer;
+        for pane in &mut self.panes {
+            pane.focused = pane.item.id == id;
+        }
+        for (index, item) in self.layers.iter_mut().enumerate() {
+            item.focused = layer == Some(index);
+        }
+        // Each postorder divider represents its subtree by its first
+        // leaf. Walk the focused branch up, clearing all other branches.
+        let mut child = id;
+        for divider in &mut self.dividers {
+            divider.focused_before = if child == divider.before {
+                Some(true)
+            } else if child == divider.after {
+                child = &divider.before;
+                Some(false)
+            } else {
+                None
+            };
+        }
     }
 }

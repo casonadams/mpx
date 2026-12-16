@@ -150,7 +150,33 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev
 
       - name: Build NSH desktop
-        run: cargo build --locked --release --manifest-path desktop/Cargo.toml --target ${{ matrix.target }}
+        run: cargo build --locked --release --manifest-path desktop/Cargo.toml --features portable --bins --target ${{ matrix.target }}
+
+      # The login item belongs to the app bundle. Use the CLI for the
+      # runner's CPU and build the app for the release target's CPU.
+      - name: Package macOS login item
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          tool="$(mktemp -d)"
+          host="$(uname -m)"
+          case "$host" in
+            arm64) digest=9ecbf28fb7ecca8793c07adda622df5aaed51bf16bdd148c98738750f2f12c55 ;;
+            x86_64) digest=a33ea6be3e9bfbdc15506d17cd7502d9b95a8c6df77be1808e84311c09f59b6d ;;
+            *) exit 1 ;;
+          esac
+          curl --fail --location --retry 3 -o "$tool/nsh.tar.gz" "https://github.com/longbridge/nsh/releases/download/v0.8.1/nsh-macos-$host.tar.gz"
+          echo "$digest  $tool/nsh.tar.gz" | shasum -a 256 -c -
+          tar xzf "$tool/nsh.tar.gz" -C "$tool"
+          nsh="$(find "$tool" -type f -path '*/bin/nsh' -print -quit)"
+          case "${{ matrix.target }}" in
+            aarch64-*) arch=arm64 ;;
+            x86_64-*) arch=x86_64 ;;
+            *) exit 1 ;;
+          esac
+          "$nsh" package desktop --target macos --arch "$arch" --out target/desktop
+          codesign --verify --strict --deep target/desktop/mpx.app
+          lipo target/desktop/mpx.app/Contents/MacOS/mpx -verify_arch "$arch"
 
       - name: Package and upload
         if: runner.os != 'Windows'
@@ -167,9 +193,16 @@ jobs:
           install -m 755 "target/${{ matrix.target }}/release/rex" "$package_dir/rex"
           tar czf "$server.tar.gz" -C "$package_dir" mpx rex
           workspace="mpx-workspace-${version}-${{ matrix.target }}"
-          install -m 755 "desktop/target/${{ matrix.target }}/release/mpx-gui" "$package_dir/mpx-gui"
-          tar czf "$workspace.tar.gz" -C "$package_dir" mpx rex mpx-gui
-          gh release upload "$TAG" "$name.tar.gz" "$server.tar.gz" "$workspace.tar.gz" --clobber
+          if [ "$RUNNER_OS" = macOS ]; then
+            ln -s mpx.app/Contents/MacOS/mpx "$package_dir/mpx-gui"
+            tar czf "$workspace.tar.gz" -C "$package_dir" mpx rex mpx-gui -C "$GITHUB_WORKSPACE/target/desktop" mpx.app
+          else
+            install -m 755 "desktop/target/${{ matrix.target }}/release/mpx-gui" "$package_dir/mpx-gui"
+            tar czf "$workspace.tar.gz" -C "$package_dir" mpx rex mpx-gui
+          fi
+          portable="mpx-portable-${version}-${{ matrix.target }}"
+          tar czf "$portable.tar.gz" -C "desktop/target/${{ matrix.target }}/release" mpx
+          gh release upload "$TAG" "$name.tar.gz" "$server.tar.gz" "$workspace.tar.gz" "$portable.tar.gz" --clobber
 
       - name: Build and upload Linux .deb and .rpm packages
         if: runner.os == 'Linux'
@@ -251,7 +284,9 @@ jobs:
             "desktop/target/${{ matrix.target }}/release/mpx-gui.exe"
           )
           Compress-Archive -Path $files -DestinationPath "$workspace.zip"
-          gh release upload $env:TAG "$name.zip" "$workspace.zip" --clobber
+          $portable = "mpx-portable-$version-${{ matrix.target }}"
+          Compress-Archive -Path "desktop/target/${{ matrix.target }}/release/mpx.exe" -DestinationPath "$portable.zip"
+          gh release upload $env:TAG "$name.zip" "$workspace.zip" "$portable.zip" --clobber
 
   checksums:
     name: "Generate SHA256SUMS"

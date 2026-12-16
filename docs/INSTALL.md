@@ -15,10 +15,15 @@ Choose an archive from a release that includes the shared workspace. Verify its 
 | `mpx-<version>-<target>` | `mpx` for the CLI, TUI and server | macOS, Linux, Windows |
 | `mpx-server-<version>-<target>` | `mpx` and the `rex` command used by SSH clients | macOS, Linux |
 | `mpx-workspace-<version>-<target>` | `mpx`, `rex` and the NSH desktop app `mpx-gui` | macOS, Linux, Windows |
+| `mpx-portable-<version>-<target>` | A single `mpx` with the desktop, CLI, TUI and server | macOS, Linux, Windows |
 
-Use `.tar.gz` on macOS and Linux or `.zip` on Windows. Keep `mpx` and `mpx-gui` together for desktop use. Only the Linux GUI needs GTK 4.14 or newer.
+Use `.tar.gz` on macOS and Linux or `.zip` on Windows. Keep the workspace archive's `mpx` and `mpx-gui` together. The portable build runs `mpx gui` directly. On Linux, GTK 4.14 or newer is required for `mpx-gui` and for every invocation of the portable build. The CLI and server archives work on headless systems.
 
-On Linux, check `uname -m` on the host to choose `aarch64` or `x86_64`. Both GNU/Linux builds use glibc. Only put the bundled `rex` command on the PATH of an account where you want the [Rex SSH connection](REX.md#connect-the-rex-mobile-app-over-ssh) to reach mpx. Do not overwrite an existing Rex install.
+For [Start at Login](DESKTOP.md#start-at-login), use the workspace archive. On macOS it includes `mpx.app` and `mpx-gui` links to its executable. Keep the app with that link or move the app to `/Applications`, where `mpx gui` can find it by name. On Linux and Windows use the desktop launcher. The portable executable starts in command-line mode when invoked without arguments. It does not install a separate `rex` command for SSH.
+
+On Linux, check `uname -m` on the host to choose `aarch64` or `x86_64`. Both GNU/Linux builds use glibc.
+
+For [Rex on iOS](REX.md#connect-the-rex-mobile-app-over-ssh), start mpx and copy the full SSH address from `mpx server status` or **Connect phone**. The socket path selects the running server. Only put the bundled `rex` command on the SSH login's PATH if you want connections without a socket path to find mpx by default. Keep any existing Rex installation intact.
 
 ## Package Managers
 

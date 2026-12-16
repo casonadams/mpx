@@ -30,13 +30,25 @@ pub use windows::{
 /// Process entry point behind the `mpx` binary: tracing, clap parsing and dispatch.
 /// Returns the process exit code.
 pub fn main_entry(argv: Vec<String>) -> i32 {
+    main_entry_with_gui(argv, |args| {
+        crate::rex::cli::desktop(&args, &std::env::current_exe()?)
+    })
+}
+
+/// Share command parsing, account routing, and exit codes with a native
+/// executable that can open a workspace itself. The launcher may retain
+/// the parsed arguments and start its main loop after Tokio has exited.
+pub fn main_entry_with_gui(
+    argv: Vec<String>,
+    mut gui: impl FnMut(crate::rex::cli::Args) -> Result<i32, crate::rex::Error>,
+) -> i32 {
     // One thread: mpx's work is actors passing messages, and with a worker pool every message
     // between them became a cross-thread wakeup. A flood cost the daemon and the TUI 40% more CPU.
     match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
     {
-        Ok(runtime) => runtime.block_on(entry(argv)),
+        Ok(runtime) => runtime.block_on(entry(argv, &mut gui)),
         Err(e) => {
             eprintln!("{e}");
             1
@@ -67,17 +79,17 @@ fn init_tracing(verbose: bool, log: Option<SessionLog>) {
         .try_init();
 }
 
-async fn entry(mut argv: Vec<String>) -> i32 {
+async fn entry(mut argv: Vec<String>, gui: crate::rex::cli::GuiLauncher<'_>) -> i32 {
     if crate::rex::cli::browser(&argv) {
         argv.insert(1, "open".into());
-        return crate::rex::cli::main(&argv[1..], true).await;
+        return crate::rex::cli::main(&argv[1..], true, gui).await;
     }
     if let Some(args) = crate::rex::cli::arguments(&argv) {
         let rex = argv.get(1).is_some_and(|s| s == "rex")
             || std::path::Path::new(&argv[0])
                 .file_stem()
                 .is_some_and(|name| name.eq_ignore_ascii_case("rex"));
-        return crate::rex::cli::main(args, rex).await;
+        return crate::rex::cli::main(args, rex, gui).await;
     }
     let cli = match Cli::parse_process(argv) {
         Ok(cli) => cli,

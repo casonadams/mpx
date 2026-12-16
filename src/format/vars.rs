@@ -11,7 +11,7 @@ pub const DEFAULT_BUFFER_FORMAT: &str =
     "#{buffer_name}: #{buffer_size} bytes: \"#{buffer_sample}\"";
 
 /// Machine host name, empty when it cannot be read.
-fn host_name() -> String {
+pub(crate) fn host_name() -> String {
     #[cfg(unix)]
     {
         let mut buf = [0u8; 256];

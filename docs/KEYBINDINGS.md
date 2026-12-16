@@ -258,7 +258,13 @@ A [Lua action](CONFIG.md#ask-for-input-from-a-lua-action) can prompt in both cli
 
 ### Native desktop
 
-Click a pane to focus it. Drag a divider to resize. Choose **New floating terminal** in the palette, then drag the cross in its header to move the layer or its lower right grip to resize it. The outline previews the change. Releasing the pointer sends one update for the whole layer, including its splits. For keyboard control, search the command palette for **Grow pane** and choose a direction. Each step moves the nearest divider by 5% of the terminal area. The command palette searches sessions, windows, visible panes, hosts and actions. Use **Swap with next pane** or **Swap with previous pane** in a tiled split. **Move window left** and **Move window right** reorder the current tab. Choose **Next window** or **Previous window** to switch tabs. The palette also offers rename, floating panes, restore, text size and fitting the terminal to this device.
+Click a terminal body or its title to focus that pane. Open [Themes & panes](DESKTOP.md#themes-and-panes) to enable **Focus follows mouse**, dim inactive panes or turn automatic balancing off. **Balance panes** in the palette restores even spacing in the focused layer, including dividers you moved manually.
+
+Choose **Terminal font** in the sidebar or **Change terminal font** in the command palette. Search by family name, use ↑ and ↓ to preview a match, and use − and + to change the size. Press Enter or **Apply** to save, or Esc to cancel. **Reset** followed by **Apply** restores system monospace at 14 pt. **Larger text** and **Smaller text** in the palette save the size and keep the selected family.
+
+Use **Connect phone** in the sidebar or **Connect phone over SSH** in the palette to copy the [Rex address](REX.md#connect-the-rex-mobile-app-over-ssh) for the local workspace.
+
+Drag a divider to resize. Choose **New floating terminal** in the palette, then drag the cross in its header to move the layer or its lower right grip to resize it. The outline previews the change. Releasing the pointer sends one update for the whole layer, including its splits. For keyboard control, search the command palette for **Grow pane** and choose a direction. Each step moves the nearest divider by 5% of the terminal area. The command palette searches sessions, windows, visible panes, hosts and actions. Use **Swap with next pane** or **Swap with previous pane** in a tiled split. **Move window left** and **Move window right** reorder the current tab. Choose **Next window** or **Previous window** to switch tabs. The palette also offers rename, floating panes, restore, text size and fitting the terminal to this device.
 
 The terminal sends clicks, drags and wheel input to programs that enable mouse reporting. Other panes keep native selection and scrollback. To select text in a mouse-enabled program, choose **Use mouse for local selection** in the command palette. Choose **Send mouse input to programs** to switch back. This preference lasts until you close the window.
 
@@ -269,6 +275,11 @@ Find searches the focused pane’s text and scrollback as they were when you ope
 | Action | macOS | Linux / Windows |
 | --- | --- | --- |
 | Command palette | Cmd-P or Cmd-K | Ctrl-Shift-P |
+| Show or hide workspace from any app (enable [Global Shortcut](DESKTOP.md#bring-the-workspace-forward) in the tray) | Ctrl-Cmd-M | Ctrl-Alt-M |
+| Themes & panes | `Cmd-,` | `Ctrl-Shift-,` |
+| Move through palette or font results | ↑ / ↓ or Ctrl-K / Ctrl-J | ↑ / ↓ or Ctrl-K / Ctrl-J |
+| Larger / smaller terminal text | `Cmd-=` or `Cmd-+` / `Cmd--` | `Ctrl-Shift-=` / `Ctrl-Shift--` |
+| Reset size to 14 pt, keep the family | Cmd-0 | Ctrl-Shift-0 |
 | Find in scrollback | Cmd-F | Ctrl-Shift-F |
 | New session / window | Cmd-N / Cmd-T | Ctrl-Shift-N / Ctrl-Shift-T |
 | Split right / below | Cmd-D / Cmd-Shift-D | Ctrl-Shift-D / Ctrl-Shift-E |

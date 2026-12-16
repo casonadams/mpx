@@ -313,3 +313,54 @@ async fn arranging_panes_and_windows_keeps_the_focused_shell_alive() {
         server.finish().await;
     }).await.unwrap();
 }
+
+#[tokio::test]
+async fn a_phone_split_with_the_default_ratio_unzooms_even_without_moving_focus() {
+    timeout(LIMIT, async {
+        let dir = temp();
+        let server = Server::start(dir.path(), false).await;
+        let mut c = server.control().await;
+        let (sid, _, left) = create(&mut c).await;
+        let session = json!({"session_id":sid});
+        c.call("session.attach", session.clone()).await.unwrap();
+        c.call(
+            "session.zoom_block",
+            json!({"session_id":sid,"block_id":left,"zoom":true}),
+        )
+        .await
+        .unwrap();
+        let zoomed = c.call("session.view", session.clone()).await.unwrap();
+        assert_eq!(zoomed["windows"][0]["zoomed_block_id"], left);
+        let right = c
+            .call(
+                "session.new_split",
+                json!({
+                    "session_id":sid,"anchor_id":left,"direction":"horizontal",
+                    "side":"after","ratio":0,"layout":cat(),"focus":false
+                }),
+            )
+            .await
+            .unwrap();
+        let view = c.call("session.view", session).await.unwrap();
+        let window = &view["windows"][0];
+        assert!(window["zoomed_block_id"].is_null());
+        assert_eq!(window["focused_block_id"], left);
+        let split = &window["layers"][0]["layout"]["split"];
+        assert_eq!(split["ratio"], 0.5);
+        assert_eq!(split["after"]["block_id"], right["block_ids"][0]);
+        let bad = c
+            .call(
+                "session.resize_pane",
+                json!({
+                    "session_id":sid,"before_block_id":left,"after_block_id":right["block_ids"][0],
+                    "direction":"horizontal","ratio":0
+                }),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(bad.status, 400);
+        server.finish().await;
+    })
+    .await
+    .unwrap();
+}

@@ -1,5 +1,40 @@
 use super::*;
 
+#[test]
+fn embedded_desktop_obeys_the_same_route_and_rejects_incomplete_targets() {
+    use mpx::cli::main_entry_with_gui;
+    use rex::{remote::Endpoint, workspace::Launch};
+    let argv = [
+        "mpx",
+        "-S",
+        "studio",
+        "gui",
+        "work $HOME",
+        "--autostart=false",
+    ];
+    let code = main_entry_with_gui(argv.map(String::from).to_vec(), |args| {
+        let launch = Launch::new(
+            &args,
+            Endpoint::Local("local".into()),
+            Some("fallback"),
+            true,
+        )?;
+        assert_eq!(launch.host, "studio");
+        assert_eq!(launch.session.as_deref(), Some("work $HOME"));
+        assert!(!launch.autostart);
+        Ok(23)
+    });
+    assert_eq!(code, 23);
+
+    let argv = ["mpx", "gui", "--autostart=false", "-S"];
+    assert_eq!(
+        main_entry_with_gui(argv.map(String::from).to_vec(), |_| panic!(
+            "invalid GUI target"
+        )),
+        2
+    );
+}
+
 #[tokio::test]
 async fn rex_hosts_and_the_account_server_api_share_a_single_directory() {
     timeout(LIMIT, async {

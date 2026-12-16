@@ -10,6 +10,10 @@ mpx [OPTIONS] [COMMAND]
 
 Use [the server, desktop and SSH guide](REX.md) for `mpx server`, `mpx tui`, `mpx gui`, `mpx hosts` and Rex-compatible scripts. Prefix an overlapping command with `mpx rex` or use `mpx -S HOST` for the Rex grammar. For instance, `mpx rex run -s dev --wait -- cargo check` runs in a shared session. `mpx api list`, `mpx api describe METHOD` and `mpx api call METHOD JSON` expose the server interface. Use `mpx events` to follow events and `mpx cp` for file transfer.
 
+On macOS and Linux, `mpx server start` and `mpx server status` print a **Rex over SSH** address for a local server listening on a compatible Unix socket. Use the complete address in [Rex on iOS](REX.md#connect-the-rex-mobile-app-over-ssh). The suggested login and hostname can be edited for your network. The JSON output is unchanged.
+
+The [portable build](INSTALL.md#native-desktop-and-ssh-server) opens `mpx gui` in the same executable. The regular CLI looks for the desktop launcher. Both accept `mpx -S HOST gui SESSION` and `mpx gui -s SESSION --autostart=false`. Closing a workspace window leaves the [tray menu](DESKTOP.md) available. **Quit mpx** exits the app and returns to the invoking terminal.
+
 Use `mpx hosts` to manage offline profiles for both clients. `rex hosts` manages the local server's account directory. Run `mpx rex gui -S NAME` or `mpx rex tui -S NAME` to look up a host there if no device profile matches. See [host selection](REX.md#manage-hosts-from-mpx) for how `-S` uses the two lists.
 
 For scripts, `--json` and `-q` are mutually exclusive. Quiet listings print full IDs. Use `-A` with `block ls` and `window ls`, or `--all` with `events` and `client ls`. To list block IDs for a particular window, use `mpx block ls -A -s dev -w Shell -q`. To send a shortcut, use `mpx send-key -s dev -b tests ctrl+c`. The [key name guide](REX.md#terminal-settings-and-events) covers modifiers, literal plus signs and key releases. See [API targets and exit codes](REX.md#server-and-command-line). To request a download on an attached desktop, use [`mpx open -C CLIENT FILE`](REX.md#open-a-link-in-an-app).

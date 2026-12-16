@@ -33,7 +33,56 @@ pub enum Endpoint {
     Ssh(String),
 }
 
+/// A suggested login for this machine. The phone may need a different
+/// hostname or port, for example when connecting through a VPN.
+#[cfg(unix)]
+pub fn local_ssh_target() -> String {
+    let host = crate::format::host_name();
+    // SAFETY: getuid takes no arguments and always returns the caller's uid.
+    match super::terminal::process::username(unsafe { libc::getuid() }) {
+        Some(user) => format!("{user}@{host}"),
+        None => host,
+    }
+}
+
 impl Endpoint {
+    /// A local tunnel can also be a Unix socket. Only share a path which
+    /// the connected server confirms is one of its own listeners.
+    pub fn is_local_listener(&self, status: &Value) -> bool {
+        if !matches!(self, Self::Local(_)) {
+            return false;
+        }
+        let uri = self.uri();
+        status["listeners"]
+            .as_array()
+            .is_some_and(|listeners| listeners.iter().any(|l| l["endpoint"] == uri))
+    }
+
+    /// Pin Rex to this Unix socket. With only a hostname, the SSH login's
+    /// default rex command can select or start a different server.
+    pub fn phone_address(&self, target: &str) -> Result<String> {
+        let Self::Local(socket) = self else {
+            return Err(Error::bad("Use the socket on the SSH host"));
+        };
+        if !socket.starts_with('/')
+            || socket.len() < 2
+            || socket.ends_with('/')
+            || socket.split('/').any(|part| matches!(part, "." | ".."))
+        {
+            return Err(Error::bad(
+                "A Unix socket with an absolute path is required",
+            ));
+        }
+        let target = target.trim();
+        let target = target.strip_prefix("ssh://").unwrap_or(target);
+        if target.contains('/') {
+            return Err(Error::bad("Enter the SSH login and host without a path"));
+        }
+        let uri = format!("ssh://{target}{socket}");
+        destination(&uri)?;
+        Ok(uri)
+    }
+
     /// An address given directly on the command line, or None for a saved name.
     pub fn direct(s: &str) -> Result<Option<Self>> {
         if s.contains("://") || Path::new(s).is_absolute() {

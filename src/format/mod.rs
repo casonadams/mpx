@@ -10,6 +10,8 @@ pub(crate) use expand::backslash_escape;
 pub use expand::{expand, expand_with};
 pub use time::utc_offset_secs;
 pub(crate) use vars::WindowFlags;
+#[cfg(unix)]
+pub(crate) use vars::host_name;
 pub use vars::{
     DEFAULT_BUFFER_FORMAT, buffer_sample, buffer_vars, client_vars, pane_vars, pane_view,
     session_vars,

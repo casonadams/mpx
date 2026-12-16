@@ -1,7 +1,7 @@
 //! A layer can span several panes. Preview its outer boundary, preserving
 //! terminal dimensions until the user finishes the drag.
 use super::{Placement, Ui};
-use crate::controls::{ACCENT, HOVER, MUTED, icon};
+use crate::controls::{ACCENT, HOVER, MUTED, icon, paint};
 use mpx::rex::workspace::{Edit, Layer};
 use nsh_core::{Cursor, PointerEvents, prelude::*};
 
@@ -34,7 +34,7 @@ impl Handles {
                     .h(move || at(3))
                     .rounded(px(6.))
                     .border_2()
-                    .border_color(rgb(ACCENT))
+                    .border_color(paint(ACCENT))
             },
         )
     }
@@ -106,7 +106,7 @@ impl Handles {
                     .items_center()
                     .justify_center()
                     .rounded(px(4.))
-                    .hover(|s| s.bg(rgb(HOVER)))
+                    .hover(|s| s.bg(paint(HOVER)))
                     .claim_touches(TouchClaim::on_start())
                     .keep_touches(true)
                     .on_responder_grant(move |_: &ResponderEvent| {

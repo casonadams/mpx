@@ -11,6 +11,35 @@ use tokio_tungstenite::{
 };
 
 const DATA: &str = "rex.data.terminal.v1";
+
+#[tokio::test]
+async fn server_status_gives_the_phone_a_route_to_the_live_session_without_changing_ssh_json() {
+    timeout(LIMIT, async {
+        let fx = Fixture::start().await;
+        let session = fx.create_session().await;
+        let info = fx.json(&["__internal", "autostart-status"]).await;
+        assert_eq!(info["endpoint"], fx.ep);
+        for verb in ["status", "start"] {
+            let output = fx.run(&["server", verb], 0).await;
+            let address = output
+                .lines()
+                .find_map(|s| s.strip_prefix("Rex over SSH: ssh://"))
+                .expect("phone address");
+            let (login, path) = address.split_once('/').unwrap();
+            assert!(!login.is_empty());
+            let socket = format!("unix:///{path}");
+            assert_eq!(socket, fx.ep);
+            let list = fx.json(&["-S", &socket, "ls", "--json"]).await;
+            assert_eq!(list["sessions"][0]["session_id"], session["session_id"]);
+        }
+        let status = fx.json(&["server", "status", "--json"]).await;
+        assert_eq!(status["instance_id"], info["instance_id"]);
+        fx.close().await;
+    })
+    .await
+    .unwrap();
+}
+
 struct Channel {
     child: Child,
     ws: WebSocketStream<tokio::io::Join<ChildStdout, ChildStdin>>,

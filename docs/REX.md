@@ -35,20 +35,37 @@ The [desktop preview](desktop.png) shows Vim and the output from `cargo test --t
 
 The desktop and terminal clients share the workspace model, connection handling, keymap, command palette and VT screen. NSH draws native windows and terminal widgets. The TUI uses mpx's [incremental renderer](BENCHMARKS.md#why-the-terminal-has-its-own-renderer).
 
+For one executable, run `mise run portable` or `cargo build --locked --release --manifest-path desktop/Cargo.toml --features portable --bin mpx`. Run `./desktop/target/release/mpx gui` to open it. Keep the default CLI for headless hosts. See [desktop controls and Rex feature coverage](DESKTOP.md) for system startup, colors, keyboard repeat and split behavior.
+
 On macOS and Linux, `mpx tui` lets a local server draw a single focused pane and handle unbound printable ASCII keys when both processes run the same mpx executable. The TUI takes over for shortcuts, paste and overlays. Other viewers keep working through their own terminal streams. Desktop and SSH connections always use the regular protocol. To keep drawing and input entirely in your TUI, run `MPX_DAEMON_RENDER=0 mpx tui -s dev`.
 
 Press `Ctrl-Space` in `mpx tui`, `Cmd-P` in the macOS app, or `Ctrl-Shift-P` in the Linux and Windows apps. Type **Rename pane** or **Split below** and press Enter. If your terminal captures Ctrl-Space, use Ctrl-b `:palette`. See [keys and mouse controls](KEYBINDINGS.md#shared-workspace-controls).
 
+## Change the desktop terminal font
+
+Open **Terminal font** in the sidebar, or choose **Change terminal font** from the palette. Search installed monospaced families and click one or use ↑ and ↓. Check the preview, adjust the size from 9 to 32 pt, then press Enter or **Apply**. Esc cancels the preview. **Reset** followed by **Apply** restores system monospace at 14 pt.
+
+The font applies to every terminal pane in this window, including SSH panes. The desktop saves the family and size in [desktop preferences](CONFIG.md#desktop-preferences) for the next launch. **Smaller text**, **Larger text** and the [size shortcuts](KEYBINDINGS.md#native-desktop) also save the size. Other devices keep their own fonts.
+
 ## Connect the Rex mobile app over SSH
 
-Use a Unix SSH host and an account you control. Access to this account allows running shell commands and reading session output. Keep the server on its private local socket. No TCP application listener or public port is needed.
+Starting the mpx server creates a private socket on the host. To reach it from iOS, add an SSH host in Rex. The phone needs a route to the host and an SSH login for the account running mpx. Anyone with that access can run commands and read session output. No separate mpx network port or pairing service is needed.
 
-1. Build the first target above on that host or [unpack the binaries](INSTALL.md#native-desktop-and-ssh-server) for its OS and CPU. Make `rex` available to the **noninteractive** SSH login. For side-by-side testing, use a separate account with its own PATH, runtime and state. If that account already has a `rex` command, check which one is selected before proceeding. The link below fails if the destination exists.
-2. In the Rex app's [iOS settings](https://www.superlogical.com/rex/docs/reference/ios-settings), generate or import an SSH key. Authorize its **public** key for the selected account. Independently verify the SSH host key fingerprint before trusting the host.
-3. Add a remote host in the app using SSH with the login and port for that account, for example `ssh://alice@build.example.org:22`. Select a session or create one. See [Rex remote access](https://www.superlogical.com/rex/docs/linux/remote-access) for how the SSH login finds the server.
-4. [Check the live session](#check-the-live-session) from the phone and a second client using the same account.
+1. On macOS or Linux, [install or build mpx](INSTALL.md#native-desktop-and-ssh-server). Check SSH access for the account. On a Mac, see [Remote Login](https://support.apple.com/guide/mac-help/allow-a-remote-computer-to-access-your-mac-mchlp1066/mac). In [Rex settings on iOS](https://www.superlogical.com/rex/docs/reference/ios-settings), generate or import a key and authorize its **public** key on the host.
+2. Open the local workspace in `mpx gui` and choose **Connect phone** → **Copy address**. With the CLI, run `mpx server start` and copy the **Rex over SSH** address. If you already started the server, including with `mpx server run`, use `mpx server status` in another terminal. For a custom socket, use the same selector, for example `mpx -S unix:///tmp/example/control server status`.
+3. In Rex on the phone, choose [**Add Remote Host**](https://www.superlogical.com/rex/docs/reference/ios-actions). Use the **full** address, for example `ssh://alice@studio.local/tmp/mpx-501/rex/control`. Replace the hostname with a reachable name or IP address if needed. For a different SSH port, use `alice@host:2222` before the path. Keep the path from your own server.
+4. Verify the SSH host key fingerprint before trusting the host. Keep the server running, select a session and [check the live session](#check-the-live-session).
 
-On the SSH host, choose an account whose noninteractive PATH contains `~/.local/bin`. From the checkout, run these commands. If you unpacked an archive, run them from that directory and change `"$PWD/target/release/rex"` to `"$PWD/rex"`.
+### If the phone cannot find the session
+
+- **No Rex server running** — Start the shared server on the SSH host with `mpx server start`. A plain `mpx` terminal can be running while the shared server is stopped. If your installed CLI doesn't recognize `server`, use `./target/release/mpx server start` from the built checkout. Retry the full address it prints. Repeat after a restart if needed.
+- **Host unreachable** — Check the host name, SSH port and network. A `.local` name may only work on the same network. Try a reachable IP address in **Connect phone**.
+- **SSH works but the session list differs** — Compare `mpx rex ls` and `mpx server status` on the host. Check the account and the socket path. A [Rex SSH address](https://www.superlogical.com/rex/docs/linux/remote-access) without a path can launch another server, especially if a different `rex` is on the SSH login's PATH.
+- **Socket or forwarding error** — Confirm the same server is still running. Check with the administrator that the SSH account can [forward to a Unix socket](https://man.openbsd.org/sshd_config#AllowStreamLocalForwarding). Keep the socket private to its owner.
+
+### Optional SSH lookup without a socket path
+
+For connections such as `ssh://alice@build.example.org`, the noninteractive SSH login needs to find the mpx build of `rex`. Use a separate account for side-by-side testing. If `~/.local/bin` is on that account's PATH, run the following from the checkout. With an unpacked server archive, replace `"$PWD/target/release/rex"` with `"$PWD/rex"`. Keep any existing Rex installation intact.
 
 ```sh
 mkdir -p "$HOME/.local/bin"
@@ -56,14 +73,14 @@ ln -s "$PWD/target/release/rex" "$HOME/.local/bin/rex"
 "$HOME/.local/bin/rex" server start --json
 ```
 
-From another machine with approved SSH access, verify command selection **before** starting any sessions. The first command should identify the mpx build. The second should return the same `instance_id` and `endpoint` as the server you started. Replace the example login throughout.
+From a machine with SSH access, check which build is selected and compare the `instance_id` and `endpoint` to the server you started.
 
 ```sh
 ssh -T alice@build.example.org 'command -v rex && rex version'
 ssh -T alice@build.example.org 'rex --autostart=false __internal autostart-status'
 ```
 
-If `rex` resolves to an existing vendor install, that login will reach the vendor server. Use the separate account or set the correct PATH for the SSH login. If the client reports a forwarding failure, check the account's SSH policy with the host administrator. Stock clients may request forwarding to the Unix socket. The mpx client uses `rex __internal dial-stdio` on SSH stdin/stdout. Shell startup output on stdout can corrupt that byte stream.
+The mpx SSH client uses `rex __internal dial-stdio` over SSH stdin/stdout. Shell startup output on stdout can corrupt that byte stream.
 
 ### Check the live session
 
@@ -85,7 +102,7 @@ sh -c '
 - Background the app or change networks for several seconds. The counter should keep advancing on the desktop. After reconnecting, check the process ID and current count, then scroll back to earlier lines.
 - Press Ctrl-C on the phone. At the shell prompt, paste `printf '%s\n' 'café 東京'` and press Enter once. Check for one result line on each screen. Close the phone app and confirm the desktop shell still responds.
 
-If the session is missing, check the login, SSH command path and server instance ID above. If the size stays fixed, check the pane owner with `mpx block call -s SESSION -b BLOCK size` on the host.
+If the session is missing, [check the login and socket](#if-the-phone-cannot-find-the-session). If the size stays fixed, check the pane owner with `mpx block call -s SESSION -b BLOCK size` on the host.
 
 ## Manage hosts from mpx
 
@@ -302,11 +319,13 @@ Two schema details differ. mpx defines the recursive layout anchor once per boot
 
 The Rex 1.0.1 CLI and mpx CLI were each tested against the other server on macOS. In a separate test, the Mac Rex CLI created a session on a Debian 13 ARM64 server over OpenSSH. The Mac mpx TUI attached to that same session, split panes and detached. A simulated phone resized a terminal from 39×60 to 83×20 cells, reconnected both channels and recovered the missing bytes. Removing the test account’s authorized key prevented a new login.
 
+With remote commands disabled on a test SSH host, the Mac Rex CLI found the same session ID using the socket path from `mpx server status`. A simulated iOS client used SSH socket forwarding to take control, type, resize and reconnect to that terminal. A separate macOS desktop check verified that **Connect phone** copied the correct path when switching between two listeners.
+
 The Linux desktop was also tested with two sessions of the same name, one local and one in a separate account over OpenSSH. The GTK window opened the saved SSH host. A shell command confirmed the remote account. Splitting, typing, changing font size and resizing affected only that session. Both remote panes kept running after the window closed.
 
 [Ghostty’s VT library](https://lib.ghostty.org/vt/guide-snapshots.html) 1.1.0 restored mpx terminal snapshots before and after phone-sized resizes. Text, cursor positions and history lengths matched the same sequence on Rex. Ghostty also recovered the same linked cells, destinations and active cursor link in three OSC 8 fixtures.
 
-A device running the Rex mobile app is still needed to confirm end-to-end mobile interoperability. Use a separate account for initial testing and keep a working Rex setup until your workflows have passed.
+Rex for iOS 1.0.2 connected over SSH to mpx 0.5.0 on macOS and attached to a session. The rotation and reconnect checks above used a simulated client. Use a separate account for initial testing and keep a working Rex setup until your workflows have passed.
 
 On macOS or Linux the following test simulates the two SSH channels over subprocess pipes. It exercises the binary terminal protocol without using the mpx workspace client. It does not need a device or an installed copy of Rex.
 

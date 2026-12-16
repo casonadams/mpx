@@ -281,7 +281,7 @@ impl Connect {
         };
         let initial = tokio::select! {
             _ = updates.closed() => Err(cancelled()),
-            result = self.bootstrap(&mut control, links) => result,
+            result = self.bootstrap(&mut control, &endpoint, links) => result,
         };
         let (board, tickets) = match initial {
             Ok(pair) => pair,
@@ -307,6 +307,7 @@ impl Connect {
     async fn bootstrap(
         &self,
         control: &mut Control,
+        endpoint: &Endpoint,
         links: Links,
     ) -> Result<(Board, watch::Tickets)> {
         let mut p = json!({"event_scope":"session","data_tickets":[{
@@ -336,6 +337,9 @@ impl Connect {
         let requested = Instant::now();
         let (result, shortcuts) = control.bootstrap(p, keymap_request(links)).await?;
         let mut board = Board::bootstrap(&result, self.pin.as_ref())?;
+        if cfg!(unix) && endpoint.is_local_listener(&result["server_status"]) {
+            board.local_listener = Some(endpoint.clone());
+        }
         if sid.is_some_and(|id| id != board.identity.session) {
             return Err(Error::missing("the selected session is gone"));
         }

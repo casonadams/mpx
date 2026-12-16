@@ -2216,6 +2216,7 @@ dependencies = [
 name = "mpx-gui"
 version = "0.5.0"
 dependencies = [
+ "fontdb",
  "mpx",
  "nsh-base",
  "nsh-core",
@@ -2225,8 +2226,11 @@ dependencies = [
  "nsh-platform-tui",
  "nsh-platform-windows",
  "nsh-testing",
+ "objc2-foundation",
  "ratatui-core",
+ "serde",
  "serde_json",
+ "skrifa",
  "tempfile",
  "tokio",
 ]

@@ -75,8 +75,12 @@ impl Session {
         }
     }
 
-    fn placement(&self, anchor: &str, p: &Value) -> Result<LayoutPlacement> {
-        let (direction, ratio) = layout::border(p)?;
+    fn placement(&self, anchor: &str, p: &Value, creating: bool) -> Result<LayoutPlacement> {
+        let (direction, ratio) = if creating {
+            layout::split_border(p)?
+        } else {
+            layout::border(p)?
+        };
         let before = match p["side"].as_str().unwrap_or("after") {
             "before" => true,
             "after" => false,
@@ -132,7 +136,7 @@ impl Session {
             "session.new_split" => {
                 required(p, "side")?;
                 let a = self.anchor(p)?;
-                (self.placement(&a, p)?, Some(a))
+                (self.placement(&a, p, true)?, Some(a))
             }
             _ => (LayoutPlacement::Detached, None),
         };
@@ -208,7 +212,7 @@ impl Session {
         let placement = if detach {
             LayoutPlacement::Detached
         } else {
-            self.placement(required(p, "anchor_block_id")?, p)?
+            self.placement(required(p, "anchor_block_id")?, p, false)?
         };
         let edit = LayoutEdit {
             layout: LayoutNode::leaf(target),

@@ -85,14 +85,14 @@ pub fn dialog(ui: Ui) -> impl IntoElement {
                 .gap(px(5.))
                 .child(
                     text(who)
-                        .text_color(rgb(ACCENT))
+                        .text_color(paint(ACCENT))
                         .text_size(px(12.))
                         .number_of_lines(1),
                 )
                 .child(
                     text(spec.title.clone())
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(TEXT))
+                        .text_color(paint(TEXT))
                         .text_size(px(18.))
                         .number_of_lines(2),
                 ),
@@ -110,8 +110,8 @@ pub fn dialog(ui: Ui) -> impl IntoElement {
                             .justify_center()
                             .px(px(9.))
                             .rounded(px(6.))
-                            .bg(move || rgb(if active() { ACTIVE } else { RAISED }))
-                            .hover(|style| style.bg(rgb(HOVER)))
+                            .bg(move || ink(if active() { ACTIVE } else { RAISED }))
+                            .hover(|style| style.bg(paint(HOVER)))
                             .cursor_pointer()
                             .on_press(move || {
                                 let index = pos.index();
@@ -133,14 +133,18 @@ pub fn dialog(ui: Ui) -> impl IntoElement {
                                     answers.with(|a| a.row(pos.index()).unwrap_or_default())
                                 })
                                 .text_size(px(14.))
-                                .text_color(rgb(TEXT))
+                                .text_color(paint(TEXT))
                                 .number_of_lines(1),
                             )
                     },
                 )
                 .element_ref(&list)
                 .h(height)
-                .empty(text("No matches").text_color(rgb(MUTED)).text_size(px(13.)))
+                .empty(
+                    text("No matches")
+                        .text_color(paint(MUTED))
+                        .text_size(px(13.)),
+                )
             },
         ))
         .child(
@@ -153,7 +157,7 @@ pub fn dialog(ui: Ui) -> impl IntoElement {
                     move || {
                         text("Tab to toggle")
                             .text_size(px(12.))
-                            .text_color(rgb(MUTED))
+                            .text_color(paint(MUTED))
                     },
                 ))
                 .child(view().flex_1())

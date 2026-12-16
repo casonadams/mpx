@@ -1,9 +1,11 @@
 //! Exercise the public workspace in the same NSH engine as the app, with
 //! temporary profiles and no display or account server.
 mod daemon {
+    mod preferences;
     mod profiles;
     #[cfg(unix)]
     mod sessions;
+    mod tray;
     use mpx::rex::{hosts::Profiles, remote::Endpoint, workspace::Launch};
     use nsh_core::prelude::*;
     use nsh_engine::EngineConfig;
@@ -22,7 +24,23 @@ mod daemon {
     fn Shell(props: ShellProps, _cx: Scope<NoEvent>) -> impl IntoElement {
         let path = props.store.get();
         let local = props.local.get();
-        mpx_gui::workspace(path.into(), |_| {
+        let options = mpx_gui::AppOptions {
+            font_path: Path::new(&path).with_file_name("font.json"),
+            profile_path: path.into(),
+            font_families: || {
+                vec![
+                    "JetBrains Mono".into(),
+                    "Menlo".into(),
+                    "Fira Code".into(),
+                    "Fira Code".into(),
+                    ".Hidden".into(),
+                    "Line\nBreak".into(),
+                ]
+            },
+            #[cfg(unix)]
+            ssh_target: || "dev@studio.local".into(),
+        };
+        mpx_gui::workspace(options, |_| {
             Ok(Launch {
                 host: if local.is_empty() { "Missing" } else { "Local" }.into(),
                 local: Endpoint::Local(local),

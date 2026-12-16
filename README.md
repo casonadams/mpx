@@ -27,8 +27,10 @@ mpx is a Rust terminal multiplexer with tmux keys, a native [NSH](https://nsh.de
 
 Run `mise run desktop` or use the [Cargo build instructions](docs/REX.md#build-from-source) for the desktop and the optional `rex` command. From the checkout, use `./target/release/mpx` in the examples below. The regular CLI includes `mpx tui` and the server.
 
+For a single executable, run `mise run portable`, then `./desktop/target/release/mpx gui`. It also runs CLI, TUI and server commands. On a Mac, use [mpx.app](docs/DESKTOP.md#start-at-login) for the system login item.
+
 ```sh
-mpx server start --json  # use --env NAME=value to set it on a new server
+mpx server start        # shows the Rex SSH address on macOS and Linux
 mpx server logs -n 10   # local server diagnostics
 mpx rex new dev --window Shell
 mpx block ls -s dev -w Shell -q  # full pane IDs for scripts
@@ -40,7 +42,10 @@ Press `Ctrl-Space` in `mpx tui` or `Cmd-P` on macOS (`Ctrl-Shift-P` on Linux and
 
 - **Move between hosts.** Use `mpx hosts add build user@host`, then `mpx -S build ls`. Choose **Find sessions on all hosts** on the desktop or Ctrl-b `s` in the TUI. Searching saved hosts leaves their sessions unattached. Forgetting the active host returns you to host selection.
 - **Use a Rex host.** For a name saved through `rex hosts` or [declared in Lua](docs/CONFIG.md#declaring-hosts-for-rex-clients), run `mpx rex tui -S build` or `mpx rex gui -S build`. A device profile with the same name takes precedence. `rex` and `mpx rex` honor `REX_SERVER`. Plain `mpx tui` and `mpx gui` ignore it.
-- **Connect a phone.** Use the [server archive](docs/INSTALL.md#native-desktop-and-ssh-server) or a source build on your SSH host. Follow the [Rex mobile SSH setup](docs/REX.md#connect-the-rex-mobile-app-over-ssh) on a test account. Check [what works with Rex](docs/REX.md#compatibility-and-verification) before switching an existing installation. End-to-end testing on a phone is still pending.
+- **Change the terminal font.** Open **Terminal font** in the desktop sidebar to search installed monospaced fonts, preview the family and size, then choose **Apply**. The app remembers your choice on this device. Use the [desktop shortcuts](docs/KEYBINDINGS.md#native-desktop) to adjust or reset the size.
+- **Adjust the workspace.** Click inside a terminal to focus it. Open **Themes & panes** to choose a color scheme or cursor, dim other panes, or enable focus on hover. Splits in the active window balance automatically, including splits made from a phone. Dragged dividers keep their proportions.
+- **Run in the background.** Use the [menu bar or system tray](docs/DESKTOP.md) to reopen the workspace, manage the local server and choose startup behavior. Turn on **Global Shortcut** to show or hide mpx from any app with Ctrl-Cmd-M on Mac or Ctrl-Alt-M on Linux and Windows. Closing the window leaves sessions running.
+- **Connect a phone.** On the macOS or Linux SSH host, choose **Connect phone** in the local desktop workspace or run `mpx server start` (`./target/release/mpx server start` from a source build). Paste the full **Rex over SSH** address into **Add Remote Host** in Rex on iOS. Keep the socket path so you reach the same server. See [SSH setup](docs/REX.md#connect-the-rex-mobile-app-over-ssh) and [what's been tested](docs/REX.md#compatibility-and-verification).
 - **Work with panes.** Use Ctrl-b `%` or `"` to split, Ctrl-b Ctrl-Arrow to grow a pane, Ctrl-b `[` to search and copy, and Ctrl-b `d` to detach. See [shared workspace keys](docs/KEYBINDINGS.md#shared-workspace-controls) for moves, mouse selection, links and undo.
 - **Reconnect.** Retry within 60 seconds to reclaim your client and pane sizes. mpx never replays input after a disconnect. The processes keep running on the host.
 - **Automate.** Address a pane by label or ID with `mpx send-key -s dev -b tests ctrl+c`. See the [command reference](docs/CLI.md), [server commands](docs/REX.md#server-and-command-line), [shared Lua actions and prompts](docs/CONFIG.md#rex-server-and-scripts) and [local agent setup](docs/REX.md#local-agents).

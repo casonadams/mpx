@@ -8,13 +8,15 @@ use nsh_core::{
     prelude::*,
 };
 
-pub fn cell_size(font: u16) -> (f32, f32) {
-    let f = f32::from(font);
-    let family = nsh_base::theme()
-        .font_mono
-        .clone()
-        .unwrap_or_else(|| "monospace".into());
-    let families = nsh_core::css_font_families(&family);
+pub fn line_height(size: u16) -> f32 {
+    f32::from(size) + 5.
+}
+
+/// Mirror NSH Terminal's measurement and keep the result with the grid
+/// from this layout pass, including while a replacement widget mounts.
+pub fn cell_size(family: &str, size: u16) -> (f32, f32) {
+    let f = f32::from(size);
+    let families = nsh_core::css_font_families(family);
     let css = format!(
         "{f}px {}",
         if families.is_empty() {
@@ -24,14 +26,13 @@ pub fn cell_size(font: u16) -> (f32, f32) {
         }
     );
     let cw = measure_text(&css, "0000000000") / 10.;
-    (cw.0, f + 5.)
+    (cw.0, line_height(size))
 }
 
-/// Terminal grid and font from the same layout pass.
 #[derive(Clone, Copy, PartialEq, Default)]
 pub struct Metrics {
     pub cells: (u32, u32),
-    pub font: u16,
+    pub cell: (f32, f32),
 }
 
 pub fn overlay(
@@ -44,8 +45,10 @@ pub fn overlay(
     let last = stored(None::<Report>);
     let pressed = stored(false);
     let metrics = computed(move || {
-        let Metrics { cells, font } = layout.get();
-        let (width, line_height) = cell_size(font);
+        let Metrics {
+            cells,
+            cell: (width, line_height),
+        } = layout.get();
         PointerGrid {
             cells,
             cell_width: width,

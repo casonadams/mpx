@@ -13,8 +13,8 @@ use nsh_core::prelude::*;
 pub fn shell(ui: Ui) -> impl IntoElement {
     view()
         .flex_1()
-        .bg(rgb(BASE))
-        .text_color(rgb(TEXT))
+        .bg(paint(BASE))
+        .text_color(paint(TEXT))
         .text_size(px(13.))
         .child(
             view()
@@ -48,7 +48,7 @@ pub fn shell(ui: Ui) -> impl IntoElement {
 fn heading(label: &'static str) -> impl IntoElement {
     text(label)
         .text_size(px(11.))
-        .text_color(rgb(MUTED))
+        .text_color(paint(MUTED))
         .font_weight(FontWeight::SEMIBOLD)
 }
 
@@ -60,9 +60,9 @@ fn sidebar(ui: Ui) -> impl IntoElement {
     };
     view()
         .w(px(222.))
-        .bg(rgb(SIDEBAR))
+        .bg(paint(SIDEBAR))
         .border_r_1()
-        .border_color(rgb(LINE))
+        .border_color(paint(LINE))
         .child(
             view()
                 .h(px(48.))
@@ -77,13 +77,13 @@ fn sidebar(ui: Ui) -> impl IntoElement {
                         .items_center()
                         .justify_center()
                         .rounded(px(7.))
-                        .bg(rgb(ACCENT))
+                        .bg(paint(ACCENT))
                         .child(icon("Terminal", BASE, 21.)),
                 )
                 .child(
                     text("mpx")
                         .font_weight(FontWeight::BOLD)
-                        .text_color(rgb(TEXT))
+                        .text_color(paint(TEXT))
                         .text_size(px(19.))
                         .flex_1(),
                 )
@@ -101,9 +101,9 @@ fn sidebar(ui: Ui) -> impl IntoElement {
                 .px(px(9.))
                 .rounded(px(7.))
                 .border_1()
-                .border_color(rgb(LINE))
-                .bg(rgb(RAISED))
-                .hover(|s| s.bg(rgb(HOVER)))
+                .border_color(paint(LINE))
+                .bg(paint(RAISED))
+                .hover(|s| s.bg(paint(HOVER)))
                 .cursor_pointer()
                 .on_press(move || ui.open(Panel::Palette))
                 .child(icon("Search", MUTED, 16.))
@@ -111,9 +111,9 @@ fn sidebar(ui: Ui) -> impl IntoElement {
                     text("Quick switch")
                         .flex_1()
                         .text_size(px(13.))
-                        .text_color(rgb(MUTED)),
+                        .text_color(paint(MUTED)),
                 )
-                .child(text(command).text_color(rgb(MUTED)).text_size(px(11.))),
+                .child(text(command).text_color(paint(MUTED)).text_size(px(11.))),
         )
         .child(
             scroll().flex_1().min_h(px(0.)).child(
@@ -144,7 +144,7 @@ fn sidebar(ui: Ui) -> impl IntoElement {
                         |p: &Profile| p.label.clone(),
                         move |entry, _| host_row(ui, entry.get_untracked().label, false),
                     ))
-                    .child(view().h(px(1.)).mx(px(6.)).my(px(12.)).bg(rgb(LINE)))
+                    .child(view().h(px(1.)).mx(px(6.)).my(px(12.)).bg(paint(LINE)))
                     .child(
                         view()
                             .flex_row()
@@ -177,13 +177,22 @@ fn sidebar(ui: Ui) -> impl IntoElement {
                         move || {
                             view().px(px(8.)).py(px(8.)).child(
                                 text("No sessions")
-                                    .text_color(rgb(MUTED))
+                                    .text_color(paint(MUTED))
                                     .text_size(px(13.)),
                             )
                         },
                     )),
             ),
         )
+        .child(view().mx(px(11.)).h(px(1.)).bg(paint(LINE)))
+        .child(sidebar_action(ui, "Font", "Terminal font", Panel::Font))
+        .child(sidebar_action(
+            ui,
+            "Theme",
+            "Themes & panes",
+            Panel::Appearance,
+        ))
+        .child(sidebar_action(ui, "Phone", "Connect phone", Panel::Phone))
         .child(
             view()
                 .flex_row()
@@ -193,7 +202,7 @@ fn sidebar(ui: Ui) -> impl IntoElement {
                 .h(px(35.))
                 .m(px(11.))
                 .rounded(px(7.))
-                .bg(rgb(ACTIVE))
+                .bg(paint(ACTIVE))
                 .cursor_pointer()
                 .hover(|s| s.opacity(0.8))
                 .on_press(move || {
@@ -213,10 +222,32 @@ fn sidebar(ui: Ui) -> impl IntoElement {
                         }
                     })
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(ACCENT))
+                    .text_color(paint(ACCENT))
                     .text_size(px(13.)),
                 ),
         )
+}
+
+fn sidebar_action(
+    ui: Ui,
+    symbol: &'static str,
+    title: &'static str,
+    panel: Panel,
+) -> impl IntoElement {
+    view()
+        .mx(px(11.))
+        .mt(px(4.))
+        .h(px(32.))
+        .px(px(8.))
+        .gap(px(9.))
+        .flex_row()
+        .items_center()
+        .rounded(px(6.))
+        .hover(|s| s.bg(paint(HOVER)))
+        .cursor_pointer()
+        .on_press(move || ui.open(panel))
+        .child(icon(symbol, MUTED, 16.))
+        .child(text(title).text_size(px(13.)).text_color(paint(TEXT)))
 }
 
 fn host_row(ui: Ui, label: String, local: bool) -> impl IntoElement {
@@ -224,11 +255,11 @@ fn host_row(ui: Ui, label: String, local: bool) -> impl IntoElement {
     let selected = move || ui.host.get() == label.get();
     let color = move || {
         if ui.pending.get() == label.get() {
-            0xf4bd74
+            WARNING
         } else if selected() && ui.connected() {
             ACCENT
         } else {
-            0x606976
+            MUTED
         }
     };
     view()
@@ -237,8 +268,8 @@ fn host_row(ui: Ui, label: String, local: bool) -> impl IntoElement {
         .h(px(34.))
         .gap(px(4.))
         .rounded(px(6.))
-        .bg(move || rgb(if selected() { RAISED } else { SIDEBAR }))
-        .hover(|s| s.bg(rgb(HOVER)))
+        .bg(move || ink(if selected() { RAISED } else { SIDEBAR }))
+        .hover(|s| s.bg(paint(HOVER)))
         .child(
             view()
                 .pl(px(8.))
@@ -253,7 +284,7 @@ fn host_row(ui: Ui, label: String, local: bool) -> impl IntoElement {
                 .child(
                     text(move || label.get())
                         .text_size(px(13.))
-                        .text_color(rgb(TEXT))
+                        .text_color(paint(TEXT))
                         .number_of_lines(1)
                         .flex_1(),
                 )
@@ -263,7 +294,7 @@ fn host_row(ui: Ui, label: String, local: bool) -> impl IntoElement {
                         .h(px(7.))
                         .rounded(px(4.))
                         .mr(px(9.))
-                        .bg(move || rgb(color())),
+                        .bg(move || ink(color())),
                 ),
         )
         .child(when(
@@ -286,8 +317,8 @@ fn session_row(ui: Ui, entry: ReadSignal<Item>) -> impl IntoElement {
         .h(px(35.))
         .rounded(px(6.))
         .items_center()
-        .bg(move || rgb(if active() { ACTIVE } else { SIDEBAR }))
-        .hover(|s| s.bg(rgb(HOVER)))
+        .bg(move || ink(if active() { ACTIVE } else { SIDEBAR }))
+        .hover(|s| s.bg(paint(HOVER)))
         .child(
             view()
                 .flex_1()
@@ -304,7 +335,7 @@ fn session_row(ui: Ui, entry: ReadSignal<Item>) -> impl IntoElement {
                         .flex_1()
                         .text_size(px(13.))
                         .number_of_lines(1)
-                        .text_color(move || rgb(if active() { ACCENT } else { TEXT })),
+                        .text_color(move || ink(if active() { ACCENT } else { TEXT })),
                 ),
         )
         .child(when(active, move || {
@@ -321,9 +352,9 @@ fn tab_bar(ui: Ui) -> impl IntoElement {
         .h(px(48.))
         .gap(px(3.))
         .px(px(8.))
-        .bg(rgb(SIDEBAR))
+        .bg(paint(SIDEBAR))
         .border_b_1()
-        .border_color(rgb(LINE))
+        .border_color(paint(LINE))
         .child(when(
             move || !ui.sidebar.get(),
             move || action("Sidebar", "Show sidebar", move || ui.toggle_sidebar()),
@@ -346,8 +377,8 @@ fn tab_bar(ui: Ui) -> impl IntoElement {
                                 .items_center()
                                 .flex_row()
                                 .rounded(px(6.))
-                                .bg(move || rgb(if active() { HOVER } else { SIDEBAR }))
-                                .hover(|s| s.bg(rgb(RAISED)))
+                                .bg(move || ink(if active() { HOVER } else { SIDEBAR }))
+                                .hover(|s| s.bg(paint(RAISED)))
                                 .child(
                                     view()
                                         .px(px(10.))
@@ -362,7 +393,7 @@ fn tab_bar(ui: Ui) -> impl IntoElement {
                                         .child(
                                             text(move || (index.get() + 1).to_string())
                                                 .text_color(move || {
-                                                    rgb(if active() { ACCENT } else { MUTED })
+                                                    ink(if active() { ACCENT } else { MUTED })
                                                 })
                                                 .text_size(px(11.)),
                                         )
@@ -372,7 +403,7 @@ fn tab_bar(ui: Ui) -> impl IntoElement {
                                                 .text_size(px(13.))
                                                 .max_w(px(126.))
                                                 .text_color(move || {
-                                                    rgb(if active() { TEXT } else { MUTED })
+                                                    ink(if active() { TEXT } else { MUTED })
                                                 }),
                                         ),
                                 )
@@ -413,11 +444,11 @@ fn error_banner(ui: Ui) -> impl IntoElement {
         .gap(px(10.))
         .px(px(12.))
         .py(px(5.))
-        .bg(rgb(0x372827))
+        .bg(paint(RAISED))
         .child(
             text(move || ui.error.get())
                 .text_size(px(13.))
-                .text_color(rgb(DANGER))
+                .text_color(paint(DANGER))
                 .flex_1(),
         )
         .child(when(
@@ -436,15 +467,15 @@ fn error_banner(ui: Ui) -> impl IntoElement {
 fn status(ui: Ui) -> impl IntoElement {
     view()
         .h(px(27.))
-        .bg(rgb(SIDEBAR))
+        .bg(paint(SIDEBAR))
         .flex_row()
         .items_center()
         .px(px(13.))
         .gap(px(9.))
         .border_t_1()
-        .border_color(rgb(LINE))
+        .border_color(paint(LINE))
         .child(view().w(px(7.)).h(px(7.)).rounded(px(4.)).bg(move || {
-            rgb(if ui.connected() {
+            ink(if ui.connected() {
                 ACCENT
             } else if ui.host.get().is_empty() {
                 MUTED
@@ -461,7 +492,7 @@ fn status(ui: Ui) -> impl IntoElement {
                 }
             })
             .text_size(px(12.))
-            .text_color(rgb(TEXT)),
+            .text_color(paint(TEXT)),
         )
         .child(
             text(move || {
@@ -479,7 +510,7 @@ fn status(ui: Ui) -> impl IntoElement {
             .flex_1()
             .number_of_lines(1)
             .text_size(px(12.))
-            .text_color(rgb(MUTED)),
+            .text_color(paint(MUTED)),
         )
         .child(
             text(move || {
@@ -511,7 +542,7 @@ fn status(ui: Ui) -> impl IntoElement {
                 })
             })
             .text_size(px(12.))
-            .text_color(rgb(MUTED)),
+            .text_color(paint(MUTED)),
         )
         .child(when(
             move || !ui.pending.get().is_empty(),

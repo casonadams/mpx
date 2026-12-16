@@ -345,3 +345,11 @@ For server-managed terminals, `REX_TERM` overrides `default_terminal` at startup
 Only run trusted scripts. `mpx do` can run local commands via `rex.exec` and issue commands in the targeted session.
 
 Use `MPX_REX_SERVER` for the default workspace endpoint. `mpx hosts` stores device-local profiles under the mpx state directory, separate from the server's host directory. SSH uses the system client and its existing key and known-hosts configuration.
+
+## Desktop preferences
+
+Use [Terminal font](REX.md#change-the-desktop-terminal-font) to save the family and size on this device. The app stores them in `desktop/font.json` under the mpx state directory. To locate that directory, check `MPX_STATE_DIR`, then `$XDG_STATE_HOME/mpx`. The usual fallback is `~/.local/state/mpx` on macOS and Linux or `%LOCALAPPDATA%\mpx\state` on Windows.
+
+[Themes & panes](DESKTOP.md#themes-and-panes) saves `theme`, `cursor`, `auto_balance`, `focus_follows_mouse` and `dim_inactive` in `desktop/appearance.json`. The defaults are `graphite`, `block`, `true`, `false` and `false`. The other themes are `system`, `paper`, `midnight`, `dusk` and `contrast`. Other cursor choices are `bar` and `underline`.
+
+**Start in Menu Bar** or **Start in Tray** saves `start_hidden` in `desktop/tray.json`. The same file stores `global_shortcut` for the [global workspace shortcut](DESKTOP.md#bring-the-workspace-forward). Both default to `false`. **Start at Login** is a separate operating system setting. Unreadable preference files fall back to defaults. These files stay on the viewing device.

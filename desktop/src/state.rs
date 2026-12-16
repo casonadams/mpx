@@ -1,3 +1,4 @@
+use crate::{AppOptions, font::Font};
 use mpx::rex::{
     Error,
     hosts::Profiles,
@@ -8,7 +9,7 @@ use mpx::rex::{
     },
 };
 use nsh_core::prelude::*;
-use std::{path::PathBuf, sync::OnceLock};
+use std::sync::OnceLock;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Panel {
@@ -23,6 +24,9 @@ pub enum Panel {
     AddHost,
     EditHost,
     ForgetHost,
+    Font,
+    Appearance,
+    Phone,
 }
 
 enum Destination {
@@ -45,7 +49,7 @@ pub struct Ui {
     pub host: Signal<String>,
     pub pending: Signal<String>,
     pub profiles: Signal<Profiles>,
-    pub profile_path: Stored<PathBuf>,
+    pub options: Stored<AppOptions>,
     launch: Signal<Option<Launch>>,
     pub error: Signal<String>,
     pub panel: Signal<Panel>,
@@ -60,11 +64,13 @@ pub struct Ui {
     pub editing: Signal<String>,
     pub sidebar: Signal<bool>,
     pub local_mouse: Signal<bool>,
-    pub font: Signal<u16>,
+    pub settings: Signal<crate::theme::Settings>,
+    balance: Stored<crate::balance::History>,
+    pub font: Signal<Font>,
     pub dimensions: Signal<(u32, u32)>,
 }
 
-fn runtime() -> &'static tokio::runtime::Runtime {
+pub(crate) fn runtime() -> &'static tokio::runtime::Runtime {
     static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
     RUNTIME.get_or_init(|| {
         tokio::runtime::Builder::new_multi_thread()
@@ -77,8 +83,12 @@ fn runtime() -> &'static tokio::runtime::Runtime {
 }
 
 impl Ui {
-    pub fn new(profile_path: PathBuf) -> Self {
-        let saved = Profiles::read(&profile_path);
+    pub fn new(options: AppOptions) -> Self {
+        let saved = Profiles::read(&options.profile_path);
+        let font = Font::read(&options.font_path);
+        let settings =
+            crate::preferences::read(&options.font_path.with_file_name("appearance.json"))
+                .unwrap_or_default();
         let error = saved
             .as_ref()
             .err()
@@ -97,7 +107,7 @@ impl Ui {
             host: signal("Local".to_string()),
             pending: signal(String::new()),
             profiles: signal(saved.unwrap_or_default()),
-            profile_path: stored(profile_path),
+            options: stored(options),
             launch: signal(None),
             error: signal(error),
             panel: signal(Panel::None),
@@ -112,7 +122,9 @@ impl Ui {
             editing: signal(String::new()),
             sidebar: signal(true),
             local_mouse: signal(false),
-            font: signal(14),
+            settings: signal(settings),
+            balance: stored(crate::balance::History::default()),
+            font: signal(font),
             dimensions: signal((0, 0)),
         }
     }
@@ -288,6 +300,16 @@ impl Ui {
     }
 
     fn show_board(self, board: Board) {
+        if self.settings.with_untracked(|s| s.auto_balance) {
+            let edits = self
+                .board
+                .with_untracked(|prev| self.balance.with(|h| h.update(prev, &board)));
+            for edit in edits {
+                self.try_send(|s| s.send(edit.command(&board.identity.session)));
+            }
+        } else {
+            self.balance.replace(Default::default());
+        }
         if !self
             .board
             .with_untracked(|prev| prev.same_key_target(&board))
@@ -361,7 +383,14 @@ impl Ui {
     }
 
     pub fn submit(self, edit: Edit<'_>) {
-        self.try_send(|s| s.send(edit.command(&self.session())))
+        self.try_send(|s| {
+            s.send(edit.command(&self.session()))?;
+            if let Edit::FocusPane(id) = edit {
+                self.shortcut.set(KeyState::default());
+                self.board.update(|board| board.preview_focus(id));
+            }
+            Ok(())
+        })
     }
 
     pub fn select(self, session: String) {
@@ -373,6 +402,14 @@ impl Ui {
         if let Some(b) = self.block() {
             self.submit(Edit::Split(&b, vertical))
         }
+    }
+
+    pub fn balance(self) {
+        self.board.with_untracked(|board| {
+            for edit in crate::balance::manual(board) {
+                self.try_send(|s| s.send(edit.command(&board.identity.session)));
+            }
+        });
     }
 
     pub fn undo(self) {

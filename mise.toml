@@ -17,6 +17,10 @@ run = "python3 -m http.server 4173 --bind 127.0.0.1 --directory target/pages"
 description = "Build and launch the NSH desktop app"
 run = "cargo run --locked --manifest-path desktop/Cargo.toml --"
 
+[tasks.portable]
+description = "Build the combined CLI and desktop in desktop/target/release/mpx"
+run = "cargo build --locked --release --manifest-path desktop/Cargo.toml --features portable --bin mpx"
+
 [tasks.desktop]
 description = "Build mpx, rex and the native NSH desktop together in target/release"
 run = [

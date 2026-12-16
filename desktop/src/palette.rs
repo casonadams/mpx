@@ -17,7 +17,9 @@ enum Action {
     Host,
     Sidebar,
     Mouse,
-    Font(i8),
+    Balance,
+    ToggleBalance,
+    TextSize(i16),
 }
 
 #[derive(Clone, PartialEq)]
@@ -86,8 +88,25 @@ fn choices(ui: Ui, board: Option<&Board>) -> Vec<Choice> {
         "Use mouse for local selection"
     };
     add("Action", mouse, Mouse, "");
-    add("Action", "Larger text", Font(1), "");
-    add("Action", "Smaller text", Font(-1), "");
+    if board.is_some_and(|b| !b.dividers.is_empty()) {
+        add("Action", "Balance panes", Balance, "");
+    }
+    let balance = if ui.settings.with(|s| s.auto_balance) {
+        "Pause automatic pane balancing"
+    } else {
+        "Resume automatic pane balancing"
+    };
+    add("Action", balance, ToggleBalance, "");
+    add("Action", "Change terminal font", Dialog(Font), "");
+    add(
+        "Appearance",
+        "Themes & panes",
+        Dialog(Panel::Appearance),
+        "",
+    );
+    add("Action", "Larger text", TextSize(1), "");
+    add("Action", "Smaller text", TextSize(-1), "");
+    add("Action", "Connect phone over SSH", Dialog(Phone), "");
     add("Action", "Add SSH host", Dialog(AddHost), "");
     add("Action", "Find sessions on all hosts", Dialog(Sessions), "");
     add("Host", "Local", Host, "Local");
@@ -122,9 +141,9 @@ fn apply(ui: Ui, choice: Choice) {
         Join(pin) => ui.join(choice.target, *pin),
         Sidebar => ui.toggle_sidebar(),
         Mouse => ui.local_mouse.update(|local| *local = !*local),
-        Font(n) => ui
-            .font
-            .update(|f| *f = f.saturating_add_signed(i16::from(n)).clamp(9, 32)),
+        Balance => ui.balance(),
+        ToggleBalance => crate::theme::change(ui, |s| s.auto_balance = !s.auto_balance),
+        TextSize(n) => crate::font::resize(ui, n),
     }
 }
 
@@ -220,7 +239,7 @@ pub fn palette(ui: Ui) -> impl IntoElement {
         selected.set(0);
         list.scroll_to_offset(px(0.), false);
     });
-    for (key, delta) in [("up", -1isize), ("down", 1)] {
+    for (key, delta) in [("up", -1isize), ("down", 1), ("ctrl+k", -1), ("ctrl+j", 1)] {
         on_key_with(
             key,
             KeyOptions {
@@ -273,20 +292,20 @@ pub fn palette(ui: Ui) -> impl IntoElement {
                             .gap(px(12.))
                             .rounded(px(6.))
                             .px(px(10.))
-                            .bg(move || rgb(if active() { ACTIVE } else { RAISED }))
-                            .hover(|s| s.bg(rgb(HOVER)))
+                            .bg(move || ink(if active() { ACTIVE } else { RAISED }))
+                            .hover(|s| s.bg(paint(HOVER)))
                             .cursor_pointer()
                             .on_press(move || choose(item.get_untracked()))
                             .child(
                                 text(move || item.get().name)
-                                    .text_color(rgb(TEXT))
+                                    .text_color(paint(TEXT))
                                     .text_size(px(14.))
                                     .flex_1()
                                     .number_of_lines(1),
                             )
                             .child(
                                 text(move || item.get().group)
-                                    .text_color(rgb(MUTED))
+                                    .text_color(paint(MUTED))
                                     .text_size(px(12.)),
                             )
                     },
@@ -294,16 +313,16 @@ pub fn palette(ui: Ui) -> impl IntoElement {
         )
         .child(when(
             move || !checking.get() && choices.with(Vec::is_empty),
-            move || text(if panel == Panel::Links && ui.history.with(|t| t.is_empty()) { "No links in this pane" } else { "No matches" }).text_color(rgb(MUTED)).p(px(12.)),
+            move || text(if panel == Panel::Links && ui.history.with(|t| t.is_empty()) { "No links in this pane" } else { "No matches" }).text_color(paint(MUTED)).p(px(12.)),
         ))
-        .child(when(move || checking.get(),move || text("Checking hosts…").text_color(rgb(MUTED)).text_size(px(12.)).px(px(10.))))
+        .child(when(move || checking.get(),move || text("Checking hosts…").text_color(paint(MUTED)).text_size(px(12.)).px(px(10.))))
         .child(when(
             move || found.with(|v| v.iter().any(|item| item.result.is_err())),
             move || text(move || found.with(|v| v.iter().filter_map(|item| {
                 let error = item.result.as_ref().err()?;
                 Some(format!("{} · {error}", item.host))
             }).collect::<Vec<_>>().join("   "))).number_of_lines(2)
-                .text_color(rgb(0xf4bd74)).text_size(px(12.)).px(px(10.)),
+                .text_color(paint(WARNING)).text_size(px(12.)).px(px(10.)),
         ))
         .child(
             text(match panel {
@@ -313,7 +332,7 @@ pub fn palette(ui: Ui) -> impl IntoElement {
                 _ => "↑ ↓   Select       Return   Open       Esc   Cancel",
             })
             .px(px(10.))
-            .text_color(rgb(MUTED))
+            .text_color(paint(MUTED))
             .text_size(px(12.)),
         )
 }
@@ -326,6 +345,7 @@ pub fn keys(ui: Ui) {
         "ctrl+shift"
     };
     let binds = [
+        (",", Panel::Appearance),
         ("p", Panel::Palette),
         ("f", Panel::Find),
         ("n", Panel::Ask(WorkspaceDialog::NewSession)),
@@ -346,8 +366,14 @@ pub fn keys(ui: Ui) {
         })
     };
     if cfg!(target_os = "macos") {
-        run("cmd+k", |ui| ui.open(Panel::Palette))
+        run("cmd+k", |ui| ui.open(Panel::Palette));
+        run("cmd+shift+plus", |ui| crate::font::resize(ui, 1));
     }
+    run(&format!("{command}+plus"), |ui| crate::font::resize(ui, 1));
+    run(&format!("{command}+minus"), |ui| {
+        crate::font::resize(ui, -1)
+    });
+    run(&format!("{command}+0"), crate::font::reset_size);
     run(&format!("{command}+t"), |ui| {
         if !ui.session().is_empty() {
             ui.submit(Edit::NewWindow("Shell"))

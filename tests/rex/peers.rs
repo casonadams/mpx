@@ -3,6 +3,69 @@ use mpx::rex::{
     remote::{Endpoint, ssh_args},
 };
 
+#[cfg(unix)]
+#[test]
+fn phone_setup_only_shares_a_local_socket_advertised_by_the_server() {
+    let status = serde_json::json!({"listeners":[
+        {"endpoint":"unix:///tmp/run/primary"},
+        {"endpoint":"unix:///tmp/run/second"},
+    ]});
+    let local = Endpoint::Local("/tmp/run/second".into());
+    assert!(local.is_local_listener(&status));
+    assert!(!local.is_local_listener(&serde_json::json!({})));
+    assert!(!Endpoint::Local("/tmp/tunnel".into()).is_local_listener(&status));
+    assert!(!Endpoint::Ssh("ssh://somewhere/tmp/run/second".into()).is_local_listener(&status));
+}
+
+#[test]
+fn phone_addresses_pin_the_socket_even_with_a_different_ssh_login_path() {
+    let socket = Endpoint::Local("/run/user/1000/mpx/rex/control".into());
+    for (login, authority) in [
+        ("alice@studio.local", "alice@studio.local"),
+        (" ssh://alice@host:2222 ", "alice@host:2222"),
+        ("alice@[2001:db8::1]:22", "alice@[2001:db8::1]:22"),
+    ] {
+        let uri = socket.phone_address(login).unwrap();
+        assert_eq!(
+            uri,
+            format!("ssh://{authority}/run/user/1000/mpx/rex/control")
+        );
+        let args = ssh_args(&uri, false).unwrap();
+        assert!(
+            args.windows(2)
+                .any(|pair| pair == ["-S", "unix:///run/user/1000/mpx/rex/control"])
+        );
+    }
+    for invalid in [
+        "",
+        "https://host",
+        "user:secret@host",
+        "host:0",
+        "host/wrong",
+        "user@",
+    ] {
+        assert!(socket.phone_address(invalid).is_err(), "{invalid}");
+    }
+    for invalid in [
+        "relative",
+        "/tmp/not portable",
+        "/tmp/../other",
+        "/tmp/a\nb",
+        r"\\.\pipe\mpx",
+    ] {
+        assert!(
+            Endpoint::Local(invalid.into())
+                .phone_address("host")
+                .is_err()
+        );
+    }
+    assert!(
+        Endpoint::Ssh("ssh://build".into())
+            .phone_address("local")
+            .is_err()
+    );
+}
+
 #[test]
 fn ssh_is_key_only_never_forwards_and_keeps_the_destination_out_of_the_remote_command() {
     let args = ssh_args("ssh://builder@[::1]:2202/tmp/user/control", false).unwrap();

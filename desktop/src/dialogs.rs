@@ -36,6 +36,12 @@ pub fn dialogs(ui: Ui) -> impl IntoElement {
             crate::question::dialog(ui).into_element()
         } else if which == Panel::Link {
             link(ui).into_element()
+        } else if which == Panel::Font {
+            crate::font::dialog(ui).into_element()
+        } else if which == Panel::Appearance {
+            crate::theme::dialog(ui).into_element()
+        } else if which == Panel::Phone {
+            crate::phone::dialog(ui).into_element()
         } else {
             form(ui, which).into_element()
         };
@@ -53,10 +59,10 @@ pub fn dialogs(ui: Ui) -> impl IntoElement {
             )
             .child(
                 view()
-                    .bg(rgb(RAISED))
+                    .bg(paint(RAISED))
                     .rounded(px(13.))
                     .border_1()
-                    .border_color(rgb(0x424950))
+                    .border_color(paint(LINE))
                     .w(px(if palette { 520. } else { 426. }))
                     .max_w(relative(0.92))
                     .overflow_hidden()
@@ -121,7 +127,7 @@ fn link(ui: Ui) -> impl IntoElement {
                 "Open external link?"
             })
             .font_weight(FontWeight::SEMIBOLD)
-            .text_color(rgb(TEXT))
+            .text_color(paint(TEXT))
             .text_size(px(18.)),
         )
         .child(
@@ -130,12 +136,12 @@ fn link(ui: Ui) -> impl IntoElement {
             } else {
                 format!("This link from {origin} will open on this device.")
             })
-            .text_color(rgb(MUTED))
+            .text_color(paint(MUTED))
             .text_size(px(14.)),
         )
         .child(
             text(destination)
-                .text_color(rgb(ACCENT))
+                .text_color(paint(ACCENT))
                 .text_size(px(15.))
                 .font_weight(FontWeight::SEMIBOLD),
         )
@@ -225,22 +231,22 @@ fn form(ui: Ui, panel: Panel) -> impl IntoElement {
     let target = ui.draft.get_untracked();
     view().p(px(21.)).gap(px(13.))
         .child(view().flex_row().items_center().justify_between()
-            .child(text(label).font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT)).text_size(px(18.)))
+            .child(text(label).font_weight(FontWeight::SEMIBOLD).text_color(paint(TEXT)).text_size(px(18.)))
             .child(action("Close","Cancel",move ||ui.panel.set(None))))
         .child(when(move ||destructive,move ||{
             let detail=if panel==ForgetHost{
                 format!("Remove “{target}” from this device? Its sessions will keep running.")
             }else{format!("Close “{target}” on {}? Reopen it within a minute while connected to keep its processes.",ui.host.get_untracked())};
-            text(detail).text_color(rgb(TEXT)).text_size(px(14.))
+            text(detail).text_color(paint(TEXT)).text_size(px(14.))
         }))
         .child(when(move ||!destructive,move ||field(hint,ui.draft,true,save)))
         .child(when(move ||host,move ||
             view().gap(px(10.))
                 .child(field("user@host or SSH alias",ui.address,false,save))
                 .child(text("Uses your existing SSH keys and known hosts. Separate alternate endpoints with commas.")
-                    .text_size(px(12.)).text_color(rgb(MUTED)))))
+                    .text_size(px(12.)).text_color(paint(MUTED)))))
         .child(when(move ||!failure.get().is_empty(),move ||
-            text(move ||failure.get()).text_size(px(13.)).text_color(rgb(DANGER))))
+            text(move ||failure.get()).text_size(px(13.)).text_color(paint(DANGER))))
         .child(view().mt(px(5.)).flex_row().items_center().gap(px(9.))
             .child(when(move ||panel==EditHost,move ||button("Forget",false,move ||{
                 ui.draft.set(ui.editing.get_untracked());
@@ -250,8 +256,8 @@ fn form(ui: Ui, panel: Panel) -> impl IntoElement {
             .child(button("Cancel",false,move ||ui.panel.set(None)))
             .child(if destructive {
                 view().h(px(34.)).px(px(14.)).rounded(px(7.)).justify_center()
-                    .bg(rgb(DANGER)).label(format!("Confirm {}",submit.to_lowercase())).hover(|s|s.opacity(0.9)).cursor_pointer().on_press(save)
-                    .child(text(submit).font_weight(FontWeight::SEMIBOLD).text_color(rgb(BASE)).text_size(px(13.))).into_element()
+                    .bg(paint(DANGER)).label(format!("Confirm {}",submit.to_lowercase())).hover(|s|s.opacity(0.9)).cursor_pointer().on_press(save)
+                    .child(text(submit).font_weight(FontWeight::SEMIBOLD).text_color(paint(BASE)).text_size(px(13.))).into_element()
             }else{button(submit,true,save).into_element()}))
 }
 
@@ -265,11 +271,11 @@ pub fn field(
         .auto_focus(focus)
         .value(move || draft.get())
         .placeholder(hint.into())
-        .placeholder_color(rgb(MUTED))
-        .text_color(rgb(TEXT))
-        .bg(rgb(BASE))
+        .placeholder_color(paint(MUTED))
+        .text_color(paint(TEXT))
+        .bg(paint(BASE))
         .border_1()
-        .border_color(rgb(LINE))
+        .border_color(paint(LINE))
         .rounded(px(7.))
         .h(px(40.))
         .px(px(11.))
@@ -299,7 +305,8 @@ fn commit(ui: Ui, panel: Panel) -> Result<(), String> {
 
 fn save_host(ui: Ui, panel: Panel, label: &str) -> Result<(), Error> {
     let previous = ui.editing.get_untracked();
-    let mut profiles = Profiles::change(&ui.profile_path.get(), |p| {
+    let path = ui.options.with(|opts| opts.profile_path.clone());
+    let mut profiles = Profiles::change(&path, |p| {
         if panel == Panel::ForgetHost {
             return p.remove(&previous);
         }

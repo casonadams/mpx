@@ -1,19 +1,36 @@
 use nsh_core::{element::ImageSrc, prelude::*};
 
-pub const BASE: u32 = 0x111417;
-pub const SIDEBAR: u32 = 0x191d21;
-pub const RAISED: u32 = 0x20252b;
-pub const ACTIVE: u32 = 0x273d3c;
-pub const LINE: u32 = 0x30353c;
-pub const HOVER: u32 = 0x2d333a;
-pub const TEXT: u32 = 0xe5e9eb;
-pub const MUTED: u32 = 0x9aa5af;
-pub const ACCENT: u32 = 0x77dfc0;
-pub const DANGER: u32 = 0xff927f;
+use crate::theme::{Palette, current};
 
-pub fn icon(key: &'static str, color: u32, side: f32) -> impl IntoElement {
+pub type Tone = fn(&Palette) -> u32;
+pub const BASE: Tone = |p| p.base;
+pub const SIDEBAR: Tone = |p| p.sidebar;
+pub const RAISED: Tone = |p| p.raised;
+pub const ACTIVE: Tone = |p| p.active;
+pub const LINE: Tone = |p| p.line;
+pub const HOVER: Tone = |p| p.hover;
+pub const TEXT: Tone = |p| p.text;
+pub const MUTED: Tone = |p| p.muted;
+pub const ACCENT: Tone = |p| p.accent;
+pub const DANGER: Tone = |p| p.danger;
+pub const WARNING: Tone = |p| p.warning;
+
+pub fn ink(tone: Tone) -> Rgba {
+    rgb(tone(current()))
+}
+
+pub fn paint(tone: Tone) -> impl Fn() -> Rgba {
+    move || ink(tone)
+}
+
+pub fn icon(key: &'static str, tone: Tone, side: f32) -> impl IntoElement {
     let path = match key {
         "Plus" => "M12 5v14M5 12h14",
+        "Minus" => "M5 12h14",
+        "Theme" => "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 3v18M12 8h7M12 12h9M12 16h7",
+        "Font" => "M3 5h18M3 5v4M21 5v4M12 5v15M8 20h8",
+        "Phone" => "M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2M10 18h4",
+        "Check" => "M5 12l5 5L20 6",
         "Close" => "M6 6l12 12M6 18L18 6",
         "Search" => "M17 10a7 7 0 1 1-14 0a7 7 0 1 1 14 0M15 15l6 6",
         "Window" => "M4 4h16v16H4zM4 9h16M9 4v5",
@@ -33,10 +50,13 @@ pub fn icon(key: &'static str, color: u32, side: f32) -> impl IntoElement {
         "Arrow" => "M5 12h14M13 6l6 6-6 6",
         _ => "M6 10l6 6 6-6",
     };
-    let data = format!(
+    svg(move || {
+        let color = tone(current());
+        let data = format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#{color:06x}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="{path}"/></svg>"##
     );
-    svg(ImageSrc::svg_markup(&data)).w(px(side)).h(px(side))
+    ImageSrc::svg_markup(&data)
+    }).w(px(side)).h(px(side))
 }
 
 pub fn action(
@@ -51,33 +71,30 @@ pub fn action(
         .justify_center()
         .rounded(px(6.))
         .label(label)
-        .hover(|s| s.bg(rgb(HOVER)))
+        .hover(|s| s.bg(paint(HOVER)))
         .active(|s| s.opacity(0.64))
         .cursor_pointer()
         .on_press(run)
         .child(icon(key, MUTED, 17.))
 }
 
-pub fn button(
-    label: impl Into<String>,
-    accent: bool,
-    run: impl Fn() + 'static,
-) -> impl IntoElement {
+pub fn button(label: impl Into<String>, accent: bool, run: impl Fn() + 'static) -> View {
     view()
         .h(px(34.))
         .px(px(14.))
         .justify_center()
         .items_center()
-        .bg(rgb(if accent { ACCENT } else { HOVER }))
+        .bg(paint(if accent { ACCENT } else { HOVER }))
         .rounded(px(7.))
         .cursor_pointer()
         .hover(|s| s.opacity(0.86))
         .active(|s| s.opacity(0.7))
+        .disabled_style(|s| s.opacity(0.4))
         .on_press(run)
         .child(
             text(label.into())
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(px(13.))
-                .text_color(rgb(if accent { BASE } else { TEXT })),
+                .text_color(paint(if accent { BASE } else { TEXT })),
         )
 }

@@ -63,7 +63,7 @@ pub fn surface(ui: Ui) -> impl IntoElement {
         .min_h(px(0.))
         .relative()
         .overflow_hidden()
-        .bg(rgb(BASE))
+        .bg(paint(BASE))
         .child(each(
             move || {
                 let generation = ui.generation.get();
@@ -158,7 +158,7 @@ fn empty(ui: Ui) -> impl IntoElement {
                 .w(px(60.))
                 .h(px(60.))
                 .rounded(px(16.))
-                .bg(rgb(ACTIVE))
+                .bg(paint(ACTIVE))
                 .items_center()
                 .justify_center()
                 .child(icon("Terminal", ACCENT, 36.)),
@@ -179,7 +179,7 @@ fn empty(ui: Ui) -> impl IntoElement {
                     "Open a terminal".into()
                 }
             })
-            .text_color(rgb(TEXT))
+            .text_color(paint(TEXT))
             .font_weight(FontWeight::SEMIBOLD)
             .text_size(px(22.)),
         )
@@ -195,7 +195,7 @@ fn empty(ui: Ui) -> impl IntoElement {
                     "Choose a session or start a new one."
                 }
             })
-            .text_color(rgb(MUTED))
+            .text_color(paint(MUTED))
             .text_size(px(14.)),
         )
         .child(when(

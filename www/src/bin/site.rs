@@ -113,25 +113,27 @@ fn home() -> String {
         </article>
         <article class="card">
           <h3>Desktop</h3>
-          <p>Open the same session in the Native Shell app. Drag a divider or floating terminal to arrange your workspace. Open the command palette with <kbd>Cmd-P</kbd> or <kbd>Ctrl-Shift-P</kbd>.</p>
-          <a href="{SOURCE}/REX.md#build-from-source">Build the desktop app</a> · <a href="{SOURCE}/desktop.png">Preview</a>
+          <p>Click a terminal to focus it. Splits balance automatically and keep the dividers you drag. Choose <strong>Terminal font</strong> or <strong>Themes &amp; panes</strong> to set the font, colors, cursor and mouse behavior.</p>
+          <p>Open the palette with <kbd>Cmd-P</kbd> or <kbd>Ctrl-Shift-P</kbd>. Use the <a href="{SOURCE}/DESKTOP.md">menu bar or system tray</a> to manage the server, start at login or enable a global shortcut to show and hide mpx.</p>
+          <a href="{SOURCE}/REX.md#build-from-source">Build the desktop app</a> · <a href="{SOURCE}/KEYBINDINGS.md#native-desktop">Shortcuts</a> · <a href="{SOURCE}/desktop.png">Preview</a>
         </article>
         <article class="card">
           <h3>SSH</h3>
-          <p>Keep jobs on your host and attach from another machine. Search saved hosts without joining sessions. Open a Rex account host using <code>mpx rex tui -S build</code> or <code>mpx rex gui -S build</code>. Both honor <code>REX_SERVER</code> when you omit <code>-S</code>.</p>
+          <p>For Rex on iOS, choose <strong>Connect phone</strong> on the host or run <code>mpx server start</code> to start or reuse the shared server. In <strong>Add Remote Host</strong>, paste the full SSH address including the socket path.</p>
           <a href="{SOURCE}/REX.md#connect-the-rex-mobile-app-over-ssh">Set up Rex mobile and check compatibility</a>
         </article>
       </div>
     </section>
     <section id="install" class="section card">
       <h2>Install mpx</h2>
-      <p>Install the CLI on macOS or Linux with Homebrew. Choose the server archive for a macOS or Linux SSH host that needs the <code>rex</code> command. The workspace archive also includes the native desktop app for macOS, Linux or Windows.</p>
+      <p>Install the CLI on macOS or Linux with Homebrew. Choose the server archive for an SSH host that needs the <code>rex</code> command. The workspace archive adds the desktop launcher, including <code>mpx.app</code> on Mac for Start at Login. The portable archive combines <code>mpx gui</code>, the CLI and the server in one executable. Both desktop builds require GTK 4.14+ on Linux.</p>
       <pre class="quick-install"><code>brew install casonadams/tap/mpx</code></pre>
       <p>With the workspace build, create a session and open it in the terminal. Press <kbd>Ctrl-b</kbd> then <kbd>d</kbd> to detach before running the last command.</p>
       <pre class="quick-install"><code>mpx rex new dev --window Shell
 mpx block ls -s dev -w Shell -q
 mpx tui -s dev
 mpx gui -s dev</code></pre>
+      <p>Search saved hosts without joining sessions. Open a Rex account host with <code>mpx rex tui -S build</code> or <code>mpx rex gui -S build</code>. Both honor <code>REX_SERVER</code> when you omit <code>-S</code>.</p>
       <p>For one focused local pane, <code>mpx tui</code> can let the same mpx binary on macOS or Linux handle drawing and plain typing in the server. Use <code>MPX_DAEMON_RENDER=0</code> to keep both in the client. See <a href="{SOURCE}/BENCHMARKS.md">measurements against tmux</a>.</p>
       <p>Use <code>mpx send-key -s dev -b BLOCK ctrl+l</code> to send a shortcut to one pane. Replace <code>BLOCK</code> with an ID from the listing. See <a href="{SOURCE}/REX.md#terminal-settings-and-events">key names and modifiers</a>.</p>
       <div class="actions">

@@ -182,6 +182,13 @@ fn resizing_uses_the_nearest_ancestor_on_the_requested_side() {
     let edge = Board::bootstrap(&state, None).unwrap();
     assert_eq!(edge.border(Side::Left).unwrap().id, "split:B");
     assert!(edge.border(Side::Right).is_none());
+    let mut clicked = b;
+    clicked.preview_focus("block:C");
+    assert_eq!(clicked.border(Side::Left).unwrap().id, "split:B");
+    assert!(clicked.border(Side::Right).is_none());
+    clicked.preview_focus("block:A");
+    assert_eq!(clicked.border(Side::Right).unwrap().id, "split:A");
+    assert!(clicked.border(Side::Left).is_none());
     state["selected_session"]["view"]["windows"][0]["zoomed_block_id"] = json!("block:C");
     assert!(
         Board::bootstrap(&state, None)
@@ -236,6 +243,28 @@ fn resize_keys_accumulate_before_the_next_view_and_stop_after_a_focus_change() {
     assert!(
         matches!(run(&mut a,"resize-pane -Z"),Action::Send(_,Command::Request{payload,..}) if payload["block_id"]=="block:A")
     );
+}
+
+#[test]
+fn selecting_a_floating_pane_targets_it_without_changing_the_tiled_layout() {
+    use mpx::layout::tree::Side;
+    let mut view = reply();
+    let layers = &mut view["selected_session"]["view"]["windows"][0]["layers"];
+    layers.as_array_mut().unwrap().push(json!({
+        "kind":"floating","layer_id":"popup","blocks":[{"block_id":"front"}],
+        "layout":{"block_id":"front","rect":[0.25,0.2,0.5,0.5]}
+    }));
+    let mut board = Board::bootstrap(&view, None).unwrap();
+    board.preview_focus("front");
+    assert!(board.layers[0].focused);
+    assert!(board.border(Side::Left).is_none());
+    assert!(board.swap_pane(true).is_none());
+    board.preview_focus("already closed");
+    assert_eq!(board.focused().unwrap().item.id, "front");
+    board.preview_focus("block:A");
+    assert!(!board.layers[0].focused);
+    assert_eq!(board.border(Side::Right).unwrap().id, "split:A");
+    assert_eq!(board.dividers[0].ratio, 0.6);
 }
 
 #[test]

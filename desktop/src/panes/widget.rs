@@ -11,7 +11,10 @@ use mpx::{
     vt::CursorShape,
 };
 use nsh_base::{Terminal, TerminalApi, TerminalEvent, terminal};
-use nsh_core::prelude::*;
+use nsh_core::{
+    geometry::{Bounds, Points},
+    prelude::*,
+};
 use std::time::Duration;
 
 type Cursor = (CursorShape, Option<[u8; 3]>);
@@ -170,12 +173,11 @@ impl TerminalPane {
     fn report_size(self) {
         let Metrics {
             cells: (cols, rows),
-            font,
+            cell: (w, h),
         } = self.layout.get();
         if cols == 0 || rows == 0 || !untracked(|| self.alive()) {
             return;
         }
-        let (w, h) = crate::pointer::cell_size(font);
         let ratio = pixel_ratio();
         let cell = Some(((w * ratio).round() as u16, (h * ratio).round() as u16));
         self.at.with_untracked(|p| {
@@ -240,23 +242,19 @@ impl TerminalPane {
 /// while keeping a thin insertion bar legible on both kinds of background.
 fn cursor_style(
     style: nsh_core::element::StyleRefinement,
-    cursor: Signal<Cursor>,
+    cursor: Memo<Cursor>,
     focused: impl Fn() -> bool + 'static,
-    font: u16,
+    cell: (f32, f32),
 ) -> nsh_core::element::StyleRefinement {
     use mpx::vt::CursorShape::*;
     style
         .w(move || {
             let bar = matches!(cursor.get().0, BlinkingBar | SteadyBar);
-            px(if bar {
-                2.
-            } else {
-                crate::pointer::cell_size(font).0
-            })
+            px(if bar { 2. } else { cell.0 })
         })
         .top(move || {
             let line = matches!(cursor.get().0, BlinkingUnderline | SteadyUnderline);
-            px(if line { f32::from(font) + 3. } else { 0. })
+            px(if line { cell.1 - 2. } else { 0. })
         })
         .bg(move || {
             let (shape, ink) = cursor.get();
@@ -265,7 +263,10 @@ fn cursor_style(
                 BlinkingBar | SteadyBar | BlinkingUnderline | SteadyUnderline => 1.,
                 _ => 0.63,
             };
-            let color = ink.map_or(ACCENT, |[r, g, b]| u32::from_be_bytes([0, r, g, b]));
+            let color = ink.map_or_else(
+                || ACCENT(crate::theme::current()),
+                |[r, g, b]| u32::from_be_bytes([0, r, g, b]),
+            );
             rgb(color).alpha(alpha)
         })
 }
@@ -320,14 +321,14 @@ impl TerminalPane {
             ))
             .child(
                 text(move || self.caption())
-                    .text_color(move || rgb(if self.focused() { TEXT } else { MUTED }))
+                    .text_color(move || ink(if self.focused() { TEXT } else { MUTED }))
                     .text_size(px(12.))
                     .number_of_lines(1),
             );
         view()
             .flex_row()
             .items_center()
-            .bg(move || rgb(if self.focused() { 0x1c2929 } else { SIDEBAR }))
+            .bg(move || ink(if self.focused() { ACTIVE } else { SIDEBAR }))
             .h(px(31.))
             .px(px(7.))
             .gap(px(6.))
@@ -357,53 +358,87 @@ impl TerminalPane {
             ))
     }
 
-    fn widget(self, font: u16) -> impl IntoElement {
+    fn widget(self, font: crate::font::Font) -> impl IntoElement {
+        let family = font.stack();
+        let cell = crate::pointer::cell_size(&family, font.size);
+        let cursor = computed(move || {
+            let (shape, color) = self.cursor.get();
+            (self.ui.settings.with(|s| s.cursor.resolve(shape)), color)
+        });
         terminal()
             .component_ref(&self.reference)
-            .cursor_style(move |style| {
-                cursor_style(style, self.cursor, move || self.focused(), font)
-            })
+            .cursor_style(move |style| cursor_style(style, cursor, move || self.focused(), cell))
             .flex_1()
             .min_h(px(0.))
             .scrollback(emulator::SCROLLBACK)
-            .font_size(px(f32::from(font)))
-            .line_height(px(f32::from(font) + 5.))
+            .font_family(family)
+            .font_size(px(f32::from(font.size)))
+            .line_height(px(cell.1))
             .on_data(move |data: &SharedString| self.input(data))
             .on_title_change(move |s: &SharedString| self.title.set(s.to_string()))
             .on_resize(move |event: &TerminalEvent| {
                 if let TerminalEvent::Resize(cols, rows) = event {
                     self.layout.set(Metrics {
                         cells: (*cols, *rows),
-                        font,
+                        cell,
                     });
                 }
             })
     }
 
     fn body(self) -> impl IntoElement {
+        // The terminal consumes clicks to focus its own text input. Observe
+        // that focus change without intercepting selection or mouse reports.
+        let body = element_ref();
+        body.on_focus_in(move || {
+            if self.ui.panel.get_untracked() == Panel::None && !untracked(|| self.tracking()) {
+                self.focus();
+            }
+        });
+        let height = signal(0.);
+        // NSH bottom-aligns scrollback. Clip the list to whole rows so a
+        // fraction of an old line can't peek out above the first live row.
+        // Use the same rectangle for the program's mouse hit area.
+        let insets = computed(move || {
+            let line = crate::pointer::line_height(self.ui.font.with(|f| f.size));
+            let h = height.get();
+            let spare = if h < line { 0. } else { h % line };
+            let top = (spare / 2.).floor();
+            (px(top), px(spare - top))
+        });
         view()
+            .element_ref(&body)
             .flex_1()
             .min_h(px(0.))
-            .px(px(9.))
-            .py(px(6.))
+            .px(px(4.))
             .on_press(move || self.focus())
             .child(
                 view()
                     .flex_1()
                     .min_h(px(0.))
                     .relative()
-                    // NSH measures the grid on layout. A font change alone
-                    // leaves the bounds fixed, so recreate the measuring
-                    // widget while the pane keeps its emulator and stream.
-                    .child(dynamic(move || self.widget(self.ui.font.get())))
-                    .child(when(
-                        move || self.tracking(),
-                        move || {
-                            crate::pointer::overlay(self.layout, self.model, move |e| {
-                                self.pointer(e)
-                            })
-                        },
-                    )),
+                    .on_layout(move |b: &Bounds<Points>| height.set(b.size.height.0))
+                    .child(
+                        view()
+                            .absolute()
+                            .left(px(0.))
+                            .right(px(0.))
+                            .top(move || insets.get().0)
+                            .bottom(move || insets.get().1)
+                            .overflow_hidden()
+                            // NSH measures the grid on layout. A font change alone
+                            // leaves the bounds fixed, so recreate the measuring
+                            // widget while the pane keeps its emulator and stream.
+                            .child(dynamic(move || self.widget(self.ui.font.get())))
+                            .child(when(
+                                move || self.tracking(),
+                                move || {
+                                    crate::pointer::overlay(self.layout, self.model, move |e| {
+                                        self.pointer(e)
+                                    })
+                                },
+                            )),
+                    ),
             )
     }
 
@@ -412,7 +447,16 @@ impl TerminalPane {
         view()
             .absolute()
             .z_index(move || self.at.with(|p| depth(p.pane.layer)))
-            .bg(rgb(BASE))
+            .on_mouse_enter(move |e: &nsh_core::prelude::MouseEvent| {
+                if e.pressed_button.is_none()
+                    && self.ui.settings.with_untracked(|s| s.focus_follows_mouse)
+                    && self.ui.panel.get_untracked() == Panel::None
+                    && nsh_core::element::desktop::window_state().is_none_or(|w| w.focused)
+                {
+                    self.focus();
+                }
+            })
+            .bg(paint(BASE))
             .left(move || rect(0))
             .top(move || rect(1))
             .w(move || rect(2))
@@ -424,11 +468,18 @@ impl TerminalPane {
                     .flex_1()
                     .min_h(px(0.))
                     .overflow_hidden()
+                    .opacity(move || {
+                        if !self.focused() && self.ui.settings.with(|s| s.dim_inactive) {
+                            0.70f32
+                        } else {
+                            1.
+                        }
+                    })
                     .rounded(px(6.))
                     .border_1()
                     .border_color(move || {
-                        rgb(if self.focused() && self.alive() {
-                            0x49796d
+                        ink(if self.focused() && self.alive() {
+                            ACCENT
                         } else {
                             LINE
                         })

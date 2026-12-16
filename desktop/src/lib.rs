@@ -1,16 +1,21 @@
 use mpx::rex::{Error, cli::Args, hosts::Profiles, workspace::Launch};
-use nsh_core::element::desktop::window;
 use nsh_core::prelude::*;
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
+pub mod balance;
 mod controls;
 mod dialogs;
-mod emulator;
+pub mod emulator;
+mod font;
 mod palette;
 mod panes;
+mod phone;
 mod pointer;
+mod preferences;
 mod question;
 mod shell;
 mod state;
+pub mod theme;
+pub mod tray;
 
 #[native_module("mpx/native")]
 fn native(registry: &mut Registry) {
@@ -21,30 +26,73 @@ fn native(registry: &mut Registry) {
 pub fn App() -> impl IntoElement {
     // The native packager can supply its own main. Route a server
     // subprocess before mounting a window in that build as well.
-    if std::env::args().nth(1).as_deref() == Some("rex") {
+    let embedded = use_context::<Arc<Args>>();
+    if embedded.is_none() && std::env::args().nth(1).as_deref() == Some("rex") {
         std::process::exit(mpx::cli::main_entry(std::env::args().collect()));
     }
-    window()
-        .id("main")
-        .title("mpx".to_string())
-        .default_size(size(px(1180.), px(752.)))
-        .restore_bounds(true)
-        .content(|| {
-            workspace(Profiles::path(), |profiles| {
-                let args = Args::desktop(std::env::args().skip(1))?;
-                Launch::from_args(&args, profiles)
-            })
+    #[cfg(target_os = "macos")]
+    {
+        // Let AppKit repeat printable keys (notably hjkl in Vim) at the
+        // user's keyboard rate. Register a process-local fallback before
+        // the first text input mounts. Never write system preferences.
+        use objc2_foundation::{NSDictionary, NSNumber, NSUserDefaults, ns_string};
+        let key = ns_string!("ApplePressAndHoldEnabled");
+        let value = NSNumber::numberWithBool(false);
+        let defaults = NSDictionary::from_slices(&[key], &[value.as_ref()]);
+        // SAFETY: the dictionary contains an NSString key and a property-list number.
+        unsafe { NSUserDefaults::standardUserDefaults().registerDefaults(&defaults) };
+    }
+    let args = embedded.map_or_else(|| Args::desktop(std::env::args().skip(1)).map(Arc::new), Ok);
+    let launch = args
+        .as_ref()
+        .ok()
+        .and_then(|a| Launch::from_args(a, &mut Profiles::default()).ok());
+    let settings = tray::Options {
+        path: mpx::store::state_dir().join("desktop/tray.json"),
+        foreground: args.as_ref().is_ok_and(|a| a.get("server").is_some())
+            || launch
+                .as_ref()
+                .is_none_or(|l| l.host != "Local" || l.session.is_some()),
+        autostart: launch.as_ref().is_some_and(|l| l.autostart),
+        local: launch
+            .map(|l| l.local)
+            .unwrap_or_else(|| mpx::rex::cli::default_endpoint(&mpx::ipc::socket_dir())),
+        #[cfg(unix)]
+        ssh_target: mpx::rex::remote::local_ssh_target,
+    };
+    tray::application(settings, move || {
+        let options = AppOptions {
+            profile_path: Profiles::path(),
+            font_path: mpx::store::state_dir().join("desktop/font.json"),
+            font_families: font::installed,
+            #[cfg(unix)]
+            ssh_target: mpx::rex::remote::local_ssh_target,
+        };
+        workspace(options, |profiles| {
+            Launch::from_args(args.as_ref().map_err(Clone::clone)?, profiles)
         })
+        .into_element()
+    })
 }
 
-/// Mount the workspace inside a native window. The host supplies the device
-/// profile store and resolves the initial route before opening a connection.
+/// Device-local preferences and system services, independent of which
+/// workspace is currently connected.
+pub struct AppOptions {
+    pub profile_path: PathBuf,
+    pub font_path: PathBuf,
+    pub font_families: fn() -> Vec<String>,
+    #[cfg(unix)]
+    pub ssh_target: fn() -> String,
+}
+
+/// Mount the workspace inside a native window. Resolve the initial route
+/// before opening a connection.
 pub fn workspace(
-    profile_path: PathBuf,
+    options: AppOptions,
     launch: impl FnOnce(&mut Profiles) -> Result<Launch, Error>,
 ) -> impl IntoElement {
-    set_color_scheme(Appearance::Dark);
-    let ui = state::Ui::new(profile_path);
+    let ui = state::Ui::new(options);
+    theme::watch(ui.settings);
     ui.start(launch);
     palette::keys(ui);
     view()
