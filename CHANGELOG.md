@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/casonadams/mpx/compare/v0.5.0...v0.6.0) (2026-12-16)
+
+
+### Features
+
+* add desktop preferences, tray controls and a portable mpx build ([8881bb1](https://github.com/casonadams/mpx/commit/8881bb18f9a6b3059ab394b8c7b73d5b5edb75aa))
+
 ## [0.5.0](https://github.com/casonadams/mpx/compare/v0.4.1...v0.5.0) (2026-12-15)
 
 
