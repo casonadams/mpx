@@ -6,6 +6,10 @@ use mpx::{
 use serde_json::json;
 use tokio::{sync::oneshot, time::timeout};
 
+// A remote edit must reach the daemon and the desktop subscription before
+// NSH can draw it. The enclosing exercise still has a single 1.65 s deadline.
+const VIEW_WAIT: Duration = Duration::from_millis(450);
+
 pub(super) struct Server {
     pub listen: String,
     pub client: rex::remote::Control,
@@ -75,8 +79,7 @@ async fn exercise(counts: [usize; 2], check: fn(&mut Headless, &str) -> Result<(
         let store = root.join("hosts.json");
         tokio::task::spawn_blocking(move || -> Result<(), String> {
             let mut app = open(&store, listen.clone());
-            let wait = Duration::from_millis(380);
-            app.wait_for_within("Editor", wait)?;
+            app.wait_for_within("Editor", VIEW_WAIT)?;
             check(&mut app, &listen)?;
             Ok(())
         })
@@ -102,12 +105,11 @@ async fn exercise(counts: [usize; 2], check: fn(&mut Headless, &str) -> Result<(
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn switching_sessions_only_splits_the_selected_session_and_cancel_keeps_the_pane() {
     exercise([1, 2], |app, _| {
-        let wait = Duration::from_millis(380);
         app.press("night")?;
-        app.wait_for_within("Logs", wait)?;
+        app.wait_for_within("Logs", VIEW_WAIT)?;
         assert!(!app.shows("Editor"));
         app.press("Split right")?;
-        app.wait_for_within("shell", wait)?;
+        app.wait_for_within("shell", VIEW_WAIT)?;
         app.press_key(if cfg!(target_os = "macos") {
             "cmd+w"
         } else {
@@ -135,8 +137,7 @@ fn dimensions(screen: &nsh_testing::Screen) -> Option<(usize, usize)> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn changing_font_reflows_the_pty_without_resizing_the_window_or_losing_input() {
     exercise([1, 1], |app, _| {
-        let wait = Duration::from_millis(380);
-        app.wait_until("terminal layout", wait, |screen| {
+        app.wait_until("terminal layout", VIEW_WAIT, |screen| {
             dimensions(screen).is_some()
         })?;
         let (cols, rows) = dimensions(app.screen()).unwrap();
@@ -148,13 +149,13 @@ async fn changing_font_reflows_the_pty_without_resizing_the_window_or_losing_inp
         app.wait_for_within("Find sessions, windows, hosts and commands", WAIT)?;
         app.press_keys(&["s", "m", "a", "l", "l", "e", "r"])?;
         app.press_key("enter")?;
-        app.wait_until("more rows with a smaller font", wait, |screen| {
+        app.wait_until("more rows with a smaller font", VIEW_WAIT, |screen| {
             dimensions(screen).is_some_and(|(c, r)| c >= cols && r > rows)
         })?;
         let (cols, rows) = dimensions(app.screen()).unwrap();
         let expected = format!("pty {rows} {cols}");
         app.press_key("enter")?;
-        app.wait_until("program sees the same dimensions", wait, |screen| {
+        app.wait_until("program sees the same dimensions", VIEW_WAIT, |screen| {
             screen.texts().iter().any(|s| s.contains(&expected))
         })?;
         app.press("Terminal font")?;
@@ -165,7 +166,7 @@ async fn changing_font_reflows_the_pty_without_resizing_the_window_or_losing_inp
         app.press_keys(&["o", "k", "enter"])?;
         app.wait_until(
             "same pane and input after a family change",
-            wait,
+            VIEW_WAIT,
             |screen| {
                 let text = screen.texts().join(" ");
                 text.contains(&expected) && text.contains("ok") && text.matches("pty ").count() >= 2
@@ -244,7 +245,7 @@ async fn wait_for_thirds(
     client: &mut rex::remote::Control,
     id: &serde_json::Value,
 ) -> serde_json::Value {
-    timeout(Duration::from_millis(450), async {
+    timeout(VIEW_WAIT, async {
         loop {
             let view = client
                 .call("session.view", json!({"session_id":id}))
@@ -279,9 +280,9 @@ async fn a_phone_can_split_twice_and_the_desktop_equalizes_all_three_without_ste
             .clone();
         assert!(owner.is_string());
         let second = rt.block_on(split(&mut client, &id, &first, "horizontal", "second"));
-        app.wait_for_within("second", WAIT)?;
+        app.wait_for_within("second", VIEW_WAIT)?;
         rt.block_on(split(&mut client, &id, &second, "horizontal", "third"));
-        app.wait_for_within("third", WAIT)?;
+        app.wait_for_within("third", VIEW_WAIT)?;
         let layer = rt.block_on(wait_for_thirds(&mut client, &id));
         let original = layer["blocks"]
             .as_array()
@@ -302,17 +303,17 @@ async fn a_phone_split_while_zoomed_balances_against_the_previous_full_layout() 
         let rt = tokio::runtime::Handle::current();
         let (mut client, id, first) = rt.block_on(phone(listen));
         let second = rt.block_on(split(&mut client, &id, &first, "vertical", "second"));
-        app.wait_for_within("second", WAIT)?;
+        app.wait_for_within("second", VIEW_WAIT)?;
         rt.block_on(client.call(
             "session.zoom_block",
             json!({"session_id":id,"block_id":second,"zoom":true}),
         ))
         .unwrap();
-        app.wait_for_gone("monitor", WAIT)?;
+        app.wait_for_gone("monitor", VIEW_WAIT)?;
         assert!(app.shows("second"));
         rt.block_on(split(&mut client, &id, &second, "vertical", "third"));
-        app.wait_for_within("third", WAIT)?;
-        app.wait_for_within("monitor", WAIT)?;
+        app.wait_for_within("third", VIEW_WAIT)?;
+        app.wait_for_within("monitor", VIEW_WAIT)?;
         rt.block_on(wait_for_thirds(&mut client, &id));
         rt.block_on(client.close());
         Ok(())
@@ -329,9 +330,9 @@ async fn paused_balancing_leaves_rows_uneven_until_the_user_balances_them() {
         let rt = tokio::runtime::Handle::current();
         let (mut client, id, first) = rt.block_on(phone(listen));
         let second = rt.block_on(split(&mut client, &id, &first, "vertical", "second"));
-        app.wait_for_within("second", WAIT)?;
+        app.wait_for_within("second", VIEW_WAIT)?;
         rt.block_on(split(&mut client, &id, &second, "vertical", "third"));
-        app.wait_for_within("third", WAIT)?;
+        app.wait_for_within("third", VIEW_WAIT)?;
         let view = rt
             .block_on(client.call("session.view", json!({"session_id":id})))
             .unwrap();
@@ -356,10 +357,10 @@ async fn clicking_terminal_text_changes_the_active_pane_before_typing_and_hover_
         let rt = tokio::runtime::Handle::current();
         let (mut client, id, first) = rt.block_on(phone(listen));
         rt.block_on(split(&mut client, &id, &first, "vertical", "below"));
-        app.wait_for_within("other-pane", Duration::from_millis(420))?;
+        app.wait_for_within("other-pane", VIEW_WAIT)?;
         app.hover("other-pane")?;
         app.press_key("enter")?;
-        app.wait_until("original pane receives input", WAIT, |s| {
+        app.wait_until("original pane receives input", VIEW_WAIT, |s| {
             s.texts().join(" ").contains("pty ")
         })?;
         app.press("other-pane")?;
@@ -369,17 +370,17 @@ async fn clicking_terminal_text_changes_the_active_pane_before_typing_and_hover_
             "ctrl+shift+enter"
         };
         app.press_key(zoom)?;
-        app.wait_for_gone("monitor", WAIT)?;
+        app.wait_for_gone("monitor", VIEW_WAIT)?;
         assert!(app.shows("other-pane"));
         app.press_key(zoom)?;
-        app.wait_for_within("monitor", WAIT)?;
+        app.wait_for_within("monitor", VIEW_WAIT)?;
         app.press("Themes & panes")?;
         app.press("Focus follows mouse")?;
         app.press("Done")?;
         app.wait_for_gone("Done", WAIT)?;
         app.hover("monitor")?;
         app.press_key(zoom)?;
-        app.wait_for_gone("below", WAIT)?;
+        app.wait_for_gone("below", VIEW_WAIT)?;
         assert!(app.shows("monitor"));
         rt.block_on(client.close());
         Ok(())

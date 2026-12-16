@@ -233,7 +233,7 @@ fn background_launch_and_the_system_login_item_are_independent_and_reversible() 
     assert_eq!(login.status().unwrap(), LoginItemStatus::Disabled);
     choose(&mut app, "Start at Login");
     app.wait_until("registered", WAIT, |s| {
-        item(s, "Start at Login").is_some_and(|a| a.checked == Some(true))
+        item(s, "Start at Login").is_some_and(|a| a.enabled && a.checked == Some(true))
     })
     .unwrap();
     assert_eq!(login.status().unwrap(), LoginItemStatus::Enabled);
@@ -244,7 +244,8 @@ fn background_launch_and_the_system_login_item_are_independent_and_reversible() 
     app.wait_for_within("Workspace", WAIT).unwrap();
     choose(&mut app, "Start at Login");
     app.wait_until("unregistered", WAIT, |s| {
-        item(s, "Start at Login").is_some_and(|a| a.checked == Some(false))
+        // The menu is also unchecked while the login backend is still busy.
+        item(s, "Start at Login").is_some_and(|a| a.enabled && a.checked == Some(false))
     })
     .unwrap();
     assert_eq!(login.status().unwrap(), LoginItemStatus::Disabled);
