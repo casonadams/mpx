@@ -170,7 +170,7 @@ fn docs() -> String {
             "shortcuts",
             "Keyboard shortcuts",
             "KEYBINDINGS.md",
-            "Resize and move panes, search scrollback, review terminal links and use the shared command palette.",
+            "Resize and move panes, search scrollback and use the command palette. In a server picker, Enter submits your choice and Esc cancels.",
         ),
         (
             "config",

@@ -55,6 +55,7 @@ On Mac, press `Cmd-K` to switch sessions, `Cmd-P` to jump to a tab or pane, and 
 - **Connect a phone.** On the macOS or Linux SSH host, choose **Connect phone** in the local desktop workspace or run `mpx server start` (`./target/release/mpx server start` from a source build). Paste the full **Rex over SSH** address into **Add Remote Host** in Rex on iOS. Keep the socket path so you reach the same server. See [SSH setup](docs/REX.md#connect-the-rex-mobile-app-over-ssh) and [what's been tested](docs/REX.md#compatibility-and-verification).
 - **Work with panes.** Use Ctrl-b `%` or `"` to split, Ctrl-b Ctrl-Arrow to grow a pane, Ctrl-b `[` to search and copy, and Ctrl-b `d` to detach. See [shared workspace keys](docs/KEYBINDINGS.md#shared-workspace-controls) for moves, mouse selection, links and undo.
 - **Reconnect.** Retry within 60 seconds to reclaim your client and pane sizes. mpx never replays input after a disconnect. The processes keep running on the host.
+- **Answer a [server prompt](docs/KEYBINDINGS.md#questions-from-server-actions).** In a desktop picker, use ↑ and ↓ to move, Enter to submit the choice and Esc to cancel. Keyboard input then returns to the pane.
 - **Automate.** Address a pane by label or ID with `mpx send-key -s dev -b tests ctrl+c`. See the [command reference](docs/CLI.md), [server commands](docs/REX.md#server-and-command-line), [shared Lua actions and prompts](docs/CONFIG.md#rex-server-and-scripts) and [local agent setup](docs/REX.md#local-agents).
 
 ---

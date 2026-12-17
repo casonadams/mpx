@@ -64,6 +64,17 @@ pub fn dialog(ui: Ui) -> impl IntoElement {
     };
     on_key_with("ctrl+u", keys, move |_| draft.set(String::new()));
     if pick {
+        // The terminal can still own Enter until it receives the blur event.
+        // Let a quick Down, Enter answer this picker even in that first frame.
+        on_key_with(
+            "enter",
+            KeyOptions {
+                repeat: false,
+                over_focused: nsh_core::keymap::OverFocused::Always,
+                ..keys
+            },
+            move |_| answer(),
+        );
         for (key, step) in [("up", -1), ("down", 1)] {
             on_key_with(key, keys, move |_| {
                 answers.update(|a| a.step(step));

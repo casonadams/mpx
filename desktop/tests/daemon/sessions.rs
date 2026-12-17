@@ -10,6 +10,12 @@ use tokio::{sync::oneshot, time::timeout};
 // NSH can draw it. The enclosing exercise still has a single 1.65 s deadline.
 const VIEW_WAIT: Duration = Duration::from_millis(450);
 
+// A pane can be visible before its PTY has run the fixture's startup script.
+// Give process startup its own budget inside the same 1.65 s exercise.
+fn wait_for_new_shell(app: &mut Headless) -> Result<(), String> {
+    app.wait_for_within("test-shell-ready", Duration::from_millis(800))
+}
+
 pub(super) struct Server {
     pub listen: String,
     pub client: rex::remote::Control,
@@ -62,7 +68,12 @@ exec /bin/cat
         if let Ok(t) = endpoint.dial(false).await {
             break t.control(Duration::from_millis(400), "cli").await.unwrap();
         }
-        assert!(!server.is_finished());
+        if server.is_finished() {
+            panic!(
+                "test server exited before accepting a connection: {:?}",
+                server.await
+            );
+        }
         tokio::task::yield_now().await;
     };
 
@@ -144,14 +155,9 @@ async fn switching_sessions_only_splits_the_selected_session_and_cancel_keeps_th
         app.press("Toggle sidebar")?;
         app.wait_for_within("Logs", VIEW_WAIT)?;
         assert!(!app.shows("Editor"));
-        app.press("Split right")?;
         // Close as soon as the second pane appears. Its process and
         // working-directory reports can still be in flight.
-        app.wait_until("new split", VIEW_WAIT, |s| {
-            s.texts()
-                .iter()
-                .any(|line| matches!(*line, "shell" | "cat") || line.contains("test-shell-ready"))
-        })?;
+        split_right(app)?;
         app.press_key(if cfg!(target_os = "macos") {
             "cmd+w"
         } else {
@@ -160,7 +166,7 @@ async fn switching_sessions_only_splits_the_selected_session_and_cancel_keeps_th
         app.wait_for_within("Close pane?", WAIT)?;
         app.press_key("escape")?;
         app.wait_for_gone("Close pane?", WAIT)?;
-        app.wait_for_within("test-shell-ready", VIEW_WAIT)?;
+        wait_for_new_shell(app)?;
         assert!(app.shows("monitor"));
 
         Ok(())
@@ -184,11 +190,21 @@ async fn jumping_to_an_indexed_pane_connects_before_sending_input_or_a_split() {
         app.wait_until("night monitor received input", VIEW_WAIT, |s| {
             s.texts().iter().any(|line| line.contains("pty "))
         })?;
-        app.press("Split right")?;
-        app.wait_for_within("test-shell-ready", VIEW_WAIT)?;
-        Ok(())
+        split_right(app)?;
+        wait_for_new_shell(app)
     })
     .await
+}
+
+fn split_right(app: &mut Headless) -> Result<(), String> {
+    app.wait_until("terminal dimensions", VIEW_WAIT, |s| {
+        dimensions(s).is_some()
+    })?;
+    let (cols, _) = dimensions(app.screen()).unwrap();
+    app.press("Split right")?;
+    app.wait_until("terminal split into columns", VIEW_WAIT, |s| {
+        dimensions(s).is_some_and(|(width, _)| width < cols)
+    })
 }
 
 fn dimensions(screen: &nsh_testing::Screen) -> Option<(usize, usize)> {
@@ -479,6 +495,7 @@ async fn a_prompt_from_another_client_reports_the_choice_or_cancellation_to_the_
         let rt = tokio::runtime::Handle::current();
         for (keys, expected) in [
             (&["down", "enter"][..], "Preview"),
+            (&["enter"][..], "Dev"),
             (&["escape"][..], "cancelled"),
         ] {
             let endpoint = listen.to_owned();
@@ -493,10 +510,13 @@ async fn a_prompt_from_another_client_reports_the_choice_or_cancellation_to_the_
             });
             app.wait_for_within("Deploy target", VIEW_WAIT)?;
             app.wait_for_within("Local  ·  stage", WAIT)?;
+            // Type ahead as soon as the prompt appears, before the terminal
+            // necessarily receives the focus change.
             app.press_keys(keys)?;
             app.wait_for_gone("Deploy target", WAIT)?;
             assert_eq!(rt.block_on(task).unwrap()["result"], expected);
         }
+        assert!(!app.screen().texts().iter().any(|t| t.contains("pty ")));
         app.press_keys(&["o", "k", "enter"])?;
         app.wait_until("terminal regains input", VIEW_WAIT, |s| {
             s.texts().iter().any(|t| t.contains("pty "))
@@ -563,7 +583,7 @@ async fn second_window_keeps_its_own_session_and_split_target() {
             visible(s, "Logs") == 1 && visible(s, "Editor") == 1
         })?;
         app.press_key(platform("cmd+d", "ctrl+shift+d"))?;
-        app.wait_for_within("test-shell-ready", VIEW_WAIT)?;
+        wait_for_new_shell(app)?;
         let second = app
             .window_ids()?
             .into_iter()
@@ -625,7 +645,8 @@ async fn quick_terminal_starts_its_own_session_and_reopens_the_same_running_job(
             app.press_key("enter")
         };
         toggle(app)?;
-        app.wait_for_within("test-shell-ready", VIEW_WAIT)?;
+        app.wait_for_within("quick-terminal", VIEW_WAIT)?;
+        wait_for_new_shell(app)?;
         assert!(app.shows("Editor") && app.shows("quick-terminal"));
         app.press_keys(&["r", "u", "n", "1", "enter"])?;
         app.wait_until("separate cat received the line", VIEW_WAIT, |s| {
@@ -652,23 +673,38 @@ async fn quick_terminal_starts_its_own_session_and_reopens_the_same_running_job(
     .await;
 }
 
+fn open_shell_tab(app: &mut Headless) -> Result<(), String> {
+    app.press_key(super::fixture::platform("cmd+t", "ctrl+shift+t"))?;
+    wait_for_new_shell(app)
+}
+
+fn open_tab_with_output(app: &mut Headless) -> Result<(), String> {
+    open_shell_tab(app)?;
+    app.press_keys(&["k", "e", "e", "p", "enter"])?;
+    app.wait_for_within("keep", VIEW_WAIT)
+}
+
+fn move_to(app: &mut Headless, command: &str, target: &str) -> Result<(), String> {
+    app.press("Command palette")?;
+    app.type_text("Search commands", command)?;
+    app.press_key("enter")?;
+    app.wait_for_within(target, WAIT)?;
+    app.press_key("enter")
+}
+
+fn verify_moved_terminal(app: &mut Headless) -> Result<(), String> {
+    app.wait_for_within("keep", VIEW_WAIT)?;
+    app.press_keys(&["a", "g", "a", "i", "n", "enter"])?;
+    app.wait_for_within("again", VIEW_WAIT)
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn moving_a_pane_into_an_existing_tab_keeps_the_running_terminal() {
     exercise([2, 1], |app, _| {
-        app.press_key(super::fixture::platform("cmd+t", "ctrl+shift+t"))?;
-        app.wait_for_within("test-shell-ready", VIEW_WAIT)?;
-        app.press_keys(&["k", "e", "e", "p", "enter"])?;
-        app.wait_for_within("keep", VIEW_WAIT)?;
-        app.press("Command palette")?;
-        app.type_text("Search commands", "Move pane to tab")?;
-        app.press_key("enter")?;
-        app.wait_for_within("1  Editor", WAIT)?;
-        app.press_key("enter")?;
+        open_tab_with_output(app)?;
+        move_to(app, "Move pane to tab", "1  Editor")?;
         app.wait_for_within("monitor", VIEW_WAIT)?;
-        app.wait_for_within("keep", VIEW_WAIT)?;
-        app.press_keys(&["a", "g", "a", "i", "n", "enter"])?;
-        app.wait_for_within("again", VIEW_WAIT)?;
-        Ok(())
+        verify_moved_terminal(app)
     })
     .await
 }
@@ -676,22 +712,12 @@ async fn moving_a_pane_into_an_existing_tab_keeps_the_running_terminal() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn moving_a_live_tab_follows_it_to_the_chosen_session() {
     exercise([1, 1], |app, _| {
-        app.press_key(super::fixture::platform("cmd+t", "ctrl+shift+t"))?;
-        app.wait_for_within("test-shell-ready", VIEW_WAIT)?;
-        app.press_keys(&["k", "e", "e", "p", "enter"])?;
-        app.wait_for_within("keep", VIEW_WAIT)?;
-        app.press("Command palette")?;
-        app.type_text("Search commands", "Move tab to session")?;
-        app.press_key("enter")?;
-        app.wait_for_within("1  night", WAIT)?;
-        app.press_key("enter")?;
+        open_tab_with_output(app)?;
+        move_to(app, "Move tab to session", "1  night")?;
         app.press("Toggle sidebar")?;
         app.wait_for_within("Logs", VIEW_WAIT)?;
         app.wait_for_gone("Editor", VIEW_WAIT)?;
-        app.wait_for_within("keep", VIEW_WAIT)?;
-        app.press_keys(&["a", "g", "a", "i", "n", "enter"])?;
-        app.wait_for_within("again", VIEW_WAIT)?;
-        Ok(())
+        verify_moved_terminal(app)
     })
     .await
 }
@@ -721,8 +747,7 @@ async fn closing_other_panes_leaves_the_keeper_and_can_reopen_a_sibling() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn closing_other_tabs_keeps_the_new_tab_and_its_input() {
     exercise([1, 1], |app, _| {
-        app.press_key(super::fixture::platform("cmd+t", "ctrl+shift+t"))?;
-        app.wait_for_within("test-shell-ready", VIEW_WAIT)?;
+        open_shell_tab(app)?;
         app.press("Command palette")?;
         app.type_text("Search commands", "Close other tabs")?;
         app.press_key("enter")?;
@@ -809,8 +834,8 @@ async fn disconnecting_and_reconnecting_returns_to_the_same_live_session() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn moving_a_split_to_a_new_tab_retains_the_terminal_and_focus() {
     exercise([1, 1], |app, _| {
-        app.press("Split right")?;
-        app.wait_for_within("test-shell-ready", VIEW_WAIT)?;
+        split_right(app)?;
+        wait_for_new_shell(app)?;
         app.press_keys(&["a", "b", "enter"])?;
         app.wait_for_within("ab", VIEW_WAIT)?;
         app.press("Command palette")?;
@@ -832,10 +857,7 @@ async fn moving_a_split_to_a_new_tab_retains_the_terminal_and_focus() {
 async fn moving_a_tab_to_a_new_window_uses_an_independent_session_and_preserves_input() {
     exercise([1, 1], |app, _| {
         app.press("Toggle sidebar")?;
-        app.press_key(super::fixture::platform("cmd+t", "ctrl+shift+t"))?;
-        app.wait_for_within("test-shell-ready", VIEW_WAIT)?;
-        app.press_keys(&["k", "e", "e", "p", "enter"])?;
-        app.wait_for_within("keep", VIEW_WAIT)?;
+        open_tab_with_output(app)?;
         let show = |app: &mut Headless| -> Result<(), String> {
             app.press("Command palette")?;
             app.type_text("Search commands", "Move tab to new window")?;

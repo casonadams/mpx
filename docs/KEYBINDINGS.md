@@ -254,7 +254,9 @@ The [server keymap](CONFIG.md#rex-server-and-scripts) supports additional keys a
 
 ### Questions from server actions
 
-A [Lua action](CONFIG.md#ask-for-input-from-a-lua-action) can prompt in both clients. Type to edit or filter, use ↑ and ↓ to move and press Tab to toggle a checkbox. Ctrl-u clears the field. Enter submits and Esc cancels. When another device answers first, the TUI waits for Esc or Enter before accepting shell input again.
+A [Lua action](CONFIG.md#ask-for-input-from-a-lua-action) can prompt in both clients. Type to edit or filter, use ↑ and ↓ to move and press Tab to toggle a checkbox. Ctrl-u clears the field. Enter submits and Esc cancels.
+
+When a desktop picker opens, Enter accepts the highlighted choice immediately. For example, press ↓ then Enter to choose the second item. These keys stay in the picker until it closes. When another device answers first, the TUI waits for Esc or Enter before accepting shell input again.
 
 ### Native desktop
 
