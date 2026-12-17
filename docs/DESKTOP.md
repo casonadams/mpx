@@ -123,10 +123,36 @@ Open **Settings → Server** or click the tray icon to check the **local** mpx s
 | Notifications | Group reports by priority or session. Pick tab indicators, message position and background alerts. |
 | Server | [Start or stop the local server](#manage-the-server), refresh its status and copy its Rex SSH address on Mac or Linux. |
 | Interface | Choose System, Light or Dark. Place tabs on the left, right or top. Set tab width and icons, closing behavior, toolbar and header visibility, labels, density, padding, mouse focus, borders, opacity, gestures, Quick Terminal and the corner for minimized panes. |
-| Themes | Pick separate light and dark palettes, tint the interface or import Ghostty and iTerm colors. System uses Daylight and Graphite initially. |
+| Themes | [Choose a theme](#choose-a-theme), set the light and dark palettes for System, match the interface to the terminal or edit and import colors. |
 | Terminal | Choose the [font](REX.md#change-the-desktop-terminal-font), fallback families, line spacing, cursor shape, blink, contrast, selection, keyboard, recent paths, generated titles and [local startup defaults](#local-terminals-and-ssh-agents). |
 | Shortcuts | Filter commands, record a replacement, remove a binding or reset to defaults. The connected host’s bindings take precedence. |
 | Remote Hosts | Manage saved endpoints, disconnect, reconnect, choose session discovery and the SSH agent, and copy the local server’s phone address. |
+
+### Choose a theme
+
+![The mpx theme picker shows Tomorrow Dark selected, with two local theme files and built-in palettes](theme-picker.png)
+
+Open the command palette with `Cmd-Shift-P` on Mac or `Ctrl-Shift-P` on Linux and Windows. Run **Change theme** or open **Settings → Themes → Choose theme…**. Type part of a name, then click a row or use the arrow keys and **Return**. **Esc** leaves your colors alone. You can also type a built-in or saved name such as **Tomorrow Dark** directly in the command palette.
+
+**System** starts with Daylight and Graphite. Choose a light theme and a dark theme, then select **System** to switch between your choices automatically. **Switch appearance mode** swaps between the two manually.
+
+**Tint interface with theme** is on by default. The sidebar, tabs and controls follow your terminal colors. When a shell sets both the foreground and background, that window follows the focused pane until the colors reset or you switch panes. Shell colors never overwrite a saved theme. Turn tint off under **Settings → Themes** to keep the default light or dark interface.
+
+#### Local theme files
+
+Place files directly in `~/.config/mpx/themes/` (or `$XDG_CONFIG_HOME/mpx/themes/`, Windows `%APPDATA%\mpx\themes\`). Reopen **Change theme** to refresh the list. mpx checks only this device’s mpx folder. You can also choose **Import theme…** for a file elsewhere.
+
+The picker reads up to 256 regular files in filename order, each up to 256 KiB. Use a Ghostty scheme (no extension, `.ghostty` or `.theme`), an iTerm `.itermcolors` file or a `.toml` color palette. Hidden files, links, subdirectories and invalid themes are skipped. Use **Import theme…** to see a file’s validation error. Applying a file saves a copy of its colors locally, so moving the file won’t break your choice.
+
+A TOML palette can use quoted six-digit RGB colors and optional `color00` through `color255` slots. For example, save this as `Harbor.toml` in the themes folder.
+
+```toml
+foreground = "#d2e4ef"
+background = "#102537"
+color04 = "#81bced"
+```
+
+A file with `[light]` and `[dark]` tables, such as a walh-shell theme, appears as two choices. To set both variants together, use **Import theme…** and review **Apply both themes**. Only color data and names are read.
 
 ### Edit a theme
 

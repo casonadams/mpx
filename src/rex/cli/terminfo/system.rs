@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 const BODY: &str = r#"# Managed by mpx terminfo setup --system
-Match host * exec "test x\"$TERM\" = xxterm-rex && ! test -f \"$HOME/.config/rex/ssh_config\""
+Match host * exec "test x\"$TERM\" = xxterm-rex && ! test -f \"$HOME/.config/mpx/ssh_config\""
     SetEnv TERM=xterm-256color
 Match all
 "#;
@@ -67,7 +67,7 @@ impl SystemTerminfo {
 /// private keys or executing any Match directives at server startup.
 pub fn system_guard_active(root: &Path, home: &Path) -> bool {
     if !root.is_absolute()
-        || home.join(".config/rex/ssh_config").exists()
+        || home.join(".config/mpx/ssh_config").exists()
         || !matches!(read(&root.join(SYSTEM_GUARD.trim_start_matches('/'))),Ok(Some(text)) if text == BODY)
     {
         return false;

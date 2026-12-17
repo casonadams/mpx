@@ -151,18 +151,32 @@ impl Config {
         env: impl Fn(&str) -> Option<OsString>,
         home: Option<PathBuf>,
     ) -> Option<PathBuf> {
+        env("MPX_CONFIG")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| Self::directory_with(env, home).map(|dir| dir.join("config.toml")))
+    }
+
+    /// User-owned files such as themes and init.lua live in mpx's own
+    /// directory. Selecting a different TOML file never opts into scripts
+    /// or themes next to that file or in the current working directory.
+    pub fn directory() -> Option<PathBuf> {
+        Self::directory_with(|key| std::env::var_os(key), home_dir()).filter(|p| p.is_absolute())
+    }
+
+    fn directory_with(
+        env: impl Fn(&str) -> Option<OsString>,
+        home: Option<PathBuf>,
+    ) -> Option<PathBuf> {
         let set = |key: &str| env(key).filter(|v| !v.is_empty()).map(PathBuf::from);
-        if let Some(path) = set("MPX_CONFIG") {
-            return Some(path);
-        }
         if let Some(dir) = set("XDG_CONFIG_HOME") {
-            return Some(dir.join("mpx").join("config.toml"));
+            return Some(dir.join("mpx"));
         }
         #[cfg(windows)]
         if let Some(dir) = set("APPDATA") {
-            return Some(dir.join("mpx").join("config.toml"));
+            return Some(dir.join("mpx"));
         }
-        home.map(|h| h.join(".config").join("mpx").join("config.toml"))
+        home.map(|h| h.join(".config").join("mpx"))
     }
 
     pub fn parse(text: &str) -> Result<Config, String> {

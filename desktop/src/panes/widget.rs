@@ -22,6 +22,7 @@ type Cursor = (CursorShape, Option<[u8; 3]>);
 #[derive(Clone, Copy)]
 struct TerminalPane {
     padding: Signal<Option<u32>>,
+    colors: Signal<crate::theme::PaneColors>,
     anchor: Signal<Option<usize>>,
     restart: Signal<u64>,
     ui: Ui,
@@ -40,6 +41,7 @@ pub(super) fn pane(ui: Ui, at: ReadSignal<Placement>, handles: Handles) -> impl 
     let pending = emulator::Pending::default();
     let mounted = TerminalPane {
         padding: signal(None),
+        colors: signal(Default::default()),
         anchor: signal(None),
         restart: signal(0),
         ui,
@@ -156,16 +158,18 @@ impl TerminalPane {
             let full = batch_output(&mut pending.frames.borrow_mut(), first?, out);
             // A single widget invalidation feeds all queued frames in order.
             api.write_bytes(&[]);
-            let (modes, cursor) = {
+            let (modes, cursor, colors) = {
                 let view = pending.model.borrow();
                 let screen = view.screen();
                 (
                     screen.modes(),
                     (screen.grid().cursor_shape, screen.cursor_color()),
+                    crate::theme::PaneColors::read(screen),
                 )
             };
             self.modes.set(modes);
             self.cursor.set(cursor);
+            self.colors.set(colors);
             if self
                 .ui
                 .settings
@@ -258,6 +262,7 @@ impl TerminalPane {
     fn publish_focus(self) {
         if self.focused() {
             self.ui.dimensions.set(self.layout.get().cells);
+            self.ui.pane_colors.set(self.colors.get());
             self.ui
                 .focused_terminal
                 .replace(Some(self.at.with_untracked(|p| Focused {
@@ -786,10 +791,8 @@ impl TerminalPane {
                             .selectable(move || copy.get())
                             .selection_color(move || {
                                 Hsla::from(
-                                    rgb(crate::theme::terminal_colors(|c| {
-                                        c.custom.as_ref().and_then(|t| t.selection)
-                                    })
-                                    .unwrap_or_else(|| crate::theme::current().accent))
+                                    rgb(crate::theme::terminal_colors(|c| c.selection())
+                                        .unwrap_or_else(|| crate::theme::current().accent))
                                     .alpha(0.38),
                                 )
                             })
@@ -923,6 +926,7 @@ impl TerminalPane {
                         rgb(self
                             .padding
                             .get()
+                            .or_else(|| self.colors.with(|colors| colors.background))
                             .unwrap_or_else(|| crate::theme::terminal_colors(|c| c.background())))
                         .alpha(alpha)
                     })

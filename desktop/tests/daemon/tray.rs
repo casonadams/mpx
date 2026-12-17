@@ -55,6 +55,7 @@ fn MenuApp(props: AppProps, _cx: Scope<NoEvent>) -> impl IntoElement {
                     mpx_gui::AppOptions {
                         profile_path: Path::new(&dir).join("hosts.json"),
                         font_path: Path::new(&dir).join("font.json"),
+                        theme_dir: None,
                         font_families: Vec::new,
                         agents: None,
                         #[cfg(unix)]

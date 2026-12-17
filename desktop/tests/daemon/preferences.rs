@@ -467,8 +467,8 @@ fn appearance_commands_preserve_both_palettes_and_import_requires_confirmation()
     assert!(!w.dir.path().join("themes.json").exists());
     w.invoke("Change theme")?;
     w.app.press("Paper")?;
+    w.invoke("Change theme")?;
     w.app.press("Midnight")?;
-    w.app.press("Done")?;
     let saved = w.dir.path().join("appearance.json");
     for theme in ["paper", "midnight"] {
         w.invoke("Switch appearance mode")?;

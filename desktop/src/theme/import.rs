@@ -4,6 +4,8 @@ use super::{Palette, Theme};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, io::Read, path::Path};
 
+mod walh;
+
 pub const LIMIT: usize = 256 * 1024;
 const MAX_THEMES: usize = 64;
 
@@ -47,11 +49,15 @@ impl Imported {
             .strip_prefix(&[0xef, 0xbb, 0xbf])
             .unwrap_or(input)
             .trim_ascii_start();
-        let mut colors = if trimmed.starts_with(b"<") || trimmed.starts_with(b"bplist") {
+        let colors = if trimmed.starts_with(b"<") || trimmed.starts_with(b"bplist") {
             iterm(trimmed)?
         } else {
             ghostty(trimmed)?
         };
+        Self::from_colors(colors)
+    }
+
+    fn from_colors(mut colors: Colors) -> Result<Self, &'static str> {
         let imported = Self {
             foreground: colors
                 .remove("foreground")
@@ -91,6 +97,15 @@ pub(super) fn luminance(color: u32) -> f64 {
 
 type Colors = BTreeMap<String, u32>;
 
+fn rgb(value: &str) -> Result<u32, &'static str> {
+    let value = value.trim();
+    let digits = value.strip_prefix('#').unwrap_or(value);
+    if digits.len() != 6 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("Use six-digit RGB colors.");
+    }
+    u32::from_str_radix(digits, 16).map_err(|_| "Invalid RGB color.")
+}
+
 fn ghostty(bytes: &[u8]) -> Result<Colors, &'static str> {
     let mut colors = Colors::new();
     for line in std::str::from_utf8(bytes)
@@ -116,14 +131,7 @@ fn ghostty(bytes: &[u8]) -> Result<Colors, &'static str> {
             }
             _ => continue,
         };
-        let digits = value.trim().strip_prefix('#').unwrap_or(value.trim());
-        if digits.len() != 6 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err("Use six-digit RGB colors.");
-        }
-        colors.insert(
-            key,
-            u32::from_str_radix(digits, 16).map_err(|_| "Invalid RGB color.")?,
-        );
+        colors.insert(key, rgb(value)?);
     }
     Ok(colors)
 }
@@ -189,8 +197,8 @@ impl Saved {
             palette: colors.custom.clone().unwrap_or_else(|| Imported {
                 foreground: base.text,
                 background: base.base,
-                cursor: Some(base.accent),
-                selection: Some(base.accent),
+                cursor: Some(colors.cursor(base)),
+                selection: Some(colors.selection().unwrap_or(base.accent)),
                 colors: base
                     .ansi
                     .iter()
@@ -209,7 +217,7 @@ impl Saved {
         }
     }
 
-    pub fn read(path: &Path) -> Result<Self, String> {
+    pub fn read(path: &Path) -> Result<Vec<Self>, String> {
         let meta = path.symlink_metadata().map_err(|e| e.to_string())?;
         if !meta.is_file() || meta.len() > LIMIT as u64 {
             return Err("Pick a regular file up to 256 KiB.".into());
@@ -218,18 +226,38 @@ impl Saved {
         fs::File::open(path)
             .and_then(|f| f.take(LIMIT as u64 + 1).read_to_end(&mut bytes))
             .map_err(|e| e.to_string())?;
-        Ok(Self {
+        if bytes.len() > LIMIT {
+            return Err("Themes must be 256 KiB or smaller.".into());
+        }
+        let name = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default();
+        if path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("toml"))
+        {
+            return Ok(walh::parse(&bytes, name)?);
+        }
+        Ok(vec![Self::imported(name, Imported::parse(&bytes)?)])
+    }
+
+    fn imported(name: &str, palette: Imported) -> Self {
+        let name: String = name
+            .trim()
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(48)
+            .collect();
+        Self {
             id: 0,
-            name: path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("Imported theme")
-                .chars()
-                .filter(|c| !c.is_control())
-                .take(48)
-                .collect(),
-            palette: Imported::parse(&bytes)?,
-        })
+            name: if name.is_empty() {
+                "Imported theme".into()
+            } else {
+                name
+            },
+            palette,
+        }
     }
 }
 
@@ -338,9 +366,20 @@ impl TerminalColors {
             .map_or_else(|| self.theme.palette(false).base, |p| p.background)
     }
     pub fn cursor(&self, palette: &Palette) -> u32 {
-        self.custom
-            .as_ref()
-            .and_then(|p| p.cursor)
-            .unwrap_or(palette.accent)
+        match self.theme {
+            Theme::TomorrowDark | Theme::TomorrowLight => palette.ansi[15],
+            _ => self
+                .custom
+                .as_ref()
+                .and_then(|p| p.cursor)
+                .unwrap_or(palette.accent),
+        }
+    }
+
+    pub fn selection(&self) -> Option<u32> {
+        match self.theme {
+            Theme::TomorrowDark | Theme::TomorrowLight => Some(self.theme.palette(false).active),
+            _ => self.custom.as_ref().and_then(|p| p.selection),
+        }
     }
 }

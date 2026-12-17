@@ -1,6 +1,6 @@
 //! Device-only terminal rendering. Map an explicitly requested color once
 //! per style run and keep application semantics such as conceal intact.
-use super::{Palette, TerminalColors, Theme, import::luminance};
+use super::{TerminalColors, import::luminance};
 use mpx::vt::{CellStyle, Color, VtScreen};
 use serde::{Deserialize, Serialize};
 
@@ -67,67 +67,6 @@ fn indexed(index: u8) -> u32 {
 }
 
 impl TerminalColors {
-    /// Imported palettes only define terminal colors. Tint the nearby UI
-    /// surfaces without giving a theme control over text legibility.
-    pub fn interface(&self, tint: bool) -> Palette {
-        if !tint {
-            return *Theme::System.palette(!self.theme.light());
-        }
-        let base = *self.theme.palette(false);
-        let Some(p) = self.custom.as_ref() else {
-            return base;
-        };
-        let contrast = |one, two| {
-            let a = luminance(one) + 0.05;
-            let b = luminance(two) + 0.05;
-            a.max(b) >= 4.5 * a.min(b)
-        };
-        let mut colors = base;
-        for strength in (1..=4).rev() {
-            let mix = |color: u32| {
-                let channel = |shift: u32| {
-                    let (x, y) = ((color >> shift) & 255, (p.background >> shift) & 255);
-                    ((x * (16 - strength) + y * strength) / 16) << shift
-                };
-                channel(16) | channel(8) | channel(0)
-            };
-            let candidate = Palette {
-                base: mix(base.base),
-                raised: mix(base.raised),
-                sidebar: mix(base.sidebar),
-                active: mix(base.active),
-                line: mix(base.line),
-                hover: mix(base.hover),
-                ..base
-            };
-            if contrast(candidate.text, candidate.base)
-                && contrast(candidate.muted, candidate.sidebar)
-                && contrast(candidate.danger, candidate.raised)
-                && contrast(candidate.warning, candidate.raised)
-                && contrast(candidate.accent, candidate.active)
-                && contrast(candidate.accent, candidate.base)
-            {
-                colors = candidate;
-                break;
-            }
-        }
-        if let Some(accent) = p.slot(4)
-            && contrast(accent, colors.base)
-            && contrast(accent, colors.active)
-        {
-            colors.accent = accent;
-        }
-        for (slot, color) in colors.ansi.iter_mut().enumerate() {
-            if let Some(custom) = p.slot(slot as u8)
-                && contrast(custom, colors.sidebar)
-                && contrast(custom, colors.raised)
-            {
-                *color = custom;
-            }
-        }
-        colors
-    }
-
     pub fn resolve(&self, color: Color) -> u32 {
         match color {
             Color::Rgb(r, g, b) => u32::from_be_bytes([0, r, g, b]),

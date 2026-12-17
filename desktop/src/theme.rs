@@ -9,6 +9,9 @@ use serde::{Deserialize, Serialize};
 
 pub(crate) mod dialog;
 mod interface;
+mod palette;
+pub(crate) mod picker;
+pub(crate) use palette::PaneColors;
 mod rendering;
 mod terminal;
 pub(crate) use rendering::readable;
@@ -35,6 +38,8 @@ pub enum Theme {
     Dusk,
     Contrast,
     Daylight,
+    TomorrowDark,
+    TomorrowLight,
     CustomLight(u32),
     CustomDark(u32),
 }
@@ -342,9 +347,48 @@ const DAYLIGHT: Palette = Palette {
     ..PAPER
 };
 
+const TOMORROW_DARK: Palette = Palette {
+    base: 0x1d1f21,
+    text: 0xc5c8c6,
+    sidebar: 0x252729,
+    raised: 0x2c2e30,
+    hover: 0x333537,
+    active: 0x3d4041,
+    line: 0x444648,
+    muted: 0xb0b4b4,
+    accent: 0x98bbda,
+    danger: 0xff9999,
+    warning: 0xf0c674,
+    ansi: [
+        0x141618, 0xcc6666, 0xb5bd68, 0xf0c674, 0x81a2be, 0xb294bb, 0x8abeb7, 0xc5c8c6, 0x57595a,
+        0xeb7c7c, 0xced77d, 0xffe0a7, 0x98bbda, 0xccacd6, 0xa1d8d1, 0xdfe2e0,
+    ],
+};
+
+const TOMORROW_LIGHT: Palette = Palette {
+    base: 0xffffff,
+    text: 0x4d4d4c,
+    sidebar: 0xf6f6f6,
+    raised: 0xefefef,
+    hover: 0xe8e8e8,
+    active: 0xd5d5d5,
+    line: 0xd6d6d6,
+    muted: 0x565655,
+    accent: 0x214d82,
+    danger: 0xa00012,
+    warning: 0x745800,
+    ansi: [
+        0xf0f0f0, 0xc82829, 0x718c00, 0xb58d00, 0x4271ae, 0x8959a8, 0x3e999f, 0x4d4d4c, 0xb7b7b7,
+        0xa90012, 0x5c7300, 0x987600, 0x21599d, 0x753c96, 0x008289, 0x333332,
+    ],
+};
+
 impl Theme {
     fn light(self) -> bool {
-        matches!(self, Self::Paper | Self::Daylight | Self::CustomLight(_))
+        matches!(
+            self,
+            Self::Paper | Self::Daylight | Self::TomorrowLight | Self::CustomLight(_)
+        )
     }
 
     pub fn palette(self, dark: bool) -> &'static Palette {
@@ -357,6 +401,8 @@ impl Theme {
             Self::Midnight => &MIDNIGHT,
             Self::Dusk => &DUSK,
             Self::Contrast => &CONTRAST,
+            Self::TomorrowDark => &TOMORROW_DARK,
+            Self::TomorrowLight => &TOMORROW_LIGHT,
         }
     }
 }
@@ -367,8 +413,30 @@ impl Default for Palette {
     }
 }
 
+// Device preferences are shared. A shell-driven palette belongs only to
+// the window containing that pane, including its menus and dialogs.
+#[derive(Clone, Copy)]
+struct WindowPalette(Memo<Option<Palette>>);
+
+pub(crate) fn watch_window(ui: Ui) {
+    let enabled = computed(move || {
+        ui.settings.with(|s| s.interface.tint)
+            && ui.connected()
+            && ui.board.with(|b| b.focused().is_some())
+    });
+    provide_context(WindowPalette(computed(move || {
+        if enabled.get() {
+            ui.pane_colors.with(PaneColors::palette)
+        } else {
+            None
+        }
+    })));
+}
+
 pub(crate) fn current() -> Palette {
-    global::<Palette>().get()
+    use_context::<WindowPalette>()
+        .and_then(|p| p.0.get())
+        .unwrap_or_else(|| global::<Palette>().get())
 }
 
 pub(crate) fn terminal_colors<T>(read: impl FnOnce(&TerminalColors) -> T) -> T {
@@ -399,11 +467,12 @@ pub(crate) fn watch(settings: Signal<Settings>, library: Signal<Library>) {
                     s.variants.extend_dark
                 },
                 s.terminal.rendering,
+                s.interface.tint,
             )
         })
     });
     effect(move || {
-        let (theme, extended, rendering) = selected.get();
+        let (theme, extended, rendering, tint) = selected.get();
         let custom = library.with(|l| l.get(theme).cloned());
         let colors = TerminalColors {
             theme,
@@ -411,19 +480,25 @@ pub(crate) fn watch(settings: Signal<Settings>, library: Signal<Library>) {
             extended,
             rendering,
         };
-        global::<Palette>().set(colors.interface(settings.with(|s| s.interface.tint)));
+        global::<Palette>().set(colors.interface(tint));
         global::<TerminalColors>().set(colors);
     });
     // Supply the same defaults to NSH's text inputs, selection and inverse
     // video. Reading the palette here also tracks the system appearance.
     let original = untracked(|| nsh_core::element::tokens().as_ref().clone());
     effect(move || {
-        let p = current();
+        let p = global::<Palette>().get();
         let mut tokens = original.clone();
         for (key, color) in [
             ("background", terminal_colors(|colors| colors.background())),
             ("foreground", terminal_colors(|colors| colors.foreground())),
+            ("muted", p.sidebar),
             ("muted-foreground", p.muted),
+            ("ring", p.accent),
+            ("accent", p.active),
+            ("popover", p.raised),
+            ("popover-foreground", p.text),
+            ("primary-active", p.accent),
             ("border", p.line),
             ("primary", p.accent),
             ("primary-foreground", p.base),

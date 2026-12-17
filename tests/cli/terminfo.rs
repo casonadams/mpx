@@ -52,7 +52,16 @@ async fn preview_and_overrides_do_not_install_entries_or_contact_the_server() {
         let root = tmp.path();
         let source = output(command(root, &["rex", "terminfo", "show"])).await;
         assert!(source.contains("xterm-rex|") && source.contains("use=xterm-256color"));
+        // Another terminal's account settings never affect mpx's plan.
+        let other = root.join("client config/rex");
+        fs::create_dir_all(&other).unwrap();
+        fs::write(other.join("terminfo-hosts"), "*.invalid").unwrap();
+        fs::write(other.join("ssh_config"), "unrelated").unwrap();
         let plan = term(root, &["setup", "--dry-run"]).await;
+        assert_eq!(
+            plan["guard"]["path"],
+            root.join("client config/mpx/ssh_config").to_str().unwrap()
+        );
         assert_eq!(plan["entry"]["status"], "would install");
         assert_eq!(plan["include"]["status"], "added");
         assert!(!root.join(".ssh").exists() && !root.join(".terminfo").exists());
@@ -224,7 +233,7 @@ async fn a_symlink_or_an_unrelated_guard_is_never_replaced() {
         let root = tmp.path();
         let config = root.join(".ssh/config");
         fs::create_dir(root.join(".ssh")).unwrap();
-        let guard = root.join("client config/rex/ssh_config");
+        let guard = root.join("client config/mpx/ssh_config");
         fs::create_dir_all(guard.parent().unwrap()).unwrap();
         fs::write(&guard, "a separate tool owns this").unwrap();
         let cmd = || command(root, &["terminfo", "remove"]);
@@ -313,7 +322,7 @@ async fn system_setup_is_explicit_never_touches_the_account_and_preserves_a_live
         let home = root.join("home/user");
         let entry = root.join("usr/share/terminfo");
         let config = root.join("etc/ssh/ssh_config");
-        let guard = root.join("etc/ssh/ssh_config.d/50-rex.conf");
+        let guard = root.join("etc/ssh/ssh_config.d/50-mpx.conf");
         let plan = Install.apply(root, true).await.unwrap();
         assert_eq!(plan["entry"]["status"], "would install");
         assert_eq!(plan["system_guard"]["path"], guard.to_str().unwrap());
@@ -343,6 +352,9 @@ async fn system_setup_is_explicit_never_touches_the_account_and_preserves_a_live
         assert!(!home.exists());
         fs::create_dir_all(home.join(".config/rex")).unwrap();
         fs::write(home.join(".config/rex/ssh_config"), "Match all\n").unwrap();
+        assert!(system_guard_active(root, &home));
+        fs::create_dir_all(home.join(".config/mpx")).unwrap();
+        fs::write(home.join(".config/mpx/ssh_config"), "Match all\n").unwrap();
         assert!(!system_guard_active(root, &home));
         let repeated = Install.apply(root, false).await.unwrap();
         assert_eq!(repeated["system_guard"]["status"], "unchanged");

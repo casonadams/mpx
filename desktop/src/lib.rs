@@ -70,6 +70,7 @@ pub fn App() -> impl IntoElement {
     tray::application(settings, move || {
         let options = AppOptions {
             profile_path: Profiles::path(),
+            theme_dir: mpx::config::Config::directory().map(|dir| dir.join("themes")),
             font_path: mpx::store::state_dir().join("desktop/font.json"),
             font_families: font::installed,
             agents: mpx::rex::cli::AgentScope::local().ok(),
@@ -87,6 +88,8 @@ pub fn App() -> impl IntoElement {
 /// workspace is currently connected.
 pub struct AppOptions {
     pub profile_path: PathBuf,
+    /// Local color files offered by the theme picker, independent of the server.
+    pub theme_dir: Option<PathBuf>,
     pub font_path: PathBuf,
     pub font_families: fn() -> Vec<String>,
     pub agents: Option<mpx::rex::cli::AgentScope>,
@@ -128,6 +131,7 @@ pub fn workspace_with(
         app.watch_activity(ui);
         app.watch_settings(ui);
     }
+    theme::watch_window(ui);
     menubar::install(ui);
     ui.start(launch);
     view()

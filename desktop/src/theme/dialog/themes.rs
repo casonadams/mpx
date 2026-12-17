@@ -93,27 +93,38 @@ fn card(theme: &Saved) -> View {
 }
 
 enum Update<'a> {
-    Import,
-    Edit(&'a Saved),
-    Remove,
+    Import(&'a [Saved]),
+    Edit(&'a Saved, Saved),
+    Remove(Saved),
 }
 
-fn store(ui: Ui, theme: Saved, operation: Update<'_>) -> Result<(), String> {
+pub(in crate::theme) fn install(ui: Ui, saved: &Saved) -> Result<(), String> {
+    store(ui, Update::Import(std::slice::from_ref(saved)))
+}
+
+fn store(ui: Ui, operation: Update<'_>) -> Result<(), String> {
     let mut library = ui.themes.get_untracked();
-    let (choice, forget) = match operation {
-        Update::Import => (Some(library.add(theme)?), None),
-        Update::Edit(old) => {
-            let changed_mode = theme.id != 0 && old.theme() != theme.theme();
-            (
-                Some(library.edit(old, theme)?),
-                changed_mode.then(|| old.theme()),
-            )
+    let mut choices = Vec::new();
+    let mut forget = None;
+    match operation {
+        Update::Import(preview) => {
+            // Stage both variants before saving either. The library may
+            // have only one free slot or already contain one of the two.
+            for theme in preview {
+                choices.push(library.add(theme.clone())?);
+            }
         }
-        Update::Remove => {
+        Update::Edit(old, theme) => {
+            if theme.id != 0 && old.theme() != theme.theme() {
+                forget = Some(old.theme());
+            }
+            choices.push(library.edit(old, theme)?);
+        }
+        Update::Remove(theme) => {
             library.custom.retain(|t| t.id != theme.id);
-            (None, Some(theme.theme()))
+            forget = Some(theme.theme());
         }
-    };
+    }
     ui.options
         .with(|o| crate::preferences::save(&o.font_path.with_file_name("themes.json"), &library))
         .map_err(|e| format!("Could not save themes ({e})"))?;
@@ -130,15 +141,22 @@ fn store(ui: Ui, theme: Saved, operation: Update<'_>) -> Result<(), String> {
                 s.theme = s.variant(!previous.light());
             }
         }
-        if let Some(choice) = choice {
+        let mode = s.theme;
+        for &choice in &choices {
             s.select(choice);
+        }
+        if choices.len() == 2 {
+            s.theme = match mode {
+                Theme::System => Theme::System,
+                _ => s.variant(!mode.light()),
+            };
         }
     });
     Ok(())
 }
 
 fn importer(ui: Ui, draft: Signal<Option<Saved>>) -> View {
-    let preview = signal(None::<Saved>);
+    let preview = signal(None::<Vec<Saved>>);
     let error = signal(String::new());
     let busy = signal(false);
     let pick = move || {
@@ -195,7 +213,7 @@ fn importer(ui: Ui, draft: Signal<Option<Saved>>) -> View {
                     .disabled(move || busy.get()),
                 )
                 .child(button("Import theme…", false, pick).disabled(move || busy.get()))
-                .child(hint("Ghostty or iTerm colors")),
+                .child(hint("Ghostty, iTerm or walh TOML")),
         )
         .child(when(
             move || !error.get().is_empty(),
@@ -206,24 +224,30 @@ fn importer(ui: Ui, draft: Signal<Option<Saved>>) -> View {
             },
         ))
         .child(dynamic(move || {
-            let Some(theme) = preview.get() else {
+            let Some(themes) = preview.get() else {
                 return view();
             };
-            view()
-                .gap(px(7.))
-                .child(view().flex_row().child(card(&theme)))
-                .child(
-                    view()
-                        .flex_row()
-                        .gap(px(5.))
-                        .child(button("Apply theme", true, move || {
-                            match store(ui, theme.clone(), Update::Import) {
-                                Ok(()) => preview.set(None),
-                                Err(e) => error.set(e),
-                            }
-                        }))
-                        .child(button("Cancel import", false, move || preview.set(None))),
-                )
+            let mut previews = view().flex_row().gap(px(6.));
+            for theme in &themes {
+                previews = previews.child(card(theme));
+            }
+            let apply = if themes.len() == 2 {
+                "Apply both themes"
+            } else {
+                "Apply theme"
+            };
+            view().gap(px(7.)).child(previews).child(
+                view()
+                    .flex_row()
+                    .gap(px(5.))
+                    .child(button(apply, true, move || {
+                        match store(ui, Update::Import(&themes)) {
+                            Ok(()) => preview.set(None),
+                            Err(e) => error.set(e),
+                        }
+                    }))
+                    .child(button("Cancel import", false, move || preview.set(None))),
+            )
         }))
         .child(each(
             move || ui.themes.with(|l| l.custom.clone()),
@@ -267,7 +291,7 @@ fn importer(ui: Ui, draft: Signal<Option<Saved>>) -> View {
                                 .flex_row()
                                 .gap(px(4.))
                                 .child(button("Remove", false, move || {
-                                    if let Err(e) = store(ui, entry.get_untracked(), Update::Remove)
+                                    if let Err(e) = store(ui, Update::Remove(entry.get_untracked()))
                                     {
                                         error.set(e);
                                     }
@@ -292,10 +316,14 @@ fn library(ui: Ui, draft: Signal<Option<Saved>>) -> View {
     use Theme::*;
     view()
         .gap(px(12.))
+        .child(button("Choose theme…", false, move || ui.open(Panel::ThemePicker)))
         .child(scheme(ui))
         .child(hint(
-            "Pick a theme to preview it. System follows your light and dark choices.",
+            "System follows your light and dark choices. The picker also lists files in the mpx themes folder.",
         ))
+        .child(toggle(ui, "Tint interface with theme", |s| {
+            &mut s.interface.tint
+        }))
         .child(importer(ui, draft))
         .child(
             section("Light mode")
@@ -306,6 +334,7 @@ fn library(ui: Ui, draft: Signal<Option<Saved>>) -> View {
                         .child(swatch(ui, Paper, "Paper"))
                         .child(swatch(ui, Daylight, "Daylight")),
                 )
+                .child(view().flex_row().child(swatch(ui, TomorrowLight, "Tomorrow Light")))
                 .child(toggle(ui, "Use extended light palette", |s| {
                     &mut s.variants.extend_light
                 })),
@@ -326,11 +355,9 @@ fn library(ui: Ui, draft: Signal<Option<Saved>>) -> View {
                         .child(swatch(ui, Dusk, "Dusk"))
                         .child(swatch(ui, Contrast, "High contrast")),
                 )
+                .child(view().flex_row().child(swatch(ui, TomorrowDark, "Tomorrow Dark")))
                 .child(toggle(ui, "Use extended dark palette", |s| {
                     &mut s.variants.extend_dark
                 })),
         )
-        .child(toggle(ui, "Tint interface with theme", |s| {
-            &mut s.interface.tint
-        }))
 }

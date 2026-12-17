@@ -70,11 +70,7 @@ impl TerminalEmulator for Review {
                         let background = if matched {
                             p.warning
                         } else {
-                            palette
-                                .custom
-                                .as_ref()
-                                .and_then(|t| t.selection)
-                                .unwrap_or(p.accent)
+                            palette.selection().unwrap_or(p.accent)
                         };
                         style.bg = Some(rgb_color(background));
                         style.fg = Some(rgb_color(crate::theme::readable(p.base, background)));

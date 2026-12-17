@@ -12,6 +12,7 @@ mod controls;
 pub(crate) use controls::switch;
 use controls::*;
 mod themes;
+pub(super) use themes::install;
 use themes::{scheme, themes};
 fn borders(ui: Ui) -> View {
     use Highlight::*;

@@ -20,7 +20,7 @@ use tokio::{process::Command, time::timeout};
 const SOURCE: &str = include_str!("terminfo/xterm-rex.src");
 const FALLBACK: &str = "xterm-256color";
 const TERM: &str = "xterm-rex";
-const SYSTEM_GUARD: &str = "/etc/ssh/ssh_config.d/50-rex.conf";
+const SYSTEM_GUARD: &str = "/etc/ssh/ssh_config.d/50-mpx.conf";
 
 struct Account {
     home: PathBuf,
@@ -53,7 +53,7 @@ impl Account {
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .unwrap_or_else(|| home.join(".config"))
-        .join("rex");
+        .join("mpx");
         Self {
             home: home.into(),
             directory: home.join(".terminfo"),
@@ -148,7 +148,7 @@ impl Account {
             "include_line":if ready{"present"}else{"added"},
             "ssh_client":ssh.unwrap_or_default(),"ssh_version":"","ssh_supports_setenv":if ours{json!(true)}else{Value::Null},
             "system_guard_file":SYSTEM_GUARD,"system_guard_state":if system{"present"}else{"missing"},
-            "system_guard_defers_to":self.home.join(".config/rex/ssh_config"),
+            "system_guard_defers_to":self.home.join(".config/mpx/ssh_config"),
             "hosts_file":self.hosts,"hosts":host::list(&names),"downgrade_in_effect":ready || system_ready,
             "downgrade_unconditional":false,"guard_works_alone":ours,"external_guard_in_effect":Value::Null,
             "entry_home_only":home_only,"auto_term":auto,"auto_reason":why,"mode":mode,

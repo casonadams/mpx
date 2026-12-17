@@ -124,18 +124,7 @@ impl Scripts {
 /// Resolve the server's configuration on its own machine, never against
 /// the working directory supplied by a remote request.
 pub fn default_path() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("REX_CONFIG").filter(|p| !p.is_empty()) {
-        return Some(p.into());
-    }
-    let dir = std::env::var_os(if cfg!(windows) {
-        "APPDATA"
-    } else {
-        "XDG_CONFIG_HOME"
-    })
-    .filter(|p| !p.is_empty())
-    .map(PathBuf::from)
-    .or_else(|| std::env::home_dir().map(|p| p.join(".config")))?;
-    Some(dir.join("rex/init.lua"))
+    crate::config::Config::directory().map(|dir| dir.join("init.lua"))
 }
 
 pub fn load_config(path: Option<&Path>, generation: u64) -> Result<Scripts> {

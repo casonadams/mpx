@@ -2,6 +2,7 @@ use crate::{
     controls::*,
     dialogs::field,
     state::{Panel, Ui},
+    theme::picker as themes,
 };
 use mpx::rex::workspace::Dialog as WorkspaceDialog;
 use mpx::rex::workspace::{Board, Identity, LayoutAction, Listing, palette as shared};
@@ -11,6 +12,7 @@ mod switcher;
 #[derive(Clone, PartialEq)]
 enum Action {
     Dialog(Panel),
+    Theme(themes::Entry),
     Preference(crate::theme::Page),
     Transfer,
     Workspace(shared::Operation),
@@ -35,10 +37,49 @@ struct Choice {
     target: String,
 }
 
-fn choices(ui: Ui, board: Option<&Board>) -> Vec<Choice> {
+fn theme_choices(entries: &[themes::Entry], query: &str, picker: bool) -> Vec<Choice> {
+    let mut rows = Vec::new();
+    // A named theme in command search is a local operation, even if the
+    // server advertises an action with a similar title.
+    if !picker
+        && query.chars().count() >= 3
+        && ["change theme", "theme picker", "themes"]
+            .iter()
+            .any(|alias| alias.contains(query))
+    {
+        rows.push(Choice {
+            name: "Change theme".into(),
+            action: Action::Key(crate::commands::Action::Open(Panel::ThemePicker)),
+            group: "Action",
+            target: String::new(),
+        });
+    }
+    let words = query
+        .split(|c: char| c.is_whitespace() || matches!(c, '-' | '_'))
+        .filter(|w| {
+            !w.is_empty() && (picker || !matches!(*w, "theme" | "themes" | "apply" | "change"))
+        })
+        .collect::<Vec<_>>();
+    if !picker && (words.is_empty() || query.chars().count() < 3) {
+        return rows;
+    }
+    for (i, entry) in entries.iter().enumerate() {
+        let name = entry.name.to_lowercase();
+        if words.iter().all(|w| name.contains(w)) {
+            rows.push(Choice {
+                name: entry.name.clone(),
+                action: Action::Theme(entry.clone()),
+                group: entry.source(),
+                target: i.to_string(),
+            });
+        }
+    }
+    rows
+}
+
+fn choices(ui: Ui, board: Option<&Board>, entries: &[themes::Entry]) -> Vec<Choice> {
     use Action::*;
     use Panel::*;
-    let mut rows = Vec::new();
     let query = ui.draft.get();
     if let Organize(action) = ui.panel.get() {
         let query = query.trim().to_lowercase();
@@ -82,6 +123,11 @@ fn choices(ui: Ui, board: Option<&Board>) -> Vec<Choice> {
         return destinations(ui, board.expect("picker board"), &query);
     }
     let query = query.trim().to_lowercase();
+    let picker = ui.panel.get() == ThemePicker;
+    let mut rows = theme_choices(entries, &query, picker);
+    if picker {
+        return rows;
+    }
     rows.extend(
         board
             .expect("palette board")
@@ -197,8 +243,7 @@ fn choices(ui: Ui, board: Option<&Board>) -> Vec<Choice> {
                 | KeyAction::SwitchMode
                 | KeyAction::ImportTheme
                 | KeyAction::Open(Panel::Settings(
-                    crate::theme::Page::Themes
-                        | crate::theme::Page::Shortcuts
+                    crate::theme::Page::Shortcuts
                         | crate::theme::Page::Server
                         | crate::theme::Page::Integrations
                 ))
@@ -284,9 +329,17 @@ fn choices(ui: Ui, board: Option<&Board>) -> Vec<Choice> {
         "",
     );
     add("Action", "Change terminal font", Dialog(Font), "");
+    if query.is_empty() {
+        add(
+            "Action",
+            "Change theme",
+            Key(crate::commands::Action::Open(ThemePicker)),
+            "",
+        );
+    }
     add(
         "Appearance",
-        "Themes",
+        "Manage themes…",
         Dialog(Panel::Settings(crate::theme::Page::Themes)),
         "",
     );
@@ -458,6 +511,7 @@ fn apply(ui: Ui, choice: Choice) {
         }
         ReviewLink(preview) => ui.review(&choice.target, preview),
         Dialog(panel) => ui.open(panel),
+        Theme(entry) => entry.apply(ui),
         Transfer => ui.transfer_to(&choice.target),
         Preference(page) => {
             ui.open(Panel::Settings(page));
@@ -526,10 +580,11 @@ fn sessions(listings: &[Listing], query: &str) -> Vec<Choice> {
     rows
 }
 
-pub fn palette(ui: Ui) -> impl IntoElement {
+pub fn palette(ui: Ui, available: ReadSignal<f32>) -> impl IntoElement {
     let panel = ui.panel.get_untracked();
     let found = signal(Vec::<Listing>::new());
     let checking = signal(false);
+    let themes = themes::load(ui, checking);
     if panel == Panel::Sessions
         && let Some(mut hosts) = ui.discover()
     {
@@ -560,13 +615,19 @@ pub fn palette(ui: Ui) -> impl IntoElement {
             b
         }),
     );
-    let choose = move |choice| {
-        if basis.with(|b| {
-            b.as_ref().is_some_and(|b| {
-                !ui.board
-                    .with_untracked(|v| v.same_key_target(b) && v.active == b.active)
+    let choose = move |choice: Choice| {
+        let local_theme = matches!(
+            choice.action,
+            Action::Theme(_) | Action::Key(crate::commands::Action::Open(Panel::ThemePicker))
+        );
+        if !local_theme
+            && basis.with(|b| {
+                b.as_ref().is_some_and(|b| {
+                    !ui.board
+                        .with_untracked(|v| v.same_key_target(b) && v.active == b.active)
+                })
             })
-        }) {
+        {
             ui.dismiss();
             ui.error
                 .set("The selected pane changed. Open the palette again.".into());
@@ -578,7 +639,7 @@ pub fn palette(ui: Ui) -> impl IntoElement {
         if panel == Panel::Sessions {
             found.with(|hosts| sessions(hosts, &ui.draft.get()))
         } else {
-            basis.with(|b| choices(ui, b.as_ref()))
+            themes.with(|entries| basis.with(|b| choices(ui, b.as_ref(), entries)))
         }
     });
     let picker = matches!(panel, Panel::Switch | Panel::Sessions);
@@ -588,6 +649,11 @@ pub fn palette(ui: Ui) -> impl IntoElement {
     let claimed = computed(move || crate::commands::Overrides::claimed(ui));
     let selected = signal(0usize);
     let list = element_ref();
+    // Leave the theme controls visible in a short or floating window.
+    let visible_rows = move || {
+        let height = available.get();
+        ((height * 0.92 - 144.) / 36.).clamp(2., 9.) as usize
+    };
     let pick = move || {
         if let Some(choice) = choices.with_untracked(|v| v.get(selected.get_untracked()).cloned()) {
             choose(choice)
@@ -614,7 +680,12 @@ pub fn palette(ui: Ui) -> impl IntoElement {
                     .min(n.saturating_sub(1));
                 selected.set(next);
                 if !picker {
-                    list.scroll_to_offset(px(next.saturating_sub(4) as f32 * 36.), false);
+                    let middle = if panel == Panel::ThemePicker {
+                        visible_rows() / 2
+                    } else {
+                        4
+                    };
+                    list.scroll_to_offset(px(next.saturating_sub(middle) as f32 * 36.), false);
                 }
             },
         );
@@ -625,6 +696,7 @@ pub fn palette(ui: Ui) -> impl IntoElement {
         .min_h(px(0.))
         .child(field(
             match panel {
+                Panel::ThemePicker => "Search themes",
                 Panel::QuickLook => "Quick Look",
                 Panel::Links => "Find a link in this pane",
                 Panel::Sessions => "Find a session by host or name",
@@ -644,7 +716,13 @@ pub fn palette(ui: Ui) -> impl IntoElement {
                 .element_ref(&list)
                 .min_h(px(0.))
                 .flex_shrink(1.)
-                .max_h(px(320.))
+                .max_h(move || {
+                    px(if panel == Panel::ThemePicker {
+                        visible_rows() as f32 * 36.
+                    } else {
+                        320.
+                    })
+                })
                 .child(view().child(each(
                     move || choices.get(),
                     |item: &Choice| match item.action {
@@ -659,7 +737,7 @@ pub fn palette(ui: Ui) -> impl IntoElement {
                                 .into_element();
                         }
                         let active = move || i.get() == selected.get();
-                        view()
+                        let mut row = view()
                             .h(px(36.))
                             .flex_row()
                             .items_center()
@@ -669,55 +747,59 @@ pub fn palette(ui: Ui) -> impl IntoElement {
                             .bg(move || ink(if active() { ACTIVE } else { RAISED }))
                             .hover(|s| s.bg(paint(HOVER)))
                             .cursor_pointer()
-                            .on_press(move || choose(item.get_untracked()))
-                            .child(
-                                text(move || item.get().name)
-                                    .text_color(paint(TEXT))
-                                    .text_size(px(14.))
-                                    .flex_1()
-                                    .number_of_lines(1),
-                            )
-                            .child(
-                                text(move || {
-                                    let choice = item.get();
-                                    if panel == Panel::Palette
-                                        && let Some(binding) = crate::commands::bindings()
-                                            .iter()
-                                            .find(|b| match choice.action {
+                            .on_press(move || choose(item.get_untracked()));
+                        if let Action::Theme(entry) = item.get_untracked().action {
+                            row = row.child(entry.preview(ui));
+                        }
+                        row.child(
+                            text(move || item.get().name)
+                                .text_color(paint(TEXT))
+                                .text_size(px(14.))
+                                .flex_1()
+                                .number_of_lines(1),
+                        )
+                        .child(
+                            text(move || {
+                                let choice = item.get();
+                                if panel == Panel::Palette
+                                    && let Some(binding) =
+                                        crate::commands::bindings().iter().find(|b| {
+                                            match choice.action {
                                                 Action::Key(key) => key == b.action,
                                                 _ => {
                                                     choice.group == "Action"
                                                         && b.name == choice.name
                                                 }
-                                            })
-                                    {
-                                        return claimed.with(|taken| binding.label(ui, taken));
-                                    }
-                                    if choice.group == "Action" {
-                                        String::new()
-                                    } else {
-                                        choice.group.to_string()
-                                    }
-                                })
-                                .text_color(paint(MUTED))
-                                .text_size(px(12.)),
-                            )
-                            .into_element()
+                                            }
+                                        })
+                                {
+                                    return claimed.with(|taken| binding.label(ui, taken));
+                                }
+                                if choice.group == "Action" {
+                                    String::new()
+                                } else {
+                                    choice.group.to_string()
+                                }
+                            })
+                            .text_color(paint(MUTED))
+                            .text_size(px(12.)),
+                        )
+                        .into_element()
                     },
                 ))),
         )
         .child(when(
             move || !checking.get() && choices.with(Vec::is_empty),
             move || {
-                text(
-                    if panel == Panel::Links && ui.history.with(|t| t.is_empty()) {
-                        "No links in this pane"
-                    } else if panel == Panel::QuickLook && ui.history.with(|t| t.is_empty()) {
-                        "No visible links or local file paths"
-                    } else {
-                        "No matches"
-                    },
-                )
+                text(if panel == Panel::ThemePicker {
+                    "No matching themes"
+                } else if panel == Panel::Links && ui.history.with(|t| t.is_empty()) {
+                    "No links in this pane"
+                } else if panel == Panel::QuickLook && ui.history.with(|t| t.is_empty()) {
+                    "No visible links or local file paths"
+                } else {
+                    "No matches"
+                })
                 .text_color(paint(MUTED))
                 .p(px(12.))
             },
@@ -725,10 +807,14 @@ pub fn palette(ui: Ui) -> impl IntoElement {
         .child(when(
             move || checking.get(),
             move || {
-                text("Checking hosts…")
-                    .text_color(paint(MUTED))
-                    .text_size(px(12.))
-                    .px(px(10.))
+                text(if panel == Panel::ThemePicker {
+                    "Loading themes…"
+                } else {
+                    "Checking hosts…"
+                })
+                .text_color(paint(MUTED))
+                .text_size(px(12.))
+                .px(px(10.))
             },
         ))
         .child(when(
@@ -750,6 +836,10 @@ pub fn palette(ui: Ui) -> impl IntoElement {
                 .text_size(px(12.))
                 .px(px(10.))
             },
+        ))
+        .child(when(
+            move || panel == Panel::ThemePicker,
+            move || themes::footer(ui),
         ))
         .child(when(move || picker, move || switcher::footer(ui, panel)))
         .child(when(
@@ -777,7 +867,7 @@ pub fn palette(ui: Ui) -> impl IntoElement {
             },
         ))
         .child(when(
-            move || !picker,
+            move || !picker && panel != Panel::ThemePicker,
             move || {
                 text(if matches!(panel, Panel::Links | Panel::QuickLook) {
                     "↑ ↓   Select       Return   Review destination       Esc   Cancel"

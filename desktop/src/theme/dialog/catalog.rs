@@ -141,7 +141,7 @@ const TOPICS: &[Topic] = &[
     topic(
         Themes,
         "Color themes",
-        "light dark mode palette extended tint interface import ghostty iterm custom new theme edit duplicate copy live preview ansi background foreground cursor selection",
+        "light dark mode palette extended tint match interface import ghostty iterm walh toml picker custom new theme edit duplicate copy live preview ansi background foreground cursor selection",
         themes,
     ),
     topic(

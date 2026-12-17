@@ -18,6 +18,7 @@ mod daemon {
     #[cfg(unix)]
     mod startup;
     mod tabs;
+    mod themes;
     mod tray;
     use mpx::rex::{hosts::Profiles, remote::Endpoint, workspace::Launch};
     use nsh_core::prelude::*;
@@ -67,6 +68,7 @@ mod daemon {
             agents: Some(
                 mpx::rex::cli::AgentScope::at(Path::new(&path).parent().unwrap().into()).unwrap(),
             ),
+            theme_dir: Some(Path::new(&path).with_file_name("themes")),
             profile_path: path.into(),
             font_families: || {
                 vec![

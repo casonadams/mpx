@@ -176,7 +176,7 @@ impl Context {
                     action("Reveal Toolbar", Reveal(false), true),
                     action("Reveal Pane Header", Reveal(true), pane),
                     sep(),
-                    action("Themes…", Open(Settings(Page::Themes)), true),
+                    action("Themes…", Open(ThemePicker), true),
                     action("Import Theme File…", ImportTheme, true),
                     action("Switch Appearance Mode", SwitchMode, true),
                     action("Terminal Font…", Open(Font), true),

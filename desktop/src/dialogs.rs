@@ -56,6 +56,7 @@ pub fn dialogs(ui: Ui) -> impl IntoElement {
         let palette = matches!(
             which,
             Panel::Palette
+                | Panel::ThemePicker
                 | Panel::Jump
                 | Panel::Switch
                 | Panel::OnHost
@@ -64,8 +65,15 @@ pub fn dialogs(ui: Ui) -> impl IntoElement {
                 | Panel::Organize(LayoutAction::MoveTab | LayoutAction::MovePane)
                 | Panel::Sessions
         );
+        let mut wrapper = view().absolute().inset_0();
         let content = if palette {
-            palette::palette(ui).into_element()
+            let available = signal(0.);
+            if which == Panel::ThemePicker {
+                // Also available when there is no connected terminal.
+                wrapper =
+                    wrapper.on_layout(move |b: &Bounds<Points>| available.set(b.size.height.0));
+            }
+            palette::palette(ui, available.read_only()).into_element()
         } else if which == Panel::Question {
             crate::question::dialog(ui).into_element()
         } else if which == Panel::Preview {
@@ -88,7 +96,6 @@ pub fn dialogs(ui: Ui) -> impl IntoElement {
             form(ui, which).into_element()
         };
         let picker = matches!(which, Panel::Switch | Panel::Sessions);
-        let mut wrapper = view().absolute().inset_0();
         if picker {
             // The session selector follows the toolbar, including on the
             // right. Keep a narrow window usable when tabs run across the top.

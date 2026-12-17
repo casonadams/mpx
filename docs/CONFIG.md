@@ -256,7 +256,9 @@ A file that does not parse, or a `bind`/`prefix` that does not resolve, is rejec
 
 ## Rex server and scripts
 
-Normal mpx settings live in TOML. The [Rex-compatible server](REX.md) also reads `$XDG_CONFIG_HOME/rex/init.lua` (default `~/.config/rex/init.lua`, Windows `%APPDATA%\rex\init.lua`) or `REX_CONFIG`. Pass `--config PATH.lua` to `mpx server run` to select a Lua file, or `--config PATH.toml` to use explicit native settings. A custom listener starts with default native settings unless given a file.
+Normal mpx settings live in TOML. The [Rex-compatible server](REX.md) reads its optional Lua script from `$XDG_CONFIG_HOME/mpx/init.lua` (default `~/.config/mpx/init.lua`, Windows `%APPDATA%\mpx\init.lua`). It ignores `REX_CONFIG` and other applications’ configuration folders. `MPX_CONFIG` selects the TOML file only. Pass `--config PATH.lua` to `mpx server run` to select a Lua file, or `--config PATH.toml` to use explicit native settings without loading Lua. A custom listener starts with default native settings unless given a file.
+
+If you previously shared a Rex script, put only the actions and bindings you want in mpx’s `init.lua`. The new default takes effect the next time the server starts. An already running server keeps its original path on reload. Desktop themes need no script.
 
 ```sh
 mpx config check --config ./init.lua --json
@@ -355,13 +357,15 @@ Open [Settings](DESKTOP.md#themes-and-panes) with `Cmd-,` on Mac or `Ctrl-Shift-
 | `font.json` | [Terminal family and size](REX.md#change-the-desktop-terminal-font) plus an optional ordered `fallbacks` list. The default is system monospace at 14 pt. |
 | `appearance.json` | `all_hosts`, `theme`, light and dark `variants`, `cursor`, `auto_balance`, `focus_follows_mouse`, `dim_inactive` and the `interface`, `terminal` and `notifications` groups. |
 | `startup.json` | [Local terminal and SSH settings](DESKTOP.md#local-terminals-and-ssh-agents) on macOS and Linux. `folder` sets the new session directory, `command` sets the local executable and its arguments, and `agent_socket` selects an SSH agent. Empty strings restore the defaults. |
-| `themes.json` | Up to 64 [custom themes](DESKTOP.md#edit-a-theme), including Ghostty or iTerm color values. mpx ignores commands and includes. The input limit is 256 KiB per file. |
+| `themes.json` | Up to 64 [custom themes](DESKTOP.md#edit-a-theme), including Ghostty, iTerm and TOML color values. mpx ignores commands and includes. The input limit is 256 KiB per file. |
 | `shortcuts.json` | Device-local overrides keyed by the command names in **Shortcuts**. A saved chord replaces the defaults for the command. An empty string removes the binding. Resetting removes the override. |
 | `tray.json` | `start_hidden` and `global_shortcut` start off. `quick_host`, `quick_shortcut`, `quick_window` and `keep_quick_open` control [Quick Terminal](DESKTOP.md#quick-terminal). **Start at Login** is stored by the operating system. |
 
 [Integrations](REX.md#local-agents) reviews changes to local guides and agent startup hooks. The guide stores the session naming choice. These files belong to the local account and are separate from the mpx state directory. Changing `MPX_STATE_DIR` leaves their locations unchanged.
 
-System appearance uses Daylight in light mode and Graphite in dark mode. Pick separate palettes in **Themes**. Paper, Midnight, Dusk and High contrast are also available. A saved explicit theme remains selected after upgrade. The initial cursor is `block`. Alternatives are `bar` and `underline`. New profiles balance panes on a split or close and dim inactive panes. Hover focus is off. Saved choices take precedence.
+[Change theme](DESKTOP.md#choose-a-theme) lists built-ins, saved palettes and local files under `$XDG_CONFIG_HOME/mpx/themes/` (default `~/.config/mpx/themes/`, Windows `%APPDATA%\mpx\themes\`). The picker refreshes when it opens. A selection saves colors to this device. Neither the server nor a connected phone needs access to these files.
+
+System appearance uses Daylight in light mode and Graphite in dark mode. Pick separate palettes in **Themes**. Paper, Midnight, Dusk, High contrast, Tomorrow Dark and Tomorrow Light are also available. A saved explicit theme remains selected after upgrade. The initial cursor is `block`. Alternatives are `bar` and `underline`. New profiles balance panes on a split or close and dim inactive panes. Hover focus is off. Saved choices take precedence.
 
 **Change session** starts on the current host. Set `all_hosts` to `true` to check saved servers whenever you open it. This can start SSH connections.
 

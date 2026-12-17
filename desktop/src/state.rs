@@ -15,6 +15,7 @@ use std::sync::OnceLock;
 pub enum Panel {
     None,
     Palette,
+    ThemePicker,
     Jump,
     Switch,
     OnHost,
@@ -88,6 +89,7 @@ pub struct Ui {
     pub link: Stored<Option<OpenLink>>,
     pub question: Stored<Option<Question>>,
     pub focused_terminal: Stored<Option<crate::panes::Focused>>,
+    pub pane_colors: Signal<crate::theme::PaneColors>,
     pub history: Stored<String>,
     pub last_search: Stored<crate::review::Saved>,
     pub form: Stored<Option<Form>>,
@@ -248,6 +250,7 @@ impl Ui {
             link: stored(None),
             question: stored(None),
             focused_terminal: stored(None),
+            pane_colors: signal(Default::default()),
             history: stored(String::new()),
             last_search: stored(Default::default()),
             form: stored(None),
@@ -841,6 +844,7 @@ impl Ui {
         use crate::theme::Page;
         let parent = match (self.panel.get_untracked(), panel) {
             (Panel::Settings(_), Panel::Font) => Some(Page::Terminal),
+            (Panel::Settings(_), Panel::ThemePicker) => Some(Page::Themes),
             (Panel::Settings(_), Panel::AddHost | Panel::EditHost | Panel::Phone) => {
                 Some(Page::Hosts)
             }
@@ -999,6 +1003,7 @@ impl Ui {
         self.retry.replace(None);
         self.preferred.replace(None);
         self.focused_terminal.replace(None);
+        self.pane_colors.set(Default::default());
         self.navigation.with(|h| h.cancel());
         self.balance.replace(Default::default());
         self.last_search.replace(Default::default());

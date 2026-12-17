@@ -288,12 +288,7 @@ pub fn bindings() -> &'static [Binding] {
             "",
         ),
         bind("Switch appearance mode", Action::SwitchMode, "", ""),
-        bind(
-            "Change theme",
-            Open(Settings(crate::theme::Page::Themes)),
-            "",
-            "",
-        ),
+        bind("Change theme", Open(ThemePicker), "", ""),
         bind("Import theme file", Action::ImportTheme, "", ""),
         bind(
             "Manage local server",

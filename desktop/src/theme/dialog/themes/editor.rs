@@ -94,7 +94,7 @@ impl Draft {
                 }
             }
         }
-        store(ui, saved, Update::Edit(&original))
+        store(ui, Update::Edit(&original, saved))
     }
 
     fn chip(self, i: usize) -> View {

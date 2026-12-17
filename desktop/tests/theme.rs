@@ -24,13 +24,15 @@ fn dark_light_and_system_palettes_keep_text_and_selected_controls_legible() {
             Theme::Midnight,
             Theme::Dusk,
             Theme::Contrast,
+            Theme::TomorrowDark,
+            Theme::TomorrowLight,
         ] {
             let p = theme.palette(dark);
             assert_eq!(
                 luminance(p.base) < luminance(p.text),
                 match theme {
                     Theme::System => dark,
-                    Theme::Paper | Theme::Daylight => false,
+                    Theme::Paper | Theme::Daylight | Theme::TomorrowLight => false,
                     _ => true,
                 }
             );
@@ -197,4 +199,103 @@ fn custom_cursor_timing_is_bounded_and_respects_the_programs_blink_request() {
         Some(Duration::from_millis(500))
     );
     assert_eq!(Blink::Fast.period(SteadyBlock, 0), None);
+}
+
+#[test]
+fn matching_the_interface_preserves_tomorrow_colors_and_the_terminal_palette() {
+    use mpx_gui::theme::{Imported, TerminalColors};
+    for (theme, background, foreground, accent, selection) in [
+        (
+            Theme::CustomLight(1),
+            0xffffff,
+            0x4d4d4c,
+            0x4271ae,
+            0xd6d6d6,
+        ),
+        (Theme::CustomDark(2), 0x1d1f21, 0xc5c8c6, 0x81a2be, 0x373b41),
+        (Theme::CustomDark(3), 0x002451, 0xffffff, 0xbbdaff, 0x003f8e),
+    ] {
+        let file = format!(
+            "background=#{background:06x}\nforeground=#{foreground:06x}\npalette=4=#{accent:06x}\nselection-background=#{selection:06x}"
+        );
+        let colors = TerminalColors {
+            theme,
+            custom: Some(Imported::parse(file.as_bytes()).unwrap()),
+            ..Default::default()
+        };
+        let p = colors.interface(true);
+        assert_eq!((p.base, p.text), (background, foreground));
+        assert_eq!(p.active, selection);
+        assert_ne!(p.sidebar, p.base);
+        assert_ne!(p.raised, p.sidebar);
+        assert_ne!(p.line, p.hover);
+        assert_ne!(p.muted, p.text);
+        assert!(
+            p.accent & 255 > (p.accent >> 16),
+            "preserve blue highlights"
+        );
+        assert_eq!(colors.slot(4), Some(accent));
+        let plain = colors.interface(false);
+        assert_ne!(p.sidebar, plain.sidebar);
+        assert_eq!(colors.background(), background);
+        assert_eq!(colors.foreground(), foreground);
+    }
+}
+
+#[test]
+fn matching_maintains_control_contrast_even_for_low_contrast_or_inverted_selections() {
+    use mpx_gui::theme::{Imported, TerminalColors};
+    for bg in [
+        0, 0x140324, 0x676767, 0x757575, 0x767676, 0x777777, 0x898989, 0xfecc88, 0xffffff,
+    ] {
+        for fg in [0, 0x666666, 0x9a9a9a, 0xffffff] {
+            let file = format!(
+                "background={bg:06x}\nforeground={fg:06x}\npalette=4={bg:06x}\npalette=1={bg:06x}\nselection-background={fg:06x}"
+            );
+            let Ok(custom) = Imported::parse(file.as_bytes()) else {
+                continue;
+            };
+            let colors = TerminalColors {
+                theme: if custom.dark() {
+                    Theme::CustomDark(1)
+                } else {
+                    Theme::CustomLight(1)
+                },
+                custom: Some(custom),
+                ..Default::default()
+            };
+            let p = colors.interface(true);
+            assert_eq!(p.base, bg);
+            for surface in [p.base, p.sidebar, p.raised, p.hover, p.active] {
+                for ink in [p.text, p.muted, p.accent, p.danger, p.warning] {
+                    let a = luminance(ink) + 0.05;
+                    let b = luminance(surface) + 0.05;
+                    assert!(
+                        a.max(b) / a.min(b) >= 4.5,
+                        "#{ink:06x} over #{surface:06x} in #{bg:06x}"
+                    );
+                }
+            }
+            assert_eq!(colors.slot(4), Some(bg));
+        }
+    }
+}
+
+#[test]
+fn tomorrow_keeps_the_raw_terminal_palette_separate_from_control_colors() {
+    use mpx_gui::theme::TerminalColors;
+    for (theme, bg, blue, cursor, selection) in [
+        (Theme::TomorrowDark, 0x1d1f21, 0x81a2be, 0xdfe2e0, 0x3d4041),
+        (Theme::TomorrowLight, 0xffffff, 0x4271ae, 0x333332, 0xd5d5d5),
+    ] {
+        let colors = TerminalColors {
+            theme,
+            ..Default::default()
+        };
+        assert_eq!(colors.background(), bg);
+        assert_eq!(colors.interface(true).base, bg);
+        assert_eq!(colors.slot(4), Some(blue));
+        assert_eq!(colors.cursor(theme.palette(false)), cursor);
+        assert_eq!(colors.selection(), Some(selection));
+    }
 }

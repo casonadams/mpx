@@ -260,6 +260,8 @@ A [Lua action](CONFIG.md#ask-for-input-from-a-lua-action) can prompt in both cli
 
 [mpx desktop](DESKTOP.md) has its own shortcuts. On Mac, **Cmd-K** changes hosts and sessions, **Cmd-P** goes to a destination, and **Cmd-Shift-P** opens the command palette. **Cmd-Return** splits the current pane. **Cmd-Shift-Return** zooms it. These changes leave the `mpx tui` prefix and terminal shortcuts unchanged.
 
+Run [Change theme](DESKTOP.md#choose-a-theme) from the command palette to search local themes. Use the arrow keys and **Return** to apply a selection. **Esc** cancels. Typing a built-in or saved theme name directly in the command palette also works.
+
 Open **Settings → Shortcuts**, filter by command, and click its shortcut to record or type a replacement. **Remove shortcut** leaves an action available from its menu or palette. **Reset to default** restores the original keys. A connected host can claim a shortcut or prefix. Check for **Host override** before assigning it locally. A dash below means there is no default binding in that context.
 
 #### Navigation and controls

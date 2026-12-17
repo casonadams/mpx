@@ -1,6 +1,61 @@
 use super::*;
 
 #[tokio::test]
+async fn config_check_only_discovers_mpx_scripts() {
+    timeout(LIMIT, async {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let own = root.join("mpx/init.lua");
+        let unrelated = root.join("rex/init.lua");
+        for file in [&own, &unrelated] {
+            std::fs::create_dir(file.parent().unwrap()).unwrap();
+        }
+        std::fs::write(&unrelated, "rex.bind('ctrl+g','pane.zoom')").unwrap();
+        let check = || {
+            let mut cmd =
+                Fixture::command_at(root, "unix:///unused", &["config", "check", "--json"]);
+            cmd.env("MPX_CONFIG", root.join("rex/config.toml"));
+            cmd
+        };
+        let report = |out: std::process::Output| -> Value {
+            assert!(out.status.success(), "{out:?}");
+            serde_json::from_slice(&out.stdout).unwrap()
+        };
+        let missing = report(check().output().await.unwrap());
+        assert_eq!(missing["path"], own.to_str().unwrap());
+        assert_eq!(missing["exists"], false);
+        assert_eq!(missing["bindings"], 0);
+
+        std::fs::write(
+            &own,
+            "rex.action{name='local_theme', title='Local theme', run=function() end}",
+        )
+        .unwrap();
+        let found = report(
+            check()
+                .env("REX_CONFIG", &unrelated)
+                .output()
+                .await
+                .unwrap(),
+        );
+        assert_eq!(found["path"], own.to_str().unwrap());
+        assert_eq!(found["actions"][0]["name"], "local_theme");
+        assert_eq!(found["bindings"], 0);
+        let explicit = report(
+            check()
+                .arg("--config")
+                .arg(&unrelated)
+                .output()
+                .await
+                .unwrap(),
+        );
+        assert_eq!(explicit["bindings"], 1);
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
 async fn event_followers_and_stdio_clients_and_chunked_output_see_the_same_pane() {
     timeout(LIMIT, async {
         let fx = Fixture::start().await;
