@@ -47,7 +47,28 @@ fn MenuApp(props: AppProps, _cx: Scope<NoEvent>) -> impl IntoElement {
             #[cfg(unix)]
             ssh_target: || "dev@studio.local".into(),
         },
-        || view().child(text("Workspace")),
+        move || {
+            view()
+                .flex_1()
+                .child(text("Workspace"))
+                .child(mpx_gui::workspace(
+                    mpx_gui::AppOptions {
+                        profile_path: Path::new(&dir).join("hosts.json"),
+                        font_path: Path::new(&dir).join("font.json"),
+                        font_families: Vec::new,
+                        agents: None,
+                        #[cfg(unix)]
+                        ssh_target: || "local.test".into(),
+                    },
+                    |_| {
+                        Err(mpx::rex::Error {
+                            code: "offline",
+                            status: 503,
+                            message: "No connection".into(),
+                        })
+                    },
+                ))
+        },
     )
 }
 
@@ -81,7 +102,7 @@ fn menu(screen: &Screen) -> Option<&Tray> {
     })
 }
 
-fn item(screen: &Screen, label: &str) -> Option<MenuAction> {
+pub(super) fn item(screen: &Screen, label: &str) -> Option<MenuAction> {
     let mut result = None;
     MenuItem::each_action(&menu(screen)?.menu, &mut |action| {
         if action.label == label {
@@ -91,14 +112,14 @@ fn item(screen: &Screen, label: &str) -> Option<MenuAction> {
     result
 }
 
-fn choose(app: &mut Headless, label: &str) {
+pub(super) fn choose(app: &mut Headless, label: &str) {
     app.wait_until(label, WAIT, |s| item(s, label).is_some_and(|a| a.enabled))
         .unwrap();
     let action = item(app.screen(), label).unwrap();
     dispatch(app, action.id, None);
 }
 
-fn dispatch(app: &mut Headless, id: u32, registered: Option<bool>) {
+pub(super) fn dispatch(app: &mut Headless, id: u32, registered: Option<bool>) {
     let mut event = vec![("id", PayloadValue::Number(f64::from(id)))];
     if let Some(registered) = registered {
         event.push(("registered", PayloadValue::Bool(registered)));
@@ -108,7 +129,7 @@ fn dispatch(app: &mut Headless, id: u32, registered: Option<bool>) {
         .dispatch_event(ROOT_ID, EventKind::Menu, EventPayload::Map(event));
 }
 
-fn registration(screen: &Screen) -> Option<u32> {
+pub(super) fn registration(screen: &Screen) -> Option<u32> {
     screen.commands().iter().rev().find_map(|(_, command)| {
         if let Command::Desktop(command) = command
             && let DesktopCommand::RegisterGlobalShortcut { id, .. } = &**command
@@ -336,6 +357,367 @@ async fn hidden_menu_manages_the_local_listener_and_copies_its_address_without_a
         })
         .await
         .unwrap();
+        server.task.await.unwrap().unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+#[test]
+fn settings_in_the_tray_can_reopen_a_closed_window_and_inspect_without_starting()
+-> Result<(), String> {
+    let temp = tempfile::tempdir().unwrap();
+    let mut app = launch(temp.path(), true, None);
+    app.press_window_close("main")?;
+    app.wait_for_gone("Workspace", WAIT)?;
+    choose(&mut app, "Settings…");
+    app.wait_for_within("Search settings", WAIT)?;
+    choose(&mut app, "Manage Local Server…");
+    app.wait_for_within("Refresh Status", WAIT)?;
+    app.press("Refresh Status")?;
+    app.wait_for_within("Local server stopped", WAIT)?;
+    assert!(app.shows("Start Local Server"));
+    assert!(!temp.path().join("run/control").exists());
+    assert_eq!(app.window_ids()?, ["main"]);
+    choose(&mut app, "Settings…");
+    app.wait_for_within("Local server stopped", WAIT)?;
+    assert_eq!(app.window_ids()?, ["main"]);
+    Ok(())
+}
+
+#[test]
+fn settings_and_the_tray_share_launch_controls() -> Result<(), String> {
+    let temp = tempfile::tempdir().unwrap();
+    let login = Arc::new(Login::default());
+    let mut app = launch(temp.path(), true, Some(login.clone()));
+    app.press("Settings")?;
+    app.press("General")?;
+    app.press("Show window on launch")?;
+    let hidden = if cfg!(target_os = "macos") {
+        "Start in Menu Bar"
+    } else {
+        "Start in Tray"
+    };
+    app.wait_until("tray starts hidden", WAIT, |s| {
+        item(s, hidden).is_some_and(|a| a.checked == Some(true))
+    })?;
+    app.press("Start at Login")?;
+    app.wait_until("registered", WAIT, |s| {
+        item(s, "Start at Login").is_some_and(|a| a.checked == Some(true))
+    })?;
+    assert_eq!(login.status().unwrap(), LoginItemStatus::Enabled);
+    choose(&mut app, hidden);
+    app.wait_until("tray starts open", WAIT, |s| {
+        item(s, hidden).is_some_and(|a| a.checked == Some(false))
+    })?;
+    app.press("Show window on launch")?;
+    app.wait_until("settings used new tray value", WAIT, |s| {
+        item(s, hidden).is_some_and(|a| a.checked == Some(true))
+    })?;
+    app.press("Global shortcut · ⌃⌘M")?;
+    app.wait_until("registration requested", WAIT, |s| {
+        registration(s).is_some()
+    })?;
+    let id = registration(app.screen()).unwrap();
+    dispatch(&mut app, id, Some(true));
+    app.wait_until("registered", WAIT, |s| {
+        item(s, SHORTCUT).is_some_and(|a| a.checked == Some(true))
+    })?;
+    Ok(())
+}
+
+#[test]
+fn a_new_window_has_its_own_dialog_but_the_same_font_and_tray() -> Result<(), String> {
+    let temp = tempfile::tempdir().unwrap();
+    let mut app = launch(temp.path(), true, None);
+    app.wait_for_within("Workspace", WAIT)?;
+    app.press_key("cmd+shift+n")?;
+    app.wait_until("two workspaces", WAIT, |screen| {
+        screen.texts().iter().filter(|s| **s == "Workspace").count() == 2
+    })?;
+    let ids = app.window_ids()?;
+    assert_eq!(ids.len(), 2);
+    let second = ids.iter().find(|id| *id != "main").unwrap();
+    app.press_key("cmd+=")?;
+    app.press_key("cmd+,")?;
+    app.wait_for_within("General", WAIT)?;
+    assert_eq!(
+        app.screen()
+            .texts()
+            .iter()
+            .filter(|s| **s == "General")
+            .count(),
+        1
+    );
+    app.press_window_close(second)?;
+    app.wait_for_gone("General", WAIT)?;
+    app.press("Terminal font")?;
+    app.wait_for_within("15 pt", WAIT)?;
+    choose(&mut app, "New Window");
+    app.wait_until("tray opened another window", WAIT, |screen| {
+        screen.texts().iter().filter(|s| **s == "Workspace").count() == 2
+    })?;
+    app.press_window_close("main")?;
+    app.wait_for_gone("15 pt", WAIT)?;
+    choose(&mut app, "Open Workspace");
+    assert_eq!(app.window_ids()?.len(), 1);
+    assert!(app.shows("Workspace"));
+    Ok(())
+}
+
+#[test]
+fn quick_terminal_visibility_is_separate_from_the_last_workspace_and_obeys_blur()
+-> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = launch(dir.path(), true, None);
+    choose(&mut app, "Quick Terminal");
+    app.wait_until("open quick terminal", WAIT, |s| {
+        s.texts().iter().filter(|x| **x == "Workspace").count() == 2
+    })?;
+    let id = app
+        .window_ids()?
+        .into_iter()
+        .find(|id| id != "main")
+        .unwrap();
+    assert!(app.window_state(&id)?.unwrap().focused);
+    choose(&mut app, "Open Workspace");
+    app.wait(Duration::from_millis(25))?;
+    assert!(app.window_state("main")?.unwrap().focused);
+    assert!(!app.window_state(&id)?.unwrap().visible);
+    app.press_key("cmd+,")?;
+    app.press("Hide when focus is lost")?;
+    app.press("Done")?;
+    choose(&mut app, "Quick Terminal");
+    app.wait(Duration::from_millis(25))?;
+    assert!(app.window_state(&id)?.unwrap().focused);
+    choose(&mut app, "Open Workspace");
+    app.wait(Duration::from_millis(25))?;
+    assert!(app.window_state(&id)?.unwrap().visible);
+    assert_eq!(app.window_ids()?.len(), 2);
+    app.press_window_close("main")?;
+    choose(&mut app, "Open Workspace");
+    app.wait(Duration::from_millis(25))?;
+    assert!(app.window_state("main")?.is_some());
+    Ok(())
+}
+
+#[test]
+fn quick_terminal_host_and_global_key_persist_only_after_registration_and_can_be_removed()
+-> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("hosts.json");
+    Profiles::change(&path, |profiles| {
+        profiles.save(
+            None,
+            mpx::rex::hosts::Profile {
+                label: "Build".into(),
+                endpoints: vec!["ssh://dev@example.test".into()],
+                icon: String::new(),
+            },
+        )
+    })
+    .unwrap();
+    let mut app = launch(dir.path(), true, None);
+    app.press("Settings")?;
+    app.press("Quick Terminal host")?;
+    app.choose_menu_item("Build")?;
+    app.wait_for_within("Build", WAIT)?;
+    app.press("Edit Quick Terminal shortcut")?;
+    app.type_text("Key combination", "cmd+t")?;
+    app.press("Save shortcut")?;
+    app.wait_for_within("Already assigned to New tab.", WAIT)?;
+    app.press("Cancel")?;
+    app.press("Edit Quick Terminal shortcut")?;
+    app.type_text("Key combination", "ctrl+cmd+j")?;
+    app.press("Save shortcut")?;
+    app.wait_until("register quick key", WAIT, |s| registration(s).is_some())?;
+    let id = registration(app.screen()).unwrap();
+    dispatch(&mut app, id, Some(true));
+    app.wait_for_gone("Registering…", WAIT)?;
+    app.press("Done")?;
+    dispatch(&mut app, id, None);
+    app.wait_until("global shortcut opened another window", WAIT, |s| {
+        s.texts().iter().filter(|x| **x == "Workspace").count() == 2
+    })?;
+    drop(app);
+    let mut app = launch(dir.path(), true, None);
+    let id = registration(app.screen()).expect("register saved global shortcut");
+    dispatch(&mut app, id, Some(true));
+    app.press("Settings")?;
+    app.wait_for_within("Build", WAIT)?;
+    app.press("Edit Quick Terminal shortcut")?;
+    app.press("Remove shortcut")?;
+    app.wait_for_within("Record shortcut…", WAIT)?;
+    drop(app);
+    let app = launch(dir.path(), true, None);
+    assert!(registration(app.screen()).is_none());
+    Ok(())
+}
+
+#[test]
+fn unavailable_quick_key_keeps_the_previous_shortcut_and_never_shadows_the_tray_key()
+-> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = launch(dir.path(), true, None);
+    app.press("Settings")?;
+    app.press("Edit Quick Terminal shortcut")?;
+    app.type_text("Key combination", "ctrl+cmd+m")?;
+    app.press("Save shortcut")?;
+    app.wait_for_within("Reserved for a system or application command.", WAIT)?;
+    app.press("Cancel")?;
+    app.press("Edit Quick Terminal shortcut")?;
+    app.type_text("Key combination", "ctrl+cmd+j")?;
+    app.press("Save shortcut")?;
+    app.wait_until("registration", WAIT, |s| registration(s).is_some())?;
+    let first = registration(app.screen()).unwrap();
+    dispatch(&mut app, first, Some(true));
+    app.wait_for_gone("Registering…", WAIT)?;
+    app.press("Edit Quick Terminal shortcut")?;
+    app.type_text("Key combination", "ctrl+cmd+l")?;
+    app.press("Save shortcut")?;
+    app.wait_until("new registration", WAIT, |s| {
+        registration(s).is_some_and(|id| id != first)
+    })?;
+    let next = registration(app.screen()).unwrap();
+    dispatch(&mut app, next, Some(false));
+    app.wait_for_within(
+        "Quick Terminal shortcut unavailable or already in use",
+        WAIT,
+    )?;
+    app.press("Done")?;
+    dispatch(&mut app, first, None);
+    app.wait_until("original key still opens quick window", WAIT, |s| {
+        s.texts().iter().filter(|t| **t == "Workspace").count() == 2
+    })?;
+    Ok(())
+}
+
+#[test]
+fn pinned_quick_terminal_uses_saved_dimensions_and_repositions_without_detaching()
+-> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = launch(dir.path(), true, None);
+    app.press("Settings")?;
+    app.press("Pin to · Bottom")?;
+    app.press("Display · Primary")?;
+    app.press("Increase Quick Terminal width")?;
+    app.press("Increase Quick Terminal height")?;
+    app.press("Done")?;
+    drop(app);
+    let mut app = launch(dir.path(), true, None);
+    choose(&mut app, "Quick Terminal");
+    app.wait_until("pinned window", WAIT, |s| {
+        s.texts().iter().filter(|t| **t == "Workspace").count() == 2
+    })?;
+    let id = app
+        .window_ids()?
+        .into_iter()
+        .find(|id| id != "main")
+        .unwrap();
+    let bottom = app.window_state(&id)?.unwrap().bounds;
+    assert_eq!(bottom.origin.y, bottom.size.height);
+    assert!((bottom.origin.x.0 * 8. - bottom.size.width.0).abs() <= 1.);
+    choose(&mut app, "Open Workspace");
+    app.wait_until("workspace focus", WAIT, |s| s.shows("Workspace"))?;
+    app.press_key("cmd+,")?;
+    app.press("Pin to · Top")?;
+    app.press("Done")?;
+    choose(&mut app, "Quick Terminal");
+    app.wait(Duration::from_millis(25))?;
+    let top = app.window_state(&id)?.unwrap().bounds;
+    assert_eq!(top.size, bottom.size);
+    assert_eq!(top.origin.y, px(0.));
+    assert_eq!(app.window_ids()?.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn a_custom_quick_terminal_material_leaves_regular_windows_opaque() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = launch(dir.path(), true, None);
+    let alpha = |app: &Headless, label: &str| {
+        app.screen()
+            .view_style(label)
+            .unwrap()
+            .unwrap()
+            .background_color
+            .unwrap()
+            & 255
+    };
+    app.press("Settings")?;
+    app.press("Style · Custom")?;
+    app.press("Quick toolbar · Hidden")?;
+    app.press("Quick material · Glass")?;
+    app.press("Increase Quick transparency")?;
+    app.press("Done")?;
+    assert_eq!(alpha(&app, "id:workspace-surface"), 255);
+    choose(&mut app, "Quick Terminal");
+    app.wait_for_within("id:quick-surface", WAIT)?;
+    assert!(alpha(&app, "id:quick-surface") < 255);
+    assert_eq!(alpha(&app, "id:workspace-surface"), 255);
+    choose(&mut app, "Open Workspace");
+    app.wait(Duration::from_millis(25))?;
+    app.press_key("cmd+,")?;
+    app.press("Style · Match workspace")?;
+    app.press("Done")?;
+    choose(&mut app, "Quick Terminal");
+    app.wait_for_within("id:quick-surface", WAIT)?;
+    assert_eq!(alpha(&app, "id:quick-surface"), 255);
+    assert_eq!(app.window_ids()?.len(), 2);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reviewed_stop_checks_names_even_when_the_number_of_sessions_has_not_changed() {
+    use serde_json::json;
+    use tray::{Request, Review, manage};
+    tokio::time::timeout(Duration::from_millis(1650), async {
+        let temp = tempfile::tempdir_in("/tmp").unwrap();
+        let mut server = super::sessions::start(temp.path()).await;
+        let local = Endpoint::Local(server.listen.clone());
+        let created = server
+            .client
+            .call("session.create", json!({"label":"before"}))
+            .await
+            .unwrap();
+        let sid = &created["session_id"];
+        server
+            .client
+            .call("session.attach", json!({"session_id":sid}))
+            .await
+            .unwrap();
+        let status = manage(local.clone(), Request::Inspect)
+            .await
+            .unwrap()
+            .unwrap();
+        // An embedded daemon cannot be relaunched with desktop defaults.
+        assert!(Review::prepare(&local, status.clone(), true).await.is_err());
+        let checked = Review::prepare(&local, status.clone(), false)
+            .await
+            .unwrap();
+        assert_eq!(checked.names().collect::<Vec<_>>(), ["before"]);
+        server
+            .client
+            .call(
+                "session.set_label",
+                json!({"session_id":sid,"label":"after"}),
+            )
+            .await
+            .unwrap();
+        assert!(
+            manage(local.clone(), Request::Confirmed(checked))
+                .await
+                .unwrap_err()
+                .contains("changed")
+        );
+        let updated = Review::prepare(&local, status, false).await.unwrap();
+        assert_eq!(updated.names().collect::<Vec<_>>(), ["after"]);
+        server.client.close().await;
+        assert_eq!(
+            manage(local, Request::Confirmed(updated)).await.unwrap(),
+            None
+        );
         server.task.await.unwrap().unwrap();
     })
     .await

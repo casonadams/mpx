@@ -23,7 +23,7 @@ mpx is a Rust terminal multiplexer with tmux keys, a native [NSH](https://nsh.de
 
 ## Shared workspaces
 
-![mpx on macOS with saved hosts and sessions, Vim in the left pane and Cargo test output on the right](docs/desktop.png)
+![mpx on macOS with a session sidebar, Vim on the left and build output and Git status on the right](docs/desktop.png)
 
 Run `mise run desktop` or use the [Cargo build instructions](docs/REX.md#build-from-source) for the desktop and the optional `rex` command. From the checkout, use `./target/release/mpx` in the examples below. The regular CLI includes `mpx tui` and the server.
 
@@ -38,13 +38,20 @@ mpx tui -s dev         # Ctrl-b d detaches
 mpx gui -s dev         # opens the same session in the native desktop app
 ```
 
-Press `Ctrl-Space` in `mpx tui` or `Cmd-P` on macOS (`Ctrl-Shift-P` on Linux and Windows) in the desktop app. Type a session name or a command such as **Split right**, **Grow pane**, **New floating terminal** or **Find in scrollback**. Press Enter to select it. In the TUI, Ctrl-b `:palette` opens the same list.
+On Mac, press `Cmd-K` to switch sessions, `Cmd-P` to jump to a tab or pane, and `Cmd-Shift-P` to run a command such as **Split below**. Use `Cmd-,` for [Settings](docs/DESKTOP.md#themes-and-panes). On Linux and Windows the [desktop shortcuts](docs/KEYBINDINGS.md#native-desktop) start with Ctrl-Shift. In `mpx tui`, use `Ctrl-Space` or Ctrl-b `:palette` to search sessions and commands together.
 
 - **Move between hosts.** Use `mpx hosts add build user@host`, then `mpx -S build ls`. Choose **Find sessions on all hosts** on the desktop or Ctrl-b `s` in the TUI. Searching saved hosts leaves their sessions unattached. Forgetting the active host returns you to host selection.
 - **Use a Rex host.** For a name saved through `rex hosts` or [declared in Lua](docs/CONFIG.md#declaring-hosts-for-rex-clients), run `mpx rex tui -S build` or `mpx rex gui -S build`. A device profile with the same name takes precedence. `rex` and `mpx rex` honor `REX_SERVER`. Plain `mpx tui` and `mpx gui` ignore it.
-- **Change the terminal font.** Open **Terminal font** in the desktop sidebar to search installed monospaced fonts, preview the family and size, then choose **Apply**. The app remembers your choice on this device. Use the [desktop shortcuts](docs/KEYBINDINGS.md#native-desktop) to adjust or reset the size.
-- **Adjust the workspace.** Click inside a terminal to focus it. Open **Themes & panes** to choose a color scheme or cursor, dim other panes, or enable focus on hover. Splits in the active window balance automatically, including splits made from a phone. Dragged dividers keep their proportions.
-- **Run in the background.** Use the [menu bar or system tray](docs/DESKTOP.md) to reopen the workspace, manage the local server and choose startup behavior. Turn on **Global Shortcut** to show or hide mpx from any app with Ctrl-Cmd-M on Mac or Ctrl-Alt-M on Linux and Windows. Closing the window leaves sessions running.
+- **Change the terminal font.** Open **Settings → Terminal → Change font** to search installed monospaced fonts, preview the family and size, then choose **Apply**. The app remembers your choice on this device. You can also set cursor shape and blink speed under **Terminal**. Use the [desktop shortcuts](docs/KEYBINDINGS.md#native-desktop) to adjust or reset the size.
+- **Customize colors.** Open [Settings → Themes](docs/DESKTOP.md#edit-a-theme) to create a palette, adjust colors with a live preview, or import a Ghostty or iTerm theme.
+- **Choose a shell or SSH agent.** On macOS and Linux, use **Terminal** for [local startup defaults](docs/DESKTOP.md#local-terminals-and-ssh-agents) and **Remote Hosts** to choose an SSH agent socket.
+- **Adjust the workspace.** Click inside a terminal to focus it. On Mac, `Cmd-Return` splits along the longer edge and `Cmd-Shift-Return` zooms. Splits in the active tab balance automatically, including splits made from a phone. Dragged dividers keep their proportions. Use **Settings → Shortcuts** to assign keys for balancing panes or fitting the active terminal to this device.
+- **Move your work.** Right-click a pane to move it to a new or existing tab. Move a tab to another session or [its own window](docs/DESKTOP.md#work-in-two-windows) without restarting its programs. On Mac, `Cmd-Shift-N` opens another viewer and `Cmd-Y` offers Quick Look for visible links and local paths.
+- **Insert a file.** Choose **Insert File** or drop local files on a terminal. [Review the host and filenames](docs/DESKTOP.md#insert-files-from-this-device) before uploading. The quoted paths appear in the terminal and you decide when to press Return.
+- **Adjust the interface.** Choose [window materials and motion](docs/DESKTOP.md#window-materials-and-motion) in Settings. On Mac try Glass with a separate look for Quick Terminal.
+- **Open a quick terminal.** Choose [Quick Terminal](docs/DESKTOP.md#quick-terminal) in the tray. Under **Settings → Interface**, choose its host and set a global shortcut. Use **Browse** in the [path dialogs](docs/DESKTOP.md#browse-a-directory-on-the-connected-host) to pick files and directories on that host.
+- **Run in the background.** Use the [menu bar or system tray](docs/DESKTOP.md) to reopen the workspace, manage the local server and choose startup behavior. Turn on **Global Shortcut** to show or hide mpx from any app with Ctrl-Cmd-M on Mac or Ctrl-Alt-M on Linux and Windows. Closing the window leaves sessions running. In mpx.app, [background alerts](docs/DESKTOP.md#background-alerts) can bring you back to a reporting pane.
+- **Manage local tools.** Use [Settings → Server](docs/DESKTOP.md#manage-the-server) to check, stop or restart the local server and [Settings → Integrations](docs/REX.md#local-agents) to review setup for Claude Code, Codex, OpenCode or Pi.
 - **Connect a phone.** On the macOS or Linux SSH host, choose **Connect phone** in the local desktop workspace or run `mpx server start` (`./target/release/mpx server start` from a source build). Paste the full **Rex over SSH** address into **Add Remote Host** in Rex on iOS. Keep the socket path so you reach the same server. See [SSH setup](docs/REX.md#connect-the-rex-mobile-app-over-ssh) and [what's been tested](docs/REX.md#compatibility-and-verification).
 - **Work with panes.** Use Ctrl-b `%` or `"` to split, Ctrl-b Ctrl-Arrow to grow a pane, Ctrl-b `[` to search and copy, and Ctrl-b `d` to detach. See [shared workspace keys](docs/KEYBINDINGS.md#shared-workspace-controls) for moves, mouse selection, links and undo.
 - **Reconnect.** Retry within 60 seconds to reclaim your client and pane sizes. mpx never replays input after a disconnect. The processes keep running on the host.

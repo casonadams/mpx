@@ -191,6 +191,25 @@ impl File {
         Ok(change)
     }
 
+    pub fn check(&self) -> Result<()> {
+        if read(&self.path, self.kind)? != self.previous {
+            return Err(Error::conflict("agent file changed while preparing update"));
+        }
+        Ok(())
+    }
+
+    pub fn change(&self) -> Option<(&'static str, &Path)> {
+        if self.next == self.previous {
+            return None;
+        }
+        let action = match (&self.previous, &self.next) {
+            (None, _) => "Create",
+            (_, None) => "Remove",
+            _ => "Update",
+        };
+        Some((action, &self.path))
+    }
+
     pub fn apply(self) -> Result<()> {
         if self.next == self.previous {
             return Ok(());
@@ -198,9 +217,7 @@ impl File {
         let Some(parent) = self.path.parent() else {
             return Err(Error::bad("invalid agent path"));
         };
-        if read(&self.path, self.kind)? != self.previous {
-            return Err(Error::conflict("agent file changed while preparing update"));
-        }
+        self.check()?;
         let Some(next) = self.next else {
             fs::remove_file(self.path.as_path())?;
             let _ = fs::remove_dir(parent);

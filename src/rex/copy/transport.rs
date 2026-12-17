@@ -19,6 +19,7 @@ use tokio_tungstenite::{
 
 pub(crate) enum Transfer {
     Send(Inputs),
+    Upload { file: File, size: u64 },
     Download(File),
     Receive(Destination),
     Store { target: PathBuf, size: u64 },
@@ -71,6 +72,12 @@ fn write(mut transfer: Transfer, tx: mpsc::Sender<Bytes>) -> Result<()> {
     let mut out = io::BufWriter::with_capacity(64 * 1024, Writer(tx));
     match transfer {
         Transfer::Send(inputs) => inputs.write(&mut out)?,
+        Transfer::Upload { file, size } => {
+            // A growing log must not send bytes beyond the reviewed size.
+            if io::copy(&mut file.take(size), &mut out)? != size {
+                return Err(Error::conflict("File changed during upload."));
+            }
+        }
         Transfer::Download(ref mut f) => {
             io::copy(f, &mut out)?;
         }
@@ -153,7 +160,10 @@ pub(crate) async fn exchange<S: AsyncStream>(
 ) -> Result<()> {
     let (tx, mut rx) = mpsc::channel(4);
     let mut total = 0u64;
-    if matches!(job, Transfer::Send(_) | Transfer::Download(_)) {
+    if matches!(
+        job,
+        Transfer::Send(_) | Transfer::Download(_) | Transfer::Upload { .. }
+    ) {
         let writer = tokio::task::spawn_blocking(move || write(job, tx));
         while let Some(bytes) = rx.recv().await {
             total += bytes.len() as u64;

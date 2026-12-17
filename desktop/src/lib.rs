@@ -2,17 +2,24 @@ use mpx::rex::{Error, cli::Args, hosts::Profiles, workspace::Launch};
 use nsh_core::prelude::*;
 use std::{path::PathBuf, sync::Arc};
 pub mod balance;
+mod commands;
 mod controls;
 mod dialogs;
 pub mod emulator;
 mod font;
+mod menubar;
+mod navigation;
 mod palette;
 mod panes;
 mod phone;
 mod pointer;
 mod preferences;
 mod question;
+pub mod review;
+mod root;
+pub use root::root_with;
 mod shell;
+mod startup;
 mod state;
 pub mod theme;
 pub mod tray;
@@ -65,6 +72,7 @@ pub fn App() -> impl IntoElement {
             profile_path: Profiles::path(),
             font_path: mpx::store::state_dir().join("desktop/font.json"),
             font_families: font::installed,
+            agents: mpx::rex::cli::AgentScope::local().ok(),
             #[cfg(unix)]
             ssh_target: mpx::rex::remote::local_ssh_target,
         };
@@ -81,6 +89,7 @@ pub struct AppOptions {
     pub profile_path: PathBuf,
     pub font_path: PathBuf,
     pub font_families: fn() -> Vec<String>,
+    pub agents: Option<mpx::rex::cli::AgentScope>,
     #[cfg(unix)]
     pub ssh_target: fn() -> String,
 }
@@ -91,10 +100,36 @@ pub fn workspace(
     options: AppOptions,
     launch: impl FnOnce(&mut Profiles) -> Result<Launch, Error>,
 ) -> impl IntoElement {
-    let ui = state::Ui::new(options);
-    theme::watch(ui.settings);
+    let quick = std::cell::Cell::new(tray::is_quick());
+    workspace_with(options, launch, move |connect, retry| {
+        if quick.replace(false) {
+            connect.start_quick()
+        } else {
+            connect.start_desktop(retry)
+        }
+    })
+}
+
+/// A workspace backed by a caller-supplied connection. Each host switch
+/// gets its own bounded command channel and independent stream of updates.
+pub fn workspace_with(
+    options: AppOptions,
+    launch: impl FnOnce(&mut Profiles) -> Result<Launch, Error>,
+    connect: impl Fn(
+        mpx::rex::workspace::Connect,
+        Option<mpx::rex::remote::Reconnect>,
+    ) -> (
+        mpx::rex::workspace::Sender,
+        tokio::sync::mpsc::Receiver<mpx::rex::workspace::Update>,
+    ) + 'static,
+) -> impl IntoElement {
+    let ui = state::Ui::new(options, Box::new(connect));
+    if let Some(app) = ui.app {
+        app.watch_activity(ui);
+        app.watch_settings(ui);
+    }
+    menubar::install(ui);
     ui.start(launch);
-    palette::keys(ui);
     view()
         .flex_1()
         .child(shell::shell(ui))

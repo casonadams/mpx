@@ -6,11 +6,14 @@ use std::path::Path;
 
 const DEFAULT: &str = "System monospace";
 const SIZES: std::ops::RangeInclusive<u16> = 9..=32;
+const MAX_FALLBACKS: usize = 4;
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Font {
     family: String,
     pub size: u16,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    fallbacks: Vec<String>,
 }
 
 impl Default for Font {
@@ -18,6 +21,7 @@ impl Default for Font {
         Self {
             family: String::new(),
             size: 14,
+            fallbacks: Vec::new(),
         }
     }
 }
@@ -27,22 +31,41 @@ fn valid(name: &str) -> bool {
 }
 
 impl Font {
+    pub fn description(&self) -> String {
+        format!("{} · {} pt", label(&self.family), self.size)
+    }
+
     pub fn read(path: &Path) -> Self {
-        preferences::read::<Self>(path)
+        let mut saved = preferences::read::<Self>(path)
             .filter(|font| SIZES.contains(&font.size) && valid(&font.family))
-            .unwrap_or_default()
+            .unwrap_or_default();
+        saved.fallbacks.retain(|f| valid(f) && !f.is_empty());
+        saved.fallbacks.truncate(MAX_FALLBACKS);
+        saved
     }
 
     pub fn stack(&self) -> SharedString {
-        if self.family.is_empty() {
-            return nsh_base::theme()
+        // Each user-supplied family is one literal, even if it contains
+        // punctuation. Keep the primary face first for grid measurement.
+        let quote = |name: &str| format!("\"{}\"", name.replace('\\', "\\\\").replace('"', "\\\""));
+        let mut stack = if self.family.is_empty() {
+            nsh_base::theme()
                 .font_mono
                 .clone()
-                .unwrap_or_else(|| "monospace".into());
+                .map_or_else(|| "monospace".into(), |f| f.to_string())
+        } else {
+            quote(&self.family)
+        };
+        for family in &self.fallbacks {
+            if *family != self.family {
+                stack.push_str(", ");
+                stack.push_str(&quote(family));
+            }
         }
-        // A family name is one literal, even if it contains a comma.
-        let name = self.family.replace('\\', "\\\\").replace('"', "\\\"");
-        format!("\"{name}\", monospace").into()
+        if !self.family.is_empty() {
+            stack.push_str(", monospace");
+        }
+        stack.into()
     }
 
     fn adjust(&mut self, delta: i16) {
@@ -58,7 +81,7 @@ impl Font {
             .with(|opts| preferences::save(&opts.font_path, &self))
         {
             ui.error.set(format!(
-                "Font changed for this window only. Could not save it ({err})."
+                "Font changed for this run only. Could not save it ({err})."
             ));
         }
         ui.font.set(self);
@@ -76,6 +99,9 @@ pub fn reset_size(ui: Ui) {
     font.size = Font::default().size;
     font.apply(ui);
 }
+
+mod fallback;
+pub(crate) use fallback::editor as fallbacks;
 
 // The fixed-pitch flag misses Monaco, Courier and some Nerd Fonts.
 // Check the advances used by a terminal instead, in unscaled font units.
@@ -111,6 +137,7 @@ fn search_key(name: &str) -> String {
 }
 
 fn families(
+    vim: bool,
     rows: Memo<Vec<String>>,
     preview: Signal<Font>,
     list: ElementRef,
@@ -135,7 +162,7 @@ fn families(
         }
         reveal(selected.unwrap_or_default());
     });
-    for (key, delta) in [("up", -1), ("down", 1), ("ctrl+k", -1), ("ctrl+j", 1)] {
+    for (key, delta) in list_keys(vim) {
         on_key_with(
             key,
             KeyOptions {
@@ -300,7 +327,14 @@ pub fn dialog(ui: Ui) -> impl IntoElement {
                 .child(action("Close", "Close font picker", move || ui.dismiss())),
         )
         .child(field("Search monospaced fonts", query, true, apply))
-        .child(families(rows, preview, list, query, loading))
+        .child(families(
+            ui.settings.with_untracked(|s| s.interface.vim_lists),
+            rows,
+            preview,
+            list,
+            query,
+            loading,
+        ))
         .child(sample(preview, names, loading))
         .child(
             view()

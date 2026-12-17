@@ -1,7 +1,13 @@
 //! Native app controls live at the application root. Closing the workspace
 //! drops its subscriptions. Opening it again mounts a fresh client.
+mod attention;
+mod quick;
 mod server;
-pub use server::{Request, Running, manage};
+mod windows;
+pub(crate) use quick::{QUICK, is_quick};
+pub use quick::{QuickEdge, QuickWindow};
+pub use server::{Request, Review, Running, manage};
+pub(crate) use windows::TearOff;
 
 use crate::{preferences, state::runtime};
 use mpx::rex::remote::Endpoint;
@@ -30,26 +36,34 @@ const SHORTCUT: &str = if cfg!(target_os = "macos") {
     "ctrl+alt+m"
 };
 
-#[derive(Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 struct Preferences {
     start_hidden: bool,
     global_shortcut: bool,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    quick_shortcut: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    quick_host: String,
+    keep_quick_open: bool,
+    quick_window: QuickWindow,
 }
 
 #[derive(Clone, Copy)]
-struct App {
+pub(crate) struct App {
     root: Owner,
     options: Stored<Options>,
-    open: Signal<bool>,
-    window: Stored<Option<WindowRef>>,
+    windows: windows::Windows,
     preferences: Signal<Preferences>,
     shortcut: Signal<Option<bool>>,
+    quick_key: Signal<Option<String>>,
     login: Signal<Option<bool>>,
-    status: Signal<Option<Result<Option<Running>, String>>>,
+    status: Signal<server::Status>,
+    open_settings: Signal<Option<(String, crate::theme::Page)>>,
     check: Stored<u64>,
     busy: Signal<bool>,
     notice: Signal<String>,
+    alerts: attention::Alerts,
 }
 
 pub fn application<E: IntoElement>(
@@ -62,20 +76,34 @@ pub fn application<E: IntoElement>(
     let app = App {
         root: Owner::current(),
         options: stored(options),
-        open: signal(open),
-        window: stored(None),
-        preferences: signal(preferences),
+        windows: windows::Windows::new(open, content),
+        preferences: signal(preferences.clone()),
+        quick_key: signal(Some(String::new())),
         shortcut: signal(Some(false)),
         login: signal(None),
         status: signal(None),
+        open_settings: signal(None),
         check: stored(0),
         busy: signal(false),
         notice: signal(String::new()),
+        alerts: attention::Alerts::new(),
     };
     desktop::set_quit_mode(QuitMode::Explicit);
     desktop::on_reopen(move || app.show());
+    app.listen_for_banners();
     if preferences.global_shortcut {
         app.enable_shortcut();
+    }
+    if !preferences.quick_shortcut.is_empty() {
+        let bindings = app
+            .options
+            .with(|o| crate::commands::Overrides::load(&o.path.with_file_name("shortcuts.json")));
+        match bindings.global_key(&preferences.quick_shortcut) {
+            Ok(key) => app.register_quick(key),
+            Err(_) => app
+                .notice
+                .set("Choose another Quick Terminal shortcut.".into()),
+        }
     }
     effect(move || app.render());
     spawn(async move {
@@ -92,30 +120,15 @@ pub fn application<E: IntoElement>(
             app.run(Request::Inspect);
         }
     });
-    desktop::window()
-        .id("main")
-        .title("mpx".to_string())
-        .default_size(size(px(1180.), px(752.)))
-        .restore_bounds(true)
-        .open(app.open)
-        .on_open_change(move |_| {
-            // Closing a viewer leaves the server running. Keep the menu
-            // and its Open Workspace action stable across the close.
-            app.window.replace(None);
-            app.open.set(false);
-        })
-        .content(move || {
-            app.window.replace(Some(desktop::current_window()));
-            content()
-        })
+    app.main_window()
 }
 
 impl App {
     fn show(self) {
-        if let Some(window) = self.window.get() {
+        if let Some(window) = self.windows.last() {
             window.focus();
         } else {
-            self.open.set(true);
+            self.windows.main.set(true);
             self.root.run(move || {
                 spawn(async move {
                     timer(Duration::from_millis(450)).await;
@@ -206,7 +219,7 @@ impl App {
     }
 
     fn toggle_window(self) {
-        if let Some(window) = self.window.get()
+        if let Some(window) = self.windows.last()
             && window.state().is_some_and(|s| s.visible && s.focused)
         {
             // Preserve selection, scrollback and in-progress dialogs.
@@ -277,12 +290,7 @@ impl App {
             Some(Ok(Some(server))) => Some(server),
             _ => None,
         };
-        let title = match &status {
-            None => "Checking local server…".into(),
-            Some(Ok(None)) => "Local server stopped".into(),
-            Some(Ok(Some(s))) => format!("mpx {} running · {}", s.version, sessions(s.sessions)),
-            Some(Err(_)) => "Local server unavailable".into(),
-        };
+        let title = server::title(&status);
         let mut items = vec![MenuItem::new(&title).disabled(true)];
         if let Some(Err(error)) = status.as_ref() {
             items.push(MenuItem::new(short(error)).disabled(true));
@@ -293,15 +301,19 @@ impl App {
         }
         items.push(MenuItem::separator());
         items.push(MenuItem::new("Open Workspace").on_select(move || self.show()));
+        if let Some(item) = self.alerts.menu(self.windows) {
+            items.push(item);
+        }
+        items.push(MenuItem::new("Quick Terminal").on_select(move || self.toggle_quick()));
+        if self.windows.last().is_some() {
+            items.push(MenuItem::new("New Window").on_select(move || self.new_window()));
+        }
         if let Some(server) = running {
             #[cfg(unix)]
             items
                 .push(MenuItem::new("Copy Rex SSH Address").on_select(move || self.copy_address()));
             let expected = server.clone();
-            let confirm = match expected.sessions {
-                0 => "Disconnect Clients and Stop".into(),
-                n => format!("Stop and End {}", sessions(n)),
-            };
+            let confirm = expected.stop_label();
             items.push(
                 MenuItem::submenu(
                     "Stop Local Server",
@@ -327,6 +339,19 @@ impl App {
                 .on_select(move || self.refresh()),
         );
         items.push(MenuItem::separator());
+        for (title, page) in [
+            ("Manage Local Server…", crate::theme::Page::Server),
+            ("Settings…", crate::theme::Page::Interface),
+        ] {
+            items.push(MenuItem::new(title).on_select(move || {
+                let id = self
+                    .windows
+                    .last()
+                    .map_or_else(|| "main".into(), |w| w.id().to_owned());
+                self.open_settings.set(Some((id, page)));
+                self.show();
+            }));
+        }
         let login = self.login.get();
         items.push(
             MenuItem::new("Start at Login")
@@ -396,4 +421,49 @@ fn icon(running: bool) -> ImageSrc {
         <path d="M13 20H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v6M14 4v9M6 9l3 3-3 3"/>
         <circle cx="19" cy="18" r="3" fill="{fill}"/></svg>"##
     ))
+}
+
+pub(crate) fn controls() -> Option<View> {
+    use crate::{controls::*, theme::dialog::switch};
+    let app = use_context::<App>()?;
+    Some(
+        view()
+            .gap(px(6.))
+            .child(
+                switch(
+                    "Start at Login",
+                    move || app.login.get() == Some(true),
+                    move || {
+                        if let Some(enabled) = app.login.get_untracked() {
+                            app.toggle_login(!enabled)
+                        }
+                    },
+                )
+                .disabled(move || app.login.get().is_none()),
+            )
+            .child(switch(
+                "Show window on launch",
+                move || !app.preferences.get().start_hidden,
+                move || {
+                    app.save(|p| p.start_hidden = !p.start_hidden);
+                },
+            ))
+            .child(
+                switch(
+                    if apple_keys() {
+                        "Global shortcut · ⌃⌘M"
+                    } else {
+                        "Global shortcut · Ctrl+Alt+M"
+                    },
+                    move || app.preferences.get().global_shortcut,
+                    move || app.toggle_shortcut(),
+                )
+                .disabled(move || app.shortcut.get().is_none()),
+            )
+            .child(
+                text(move || app.notice.get())
+                    .text_color(paint(MUTED))
+                    .text_size(px(12.)),
+            ),
+    )
 }

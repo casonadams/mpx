@@ -18,6 +18,7 @@ mod server;
 #[cfg(unix)]
 mod service;
 mod skill;
+pub use skill::{AgentPlan, AgentScope, AgentStatus};
 mod terminfo;
 #[cfg(unix)]
 mod tunnel;
@@ -154,9 +155,7 @@ async fn run(args: &[String], rex: bool, gui: GuiLauncher<'_>) -> Result<i32> {
     let endpoints = server::selected(&a).await?;
     let endpoint = &endpoints[0];
     if matches!((a.word(0), a.word(1)), ("server", "stop" | "logs"))
-        && endpoints
-            .iter()
-            .any(|ep| matches!(ep, super::remote::Endpoint::Ssh(_)))
+        && endpoints.iter().any(super::remote::Endpoint::is_ssh)
     {
         return Err(Error::bad(format!(
             "server {} requires a local server",

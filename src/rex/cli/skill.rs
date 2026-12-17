@@ -42,67 +42,172 @@ struct Agent {
     hook: Option<PathBuf>,
 }
 
-fn paths(a: &Args) -> Result<Vec<Agent>> {
-    let project = a.flag("project");
-    let cwd = env::current_dir()?;
-    let root = if project {
-        cwd.ancestors()
-            .find(|p| p.join(".git").exists())
-            .unwrap_or(&cwd)
-            .to_owned()
-    } else {
-        crate::config::home_dir()
-            .filter(|p| p.is_absolute())
-            .ok_or_else(|| Error::bad("missing home directory"))?
-    };
-    let folders = env::var_os("PATH").unwrap_or_default();
-    let mut agents = Vec::new();
-    for id in AGENTS {
-        let override_key = match id {
-            "claude" => "CLAUDE_CONFIG_DIR",
-            "codex" => "CODEX_HOME",
-            "opencode" => "OPENCODE_CONFIG_DIR",
-            _ => "PI_CODING_AGENT_DIR",
-        };
-        let default = match id {
-            "opencode" => ".config/opencode".into(),
-            "pi" => ".pi/agent".into(),
-            _ => format!(".{id}"),
-        };
-        let dir = if project {
-            root.join(default)
-        } else {
-            env::var_os(override_key)
-                .map(PathBuf::from)
-                .filter(|d| d.is_absolute())
-                .unwrap_or_else(|| root.join(default))
-        };
-        let program = format!("{id}{}", env::consts::EXE_SUFFIX);
-        let detected = dir.is_dir()
-            || env::split_paths(&folders)
-                .any(|path| path.is_absolute() && path.join(&program).is_file());
-        let skill = if id == "claude" {
-            dir.join("skills/rex")
-        } else {
-            root.join(".agents/skills/rex")
-        };
-        let hook = match id {
-            "claude" => Some(dir.join(if project {
-                "settings.local.json"
-            } else {
-                "settings.json"
-            })),
-            "codex" if !project => Some(dir.join("hooks.json")),
-            _ => None,
-        };
-        agents.push(Agent {
-            id,
-            detected,
-            skill,
-            hook,
-        });
+/// Account-level setup is local even while the desktop views an SSH host.
+/// Resolve the directories once. Detection and file reads happen on demand.
+#[derive(Clone)]
+pub struct AgentScope {
+    root: PathBuf,
+    project: bool,
+    commands: Vec<PathBuf>,
+    overrides: std::collections::BTreeMap<&'static str, PathBuf>,
+}
+
+impl AgentScope {
+    pub fn at(root: PathBuf) -> Result<Self> {
+        if !root.is_absolute() {
+            return Err(Error::bad("missing home directory"));
+        }
+        Ok(Self {
+            root,
+            project: false,
+            commands: Vec::new(),
+            overrides: Default::default(),
+        })
     }
-    Ok(agents)
+
+    pub fn local() -> Result<Self> {
+        Self::process(false)
+    }
+
+    fn process(project: bool) -> Result<Self> {
+        let root = if project {
+            let cwd = env::current_dir()?;
+            cwd.ancestors()
+                .find(|p| p.join(".git").exists())
+                .unwrap_or(&cwd)
+                .to_owned()
+        } else {
+            crate::config::home_dir().ok_or_else(|| Error::bad("missing home directory"))?
+        };
+        let mut scope = Self::at(root)?;
+        scope.project = project;
+        scope.commands = env::split_paths(&env::var_os("PATH").unwrap_or_default())
+            .filter(|p| p.is_absolute())
+            .collect();
+        if !project {
+            for (id, var) in [
+                ("claude", "CLAUDE_CONFIG_DIR"),
+                ("codex", "CODEX_HOME"),
+                ("opencode", "OPENCODE_CONFIG_DIR"),
+                ("pi", "PI_CODING_AGENT_DIR"),
+            ] {
+                if let Some(dir) = env::var_os(var)
+                    .map(PathBuf::from)
+                    .filter(|d| d.is_absolute())
+                {
+                    scope.overrides.insert(id, dir);
+                }
+            }
+        }
+        Ok(scope)
+    }
+
+    fn agents(&self) -> Vec<Agent> {
+        let project = self.project;
+        let root = &self.root;
+        let mut agents = Vec::new();
+        for id in AGENTS {
+            let default = match id {
+                "opencode" => ".config/opencode".into(),
+                "pi" => ".pi/agent".into(),
+                _ => format!(".{id}"),
+            };
+            let dir = self
+                .overrides
+                .get(id)
+                .cloned()
+                .unwrap_or_else(|| root.join(default));
+            let program = format!("{id}{}", env::consts::EXE_SUFFIX);
+            let detected = dir.is_dir()
+                || self
+                    .commands
+                    .iter()
+                    .any(|path| path.join(&program).is_file());
+            let skill = if id == "claude" {
+                dir.join("skills/rex")
+            } else {
+                root.join(".agents/skills/rex")
+            };
+            let hook = match id {
+                "claude" => Some(dir.join(if project {
+                    "settings.local.json"
+                } else {
+                    "settings.json"
+                })),
+                "codex" if !project => Some(dir.join("hooks.json")),
+                _ => None,
+            };
+            agents.push(Agent {
+                id,
+                detected,
+                skill,
+                hook,
+            });
+        }
+        agents
+    }
+
+    /// Detection reveals status and file ownership, never hook contents.
+    pub fn inspect(&self) -> Vec<AgentStatus> {
+        self.agents()
+            .into_iter()
+            .map(|a| {
+                let guide = File::load(&a.skill, Kind::Skill).ok();
+                let hook = a
+                    .hook
+                    .as_deref()
+                    .map(|p| File::load(p, Kind::Hook).map_or("unreadable", |h| h.state(a.id)));
+                AgentStatus {
+                    id: a.id,
+                    detected: a.detected,
+                    guide: guide.as_ref().map_or("unreadable", |s| s.state(a.id)),
+                    hook,
+                    naming: guide.is_some_and(|s| s.naming()),
+                }
+            })
+            .collect()
+    }
+
+    /// Only explicitly selected agents participate. The desktop never
+    /// forces replacement of a different guide.
+    pub fn preview(&self, ids: &[&str], remove: bool, naming: Option<bool>) -> Result<AgentPlan> {
+        if ids.is_empty() {
+            return Err(Error::bad("Select at least one coding agent."));
+        }
+        plan(&self.agents(), Some(ids), remove, false, naming)
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct AgentStatus {
+    pub id: &'static str,
+    pub detected: bool,
+    pub guide: &'static str,
+    pub hook: Option<&'static str>,
+    pub naming: bool,
+}
+
+/// The exact files and previous contents reviewed by the user. A changed
+/// file invalidates the plan before the first write.
+pub struct AgentPlan {
+    steps: Vec<Value>,
+    writes: Vec<File>,
+}
+
+impl AgentPlan {
+    pub fn changes(&self) -> impl Iterator<Item = (&'static str, &Path)> {
+        self.writes.iter().filter_map(File::change)
+    }
+
+    pub fn apply(self) -> Result<()> {
+        for file in &self.writes {
+            file.check()?;
+        }
+        for file in self.writes {
+            file.apply()?;
+        }
+        Ok(())
+    }
 }
 
 fn item(kind: Kind, path: Option<&Path>, agent: &str) -> Value {
@@ -125,11 +230,15 @@ fn status(agents: &[Agent], scope: &str) -> Value {
     json!({"scope":scope,"harnesses":rows})
 }
 
-fn manage(a: &Args, agents: &[Agent], scope: &str) -> Result<Value> {
-    let remove = a.word(1) == "remove";
-    let explicit = a.flags.get("agent");
+fn plan(
+    agents: &[Agent],
+    explicit: Option<&[&str]>,
+    remove: bool,
+    force: bool,
+    naming: Option<bool>,
+) -> Result<AgentPlan> {
     if let Some(ids) = explicit
-        && ids.iter().any(|id| !AGENTS.contains(&id.as_str()))
+        && ids.iter().any(|id| !AGENTS.contains(id))
     {
         return Err(Error::bad("expected --agent claude, codex, opencode or pi"));
     }
@@ -139,13 +248,12 @@ fn manage(a: &Args, agents: &[Agent], scope: &str) -> Result<Value> {
         .filter(|h| {
             explicit.map_or_else(
                 || remove || h.detected || (fallback && h.id != "claude"),
-                |ids| ids.iter().any(|id| id == h.id),
+                |ids| ids.contains(&h.id),
             )
         })
         .collect();
     let mut steps = Vec::new();
     let mut writes = Vec::new();
-    let naming = a.get("session-naming").map(|_| a.flag("session-naming"));
     let mut installed = std::collections::BTreeMap::new();
     for h in &targets {
         if installed.contains_key(&h.skill) {
@@ -158,7 +266,7 @@ fn manage(a: &Args, agents: &[Agent], scope: &str) -> Result<Value> {
             .collect();
         let mut skill = File::load(&h.skill, Kind::Skill)?;
         let active = naming.unwrap_or_else(|| skill.naming());
-        let change = skill.skill(remove, a.flag("force"), active)?;
+        let change = skill.skill(remove, force, active)?;
         steps.push(json!({"kind":"skill","harnesses":ids,"path":h.skill,"change":change}));
         writes.push(skill);
         // Explicit CLI choices win. Without one, retain the existing
@@ -178,14 +286,27 @@ fn manage(a: &Args, agents: &[Agent], scope: &str) -> Result<Value> {
         }
         steps.push(step);
     }
+    Ok(AgentPlan { steps, writes })
+}
+
+fn manage(a: &Args, agents: &[Agent], scope: &str) -> Result<Value> {
+    let ids = a
+        .flags
+        .get("agent")
+        .map(|v| v.iter().map(String::as_str).collect::<Vec<_>>());
+    let naming = a.get("session-naming").map(|_| a.flag("session-naming"));
+    let plan = plan(
+        agents,
+        ids.as_deref(),
+        a.word(1) == "remove",
+        a.flag("force"),
+        naming,
+    )?;
+    let result = json!({"dry_run":a.flag("dry-run"),"scope":scope,"action":if a.word(1) == "remove" {"remove"}else{"install"},"steps":plan.steps});
     if !a.flag("dry-run") {
-        for file in writes {
-            file.apply()?;
-        }
+        plan.apply()?;
     }
-    Ok(
-        json!({"dry_run":a.flag("dry-run"),"scope":scope,"action":if remove{"remove"}else{"install"},"steps":steps}),
-    )
+    Ok(result)
 }
 
 fn show(v: Value) -> Result<i32> {
@@ -236,7 +357,7 @@ pub(super) fn run(a: &Args) -> Result<i32> {
             }
         }
         _ => {
-            let agents = paths(a)?;
+            let agents = AgentScope::process(a.flag("project"))?.agents();
             let scope = if a.flag("project") { "project" } else { "user" };
             let result = if a.word(1) == "status" {
                 status(&agents, scope)

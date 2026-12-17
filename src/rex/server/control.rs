@@ -75,6 +75,7 @@ fn ordered(method: &str) -> bool {
             | "session.focus_previous_window"
             | "session.focus_window"
             | "session.move_block"
+            | "session.mpx_break_pane"
             | "session.move_window"
             | "session.new_layer"
             | "session.new_split"

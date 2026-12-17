@@ -3,11 +3,15 @@
 //! streams have independent bounded queues and die with their subscription.
 mod actions;
 mod activity;
-pub use activity::Activity;
+pub use activity::{Activity, Foreground, Notice, Progress, Report};
 mod form;
-pub use form::{Dialog, Form};
+pub use form::{Dialog, Form, UndoTime};
 mod launch;
+mod layout;
+pub use layout::{LayoutAction, LayoutSelection};
 mod link;
+mod upload;
+pub use upload::Upload;
 pub mod palette;
 mod pointer;
 mod question;
@@ -24,7 +28,7 @@ pub use frames::{Frame, Frames, TerminalView, Viewport};
 mod view;
 mod watch;
 pub use actions::{Edit, Target, client_actions};
-pub use view::{Board, Divider, Identity, Item, Layer, Pane};
+pub use view::{Board, Divider, Identity, Item, Layer, Location, Overview, Pane};
 pub(crate) use view::{Visibility, visibility};
 
 pub(super) const INPUT_LIMIT: usize = 128 * 1024;
@@ -45,8 +49,29 @@ pub enum Command {
     Refresh,
     Detach,
     Undo,
+    Layout {
+        selection: Box<LayoutSelection>,
+        destination: String,
+        undo: UndoTime,
+    },
     Select(String),
     New(String),
+    /// An explicit desktop creation with per-device terminal options.
+    /// Never forward these to a remote connection or a local tunnel.
+    NewLocal {
+        label: String,
+        options: Value,
+    },
+    Upload(upload::Request),
+    /// An explicit desktop browse request. A dismissed picker drops its
+    /// receiver, so directory names never enter the shared view or logs.
+    ListDirectory {
+        session: String,
+        block: String,
+        path: String,
+        files: bool,
+        reply: tokio::sync::oneshot::Sender<Result<Value>>,
+    },
     Request {
         session: String,
         method: &'static str,
@@ -108,6 +133,13 @@ pub enum Update {
 pub struct Sender(mpsc::Sender<Command>);
 
 impl Sender {
+    /// A bounded input queue for a workspace worker. Embedded clients can
+    /// drive the same command / update interface without a network listener.
+    pub fn channel() -> (Self, mpsc::Receiver<Command>) {
+        let (tx, rx) = mpsc::channel(128);
+        (Self(tx), rx)
+    }
+
     /// Finish accepted input in order and let a healthy host distinguish
     /// an intentional detach from network loss. A stalled host cannot hold
     /// the UI open indefinitely.
@@ -199,6 +231,12 @@ pub fn split(block: &str, vertical: bool) -> Value {
         "ratio":0.5,"side":"after","focus":true,"layout":{"block":{"flavor":SHELL,"options":{}}}})
 }
 
+enum Startup {
+    Attach,
+    Create(String),
+    Quick,
+}
+
 pub struct Connect {
     pub endpoints: Vec<Endpoint>,
     pub pin: Option<Identity>,
@@ -222,13 +260,32 @@ impl Connect {
         self.start_with(Links::Files, retry, None)
     }
 
+    /// Select the dedicated quick terminal before publishing a board.
+    /// Never expose the bootstrap session to keyboard input or resizes.
+    pub fn start_quick(self) -> (Sender, mpsc::Receiver<Update>) {
+        self.launch(Links::Files, None, Startup::Quick)
+    }
+
     pub(super) fn start_with(
         self,
         links: Links,
         retry: Option<Reconnect>,
         create: Option<String>,
     ) -> (Sender, mpsc::Receiver<Update>) {
-        let (tx, mut rx) = mpsc::channel(128);
+        self.launch(
+            links,
+            retry,
+            create.map_or(Startup::Attach, Startup::Create),
+        )
+    }
+
+    fn launch(
+        self,
+        links: Links,
+        retry: Option<Reconnect>,
+        startup: Startup,
+    ) -> (Sender, mpsc::Receiver<Update>) {
+        let (sender, mut rx) = Sender::channel();
         let (updates, events) = mpsc::channel(32);
         tokio::spawn(async move {
             let retry =
@@ -239,7 +296,7 @@ impl Connect {
                 Ok(mut worker) => {
                     let result = tokio::select! {
                         _ = updates.closed() => Ok(()),
-                        result = worker.run(&mut rx, &updates, create) => result,
+                        result = worker.run(&mut rx, &updates, startup) => result,
                     };
                     worker.streams.abort_all();
                     let Err(error) = result else {
@@ -257,7 +314,7 @@ impl Connect {
                 .send(Update::Disconnected(diagnostic(&error), retry))
                 .await;
         });
-        (Sender(tx), events)
+        (sender, events)
     }
 
     async fn open(
@@ -293,6 +350,7 @@ impl Connect {
             }
         };
         Ok(Worker {
+            index_after: None,
             questions: question::Questions::new(updates.clone()),
             detached: false,
             links,
@@ -361,6 +419,7 @@ fn keymap_request(links: Links) -> Value {
 }
 
 struct Worker {
+    index_after: Option<Instant>,
     questions: question::Questions,
     detached: bool,
     links: Links,
@@ -384,15 +443,36 @@ impl Worker {
         &mut self,
         rx: &mut mpsc::Receiver<Command>,
         out: &mpsc::Sender<Update>,
-        create: Option<String>,
+        startup: Startup,
     ) -> Result<()> {
         // The picker can request a new session on a listed host. Delay
         // the edit until bootstrap has verified that server's identity.
         // Publish only the requested workspace. A retry never repeats it.
-        if let Some(label) = create {
-            self.command(Command::New(label)).await?;
+        match startup {
+            Startup::Attach => (),
+            Startup::Create(label) => {
+                self.command(Command::New(label)).await?;
+            }
+            Startup::Quick => {
+                const NAME: &str = "quick-terminal";
+                let mut matches = self.board.sessions.iter().filter(|s| s.label == NAME);
+                let id = matches.next().map(|s| s.id.clone());
+                if matches.next().is_some() {
+                    return Err(Error::conflict(
+                        "More than one session is named quick-terminal. Rename one before reopening Quick Terminal.",
+                    ));
+                }
+                if let Some(id) = id {
+                    if id != self.board.identity.session {
+                        self.select(&id).await?;
+                    }
+                } else {
+                    self.command(Command::New(NAME.into())).await?;
+                }
+            }
         }
         let mut changed = true;
+        self.schedule_index();
         let mut pending = None;
         let mut activity = Activity::default();
         let mut opening = None;
@@ -400,11 +480,7 @@ impl Worker {
             if changed {
                 activity.sync(&self.board);
             }
-            let text = activity.text(&self.board, Instant::now());
-            if self.board.activity != text {
-                self.board.activity = text.to_owned();
-                changed = true;
-            }
+            changed |= activity.publish(&mut self.board, Instant::now());
             if changed
                 && out
                     .send(Update::State(Box::new(self.board.clone())))
@@ -414,19 +490,25 @@ impl Worker {
                 return Ok(());
             }
             let expiry = activity.deadline();
+            let index_after = self.index_after;
             let step = tokio::select! {
-                _=async {if let Some(at)=expiry { tokio::time::sleep_until(at.into()).await }}, if expiry.is_some()=> Ok(false),
-                reply=self.questions.decision()=>self.reply(reply).await,
-                decision=link::Pending::decision(&mut opening), if opening.is_some()=>self.answer(&mut opening,decision).await,
-                event=self.control.next_event()=>self.event(&event?, &mut activity, &mut opening, out).await,
-                command=queue::receive(rx, &mut pending)=>match command{
-                    None=>return Ok(()),
-                    Some(command)=>self.command(command).await,
+                _ = async { if let Some(at) = index_after { tokio::time::sleep_until(at.into()).await } },
+                    if index_after.is_some() && rx.is_empty() && pending.is_none() => self.index().await,
+                _ = async { if let Some(at) = expiry { tokio::time::sleep_until(at.into()).await } },
+                    if expiry.is_some() => Ok(false),
+                reply = self.questions.decision() => self.reply(reply).await,
+                decision = link::Pending::decision(&mut opening), if opening.is_some() =>
+                    self.answer(&mut opening, decision).await,
+                event = self.control.next_event() =>
+                    self.event(&event?, &mut activity, &mut opening, out).await,
+                command = queue::receive(rx, &mut pending) => match command {
+                    None => return Ok(()),
+                    Some(command) => self.command(command).await,
                 },
-                done=self.streams.join_next(),if !self.streams.is_empty()=>match done {
-                    Some(Ok(Some(sub)))=>self.watch(sub,false).await,
-                    Some(Err(e))=>Err(Error::internal(e.to_string())),
-                    _=>Ok(false),
+                done = self.streams.join_next(), if !self.streams.is_empty() => match done {
+                    Some(Ok(Some(sub))) => self.watch(sub, false).await,
+                    Some(Err(e)) => Err(Error::internal(e.to_string())),
+                    _ => Ok(false),
                 },
             };
             changed = match step {
@@ -443,6 +525,16 @@ impl Worker {
         Ok(())
     }
 
+    async fn new_session(&mut self, label: &str, options: Value) -> Result<bool> {
+        let mut first = window("Shell");
+        first["layout"]["block"]["options"] = options;
+        let p = json!({"label":label.trim(),"initial_windows":[first]});
+        let result = self.control.call("session.create", p).await?;
+        let sid = required(&result, "session_id")?;
+        self.refresh().await?;
+        self.select(sid).await
+    }
+
     async fn command(&mut self, command: Command) -> Result<bool> {
         match command {
             Command::Detach => {
@@ -455,18 +547,59 @@ impl Worker {
                 Ok(true)
             }
             Command::Select(sid) => self.select(&sid).await,
+            Command::Upload(request) => self.upload(request).await,
+            Command::ListDirectory {
+                session,
+                block,
+                path,
+                files,
+                reply,
+            } => {
+                if reply.is_closed() {
+                    return Ok(false);
+                }
+                if self.board.identity.session != session
+                    || !self
+                        .board
+                        .focused()
+                        .is_some_and(|p| p.item.id == block && p.display.is_none())
+                {
+                    let _ = reply.send(Err(Error::conflict("The selected terminal changed.")));
+                    return Ok(false);
+                }
+                let payload = json!({"session_id":session,"block_id":block,
+                    "args":{"path":path,"files":files,"limit":250}});
+                let result = self
+                    .control
+                    .call("com.superlogical.terminal.list_dir", payload)
+                    .await;
+                if let Err(error) = &result
+                    && error.status >= 500
+                {
+                    return Err(error.clone());
+                }
+                let _ = reply.send(result);
+                Ok(false)
+            }
+            Command::Layout {
+                selection,
+                destination,
+                undo,
+            } => self.organize(*selection, &destination, undo).await,
             Command::Undo => {
                 let opened = self.control.call("client.undo_close", json!({})).await?;
                 let sid = required(&opened, "session_id")?;
                 self.refresh().await?;
                 self.select(sid).await
             }
-            Command::New(label) => {
-                let p = json!({"label":label.trim(),"initial_windows":[window("Shell")]});
-                let result = self.control.call("session.create", p).await?;
-                let sid = required(&result, "session_id")?;
-                self.refresh().await?;
-                self.select(sid).await
+            Command::New(label) => self.new_session(&label, json!({})).await,
+            Command::NewLocal { label, options } => {
+                if self.board.local_listener.as_ref() != Some(&self.endpoint) {
+                    return Err(Error::conflict(
+                        "Local terminal settings require a local server.",
+                    ));
+                }
+                self.new_session(&label, options).await
             }
             Command::Request {
                 session,
@@ -498,7 +631,17 @@ impl Worker {
                 {
                     self.questions.action(&mut self.control, payload).await?
                 } else {
-                    self.control.call(method, payload).await?
+                    match self.control.call(method, payload).await {
+                        Err(e)
+                            if method.starts_with("session.mpx_")
+                                && e.code == "method_not_found" =>
+                        {
+                            return Err(Error::conflict(
+                                "This action requires an updated mpx server on the selected host.",
+                            ));
+                        }
+                        reply => reply?,
+                    }
                 };
                 if matches!(method, "client.action" | "client.key")
                     && let Some(actions) =
@@ -623,7 +766,11 @@ impl Worker {
             .control
             .call("session.attach", json!({"session_id":sid}))
             .await?;
-        let next = self.board.with_view(&result["view"])?;
+        self.attached_view(sid, &result["view"]).await
+    }
+
+    async fn attached_view(&mut self, sid: &str, view: &Value) -> Result<bool> {
+        let next = self.board.with_view(view)?;
         if next.identity.session != sid {
             return Err(Error::conflict("selected session changed"));
         }
@@ -641,6 +788,7 @@ impl Worker {
             }
         }
         self.board = next;
+        self.schedule_index();
         Ok(true)
     }
 
@@ -669,7 +817,27 @@ impl Worker {
 
     async fn refresh(&mut self) -> Result<()> {
         self.board
-            .update_sessions(&self.control.call("session.list", json!({})).await?)
+            .update_sessions(&self.control.call("session.list", json!({})).await?)?;
+        self.schedule_index();
+        Ok(())
+    }
+
+    // Coalesce structural events. Publish the active display first and
+    // leave pending input and stream subscriptions ahead of this lookup.
+    fn schedule_index(&mut self) {
+        self.index_after = (self.links == Links::Files && self.board.sessions.len() > 1)
+            .then(|| Instant::now() + std::time::Duration::from_millis(250));
+    }
+
+    async fn index(&mut self) -> Result<bool> {
+        self.index_after = None;
+        let request = json!({"kinds":["window","block"],"prefix":""});
+        match self.control.call("target.complete", request).await {
+            Ok(reply) => self.board.index_targets(&reply),
+            // Older servers may not offer target completion.
+            Err(e) if e.status < 500 => Ok(false),
+            Err(e) => Err(e),
+        }
     }
 
     async fn link_reply(&mut self, id: &str, opened: bool) -> Result<bool> {

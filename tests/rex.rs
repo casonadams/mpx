@@ -1,4 +1,5 @@
 mod rex {
+    mod agents;
     mod cli;
     mod copy;
     mod data;

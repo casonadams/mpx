@@ -31,6 +31,46 @@ use tokio_tungstenite::{
 pub enum Endpoint {
     Local(String),
     Ssh(String),
+    /// Chosen on this device only. Endpoint URIs never include this setting.
+    SshWithAgent(String, AgentSocket),
+}
+
+/// A local OpenSSH agent. Never interpolate this path into ssh_config,
+/// the remote helper's command line or another user's saved endpoint.
+#[derive(Clone, PartialEq, Eq)]
+pub struct AgentSocket(String);
+
+impl std::fmt::Debug for AgentSocket {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AgentSocket(..)")
+    }
+}
+
+impl AgentSocket {
+    pub fn parse(path: &str) -> Result<Self> {
+        if !Path::new(path).is_absolute() || path.len() > 4096 || path.contains(char::is_control) {
+            return Err(Error::bad("Enter the full path to the SSH agent socket."));
+        }
+        Ok(Self(path.to_owned()))
+    }
+
+    /// Use a process-local environment variable so spaces and percent
+    /// signs in a socket name stay literal. OpenSSH handles key selection.
+    pub fn client(&self) -> Command {
+        let mut client = Command::new("ssh");
+        client
+            .arg("-oIdentityAgent=SSH_AUTH_SOCK")
+            .env("SSH_AUTH_SOCK", &self.0);
+        client
+    }
+
+    pub fn apply(&self, endpoints: &mut [Endpoint]) {
+        for ep in endpoints {
+            if let Endpoint::Ssh(uri) | Endpoint::SshWithAgent(uri, _) = ep {
+                *ep = Endpoint::SshWithAgent(std::mem::take(uri), self.clone());
+            }
+        }
+    }
 }
 
 /// A suggested login for this machine. The phone may need a different
@@ -46,6 +86,10 @@ pub fn local_ssh_target() -> String {
 }
 
 impl Endpoint {
+    pub fn is_ssh(&self) -> bool {
+        matches!(self, Self::Ssh(_) | Self::SshWithAgent(..))
+    }
+
     /// A local tunnel can also be a Unix socket. Only share a path which
     /// the connected server confirms is one of its own listeners.
     pub fn is_local_listener(&self, status: &Value) -> bool {
@@ -114,7 +158,7 @@ impl Endpoint {
 
     pub fn uri(&self) -> String {
         match self {
-            Self::Ssh(s) => s.clone(),
+            Self::Ssh(s) | Self::SshWithAgent(s, _) => s.clone(),
             Self::Local(path) if cfg!(windows) => format!("npipe://{path}"),
             Self::Local(path) => format!("unix://{path}"),
         }
@@ -144,10 +188,14 @@ impl Endpoint {
                     _ => error.into(),
                 }
             }),
-            Self::Ssh(address) => {
+            Self::Ssh(address) | Self::SshWithAgent(address, _) => {
                 let args = channel_args(address, autostart, mux)?;
                 let home = mux.map(|(m, _)| m.home.clone()).unwrap_or_default();
-                Transport::ssh(args, home)
+                let agent = match self {
+                    Self::SshWithAgent(_, agent) => Some(agent.clone()),
+                    _ => None,
+                };
+                Transport::ssh(SshLaunch { args, home, agent })
             }
         }
     }
@@ -339,12 +387,18 @@ fn channel_args(uri: &str, autostart: bool, mux: Option<(&Channels, bool)>) -> R
     Ok(args)
 }
 
+struct SshLaunch {
+    args: Vec<String>,
+    home: Arc<AtomicBool>,
+    agent: Option<AgentSocket>,
+}
+
 pub struct Transport {
     pub stream: Box<dyn AsyncStream>,
     // Keep the process alive only as long as this connection.
     child: Option<Child>,
     diagnostics: Option<tokio::task::JoinHandle<&'static str>>,
-    retry: Option<(Vec<String>, Arc<AtomicBool>)>,
+    retry: Option<SshLaunch>,
 }
 
 type Socket = WebSocketStream<Box<dyn AsyncStream>>;
@@ -383,20 +437,24 @@ pub struct Control {
 }
 
 impl Transport {
-    fn ssh(mut args: Vec<String>, home: Arc<AtomicBool>) -> Result<Self> {
+    fn ssh(mut launch: SshLaunch) -> Result<Self> {
         // OpenSSH executes the fixed command in the remote login shell.
         // Probe exactly one alternate executable, only after a failure
         // before HELLO. Never derive a command from stderr or a host label.
-        let alternate = home.load(Ordering::Relaxed);
+        let alternate = launch.home.load(Ordering::Relaxed);
         if alternate {
-            let executable = args
+            let executable = launch
+                .args
                 .iter_mut()
                 .find(|s| *s == "rex")
                 .expect("fixed SSH command");
             *executable = "~/.local/bin/rex".into();
         }
-        let mut child = Command::new("ssh")
-            .args(&args)
+        let mut child = launch
+            .agent
+            .as_ref()
+            .map_or_else(|| Command::new("ssh"), AgentSocket::client)
+            .args(&launch.args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -419,7 +477,7 @@ impl Transport {
             stream: Box::new(stream),
             child: Some(child),
             diagnostics: Some(diagnostics),
-            retry: (!alternate).then_some((args, home)),
+            retry: (!alternate).then_some(launch),
         })
     }
 
@@ -459,14 +517,14 @@ impl Transport {
                                 .and_then(|r| r.ok())
                                 .unwrap_or_else(|| ssh_diagnostic(&[]));
                             if reason == NO_REX
-                                && let Some((args, home)) = self.retry
+                                && let Some(launch) = self.retry
                                 && let Some(child) = &mut self.child
                                 && let Ok(Ok(status)) =
                                     timeout(Duration::from_millis(150), child.wait()).await
                                 && status.code() == Some(127)
                             {
-                                home.store(true, Ordering::Relaxed);
-                                self = Self::ssh(args, home)?;
+                                launch.home.store(true, Ordering::Relaxed);
+                                self = Self::ssh(launch)?;
                                 continue;
                             }
                             return Err(Error::internal(reason));

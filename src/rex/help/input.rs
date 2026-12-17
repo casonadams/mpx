@@ -47,6 +47,8 @@ fn rectangle() -> Value {
 
 fn property(method: &str, key: &str) -> Value {
     match key {
+        "mpx_undo_ms" => json!({"type":"integer","minimum":1,"maximum":60000}),
+        "revision" if method == "session.mpx_close_last" => json!({"type":"integer","minimum":0}),
         "files" if method == "server.apple.grant_file_access" => {
             json!({"type":["null","array"],"items":schema("file_request","path token?")})
         }

@@ -1,4 +1,5 @@
 mod layer;
+mod notice;
 mod widget;
 use crate::{
     controls::*,
@@ -15,31 +16,99 @@ use widget::pane;
 /// A native reference has no ownership of the widget. Read its local
 /// scrollback and OSC 8 destinations only on an explicit user request.
 pub struct Focused {
+    anchor: Signal<Option<usize>>,
+    restart: Signal<u64>,
     id: String,
     generation: u64,
     model: std::rc::Weak<std::cell::RefCell<mpx::rex::workspace::TerminalView>>,
 }
 
 impl Focused {
-    pub fn snapshot(&self, ui: Ui, links: bool) -> Option<String> {
+    fn model(&self, ui: Ui) -> Option<crate::emulator::Model> {
         if ui.generation.get_untracked() != self.generation
             || ui.block().as_deref() != Some(self.id.as_str())
             || !ui.connected()
         {
             return None;
         }
-        use mpx::vt::capture::{CaptureLine, CaptureSpec, capture_text};
-        let model = self.model.upgrade()?;
-        let terminal = model.borrow();
-        if links {
-            return Some(terminal.link_history());
-        }
-        let spec = CaptureSpec {
-            start: Some(CaptureLine::First),
-            ..Default::default()
-        };
-        Some(capture_text(terminal.screen().grid(), &spec))
+        self.model.upgrade()
     }
+
+    pub fn links(&self, ui: Ui) -> Option<String> {
+        Some(self.model(ui)?.borrow().link_history())
+    }
+
+    pub fn previews(&self, ui: Ui) -> Option<String> {
+        let model = self.model(ui)?;
+        let terminal = model.borrow();
+        let viewport = terminal.viewport();
+        let grid = terminal.screen().grid();
+        let live = grid.history_len() + usize::from(viewport.first);
+        let top = self
+            .anchor
+            .get_untracked()
+            .map_or(live, |row| grid.abs_at(row).unwrap_or(0).min(live));
+        let local = ui.board.with_untracked(|b| b.local_listener.is_some());
+        Some(
+            crate::review::preview::targets(grid, top, viewport.rows, viewport.cols, local)
+                .join("\n"),
+        )
+    }
+
+    pub fn paste(&self, ui: Ui, text: &str) -> Option<String> {
+        let model = self.model(ui)?;
+        let modes = model.borrow().screen().modes();
+        let data = mpx::keys::terminal_paste(text, &modes);
+        self.anchor.set(None);
+        String::from_utf8(data).ok()
+    }
+
+    pub fn resume(&self, ui: Ui) {
+        if self.model(ui).is_some() {
+            self.anchor.set(None);
+        }
+    }
+
+    pub fn scroll(&self, ui: Ui, step: Scroll) {
+        let Some(model) = self.model(ui) else { return };
+        let terminal = model.borrow();
+        let viewport = terminal.viewport();
+        let grid = terminal.screen().grid();
+        let bottom = grid.history_len() + usize::from(viewport.first);
+        let height = viewport.lines - bottom;
+        let old = self.anchor.get_untracked();
+        let top = old.map_or(bottom, |row| grid.abs_at(row).unwrap_or(0));
+        let position = match step {
+            Scroll::Top => 0,
+            Scroll::Bottom => bottom,
+            Scroll::Page(false) => top.saturating_sub(height),
+            Scroll::Page(true) => top + height,
+            Scroll::Prompt(forward) => {
+                let mut marks = grid.shell_marks(mpx::vt::grid::ShellMark::Prompt);
+                if forward {
+                    marks.find(|&row| row > top).unwrap_or(bottom)
+                } else {
+                    marks.filter(|&row| row < top).last().unwrap_or(top)
+                }
+            }
+        };
+        let anchor = (position < bottom).then(|| grid.row_at(position));
+        drop(terminal);
+        self.anchor.set(anchor);
+        // A native trackpad scroll can leave the bottom-aligned list
+        // above its end. Reset its position for explicit boundary keys.
+        if matches!(step, Scroll::Bottom | Scroll::Top) {
+            self.restart.update(|n| *n += 1);
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Scroll {
+    Page(bool),
+    Top,
+    Bottom,
+    Prompt(bool),
 }
 
 #[derive(Clone, PartialEq)]
@@ -55,7 +124,7 @@ fn depth(layer: Option<usize>) -> i32 {
 }
 
 pub fn surface(ui: Ui) -> impl IntoElement {
-    let extent = signal((0f32, 0f32));
+    let extent = ui.surface_size;
     let handles = Handles::new(extent.read_only());
     view()
         .on_layout(move |b: &Bounds<Points>| extent.set((b.size.width.0, b.size.height.0)))
@@ -63,7 +132,6 @@ pub fn surface(ui: Ui) -> impl IntoElement {
         .min_h(px(0.))
         .relative()
         .overflow_hidden()
-        .bg(paint(BASE))
         .child(each(
             move || {
                 let generation = ui.generation.get();
@@ -88,10 +156,43 @@ pub fn surface(ui: Ui) -> impl IntoElement {
             move |d, _| divider(ui, d, extent.read_only()),
         ))
         .child(handles.outline())
+        .child(layer::minimized(ui))
+        .child(notice::overlay(ui))
+        .child(when(
+            move || ui.shortcut.with(|s| s.active()) && ui.settings.with(|s| s.terminal.hints),
+            move || key_hint(ui),
+        ))
         .child(when(
             move || ui.board.with(|b| b.panes.is_empty()),
             move || empty(ui),
         ))
+}
+
+fn key_hint(ui: Ui) -> impl IntoElement {
+    view()
+        .absolute()
+        .z_index(1026)
+        .top(px(9.))
+        .left(px(12.))
+        .max_w(relative(0.9))
+        .bg(paint(RAISED))
+        .px(px(11.))
+        .py(px(6.))
+        .rounded(px(7.))
+        .border_1()
+        .border_color(paint(LINE))
+        .pointer_events(nsh_core::PointerEvents::None)
+        .child(
+            text(move || {
+                let chord = ui.shortcut.get();
+                let choices = ui.board.with(|b| b.shortcuts.keys(&chord));
+                let keys = choices.into_iter().take(12).collect::<Vec<_>>().join("   ");
+                format!("{}   →   {keys}", chord.label())
+            })
+            .number_of_lines(1)
+            .text_color(paint(TEXT))
+            .text_size(px(12.)),
+        )
 }
 
 fn divider(
@@ -174,7 +275,7 @@ fn empty(ui: Ui) -> impl IntoElement {
                 } else if minimized().is_some() {
                     "All panes minimized".into()
                 } else if has_session() {
-                    "No open windows".into()
+                    "No open tabs".into()
                 } else {
                     "Open a terminal".into()
                 }
@@ -188,9 +289,9 @@ fn empty(ui: Ui) -> impl IntoElement {
                 if ui.host.get().is_empty() {
                     "Choose Local or a saved host in the sidebar."
                 } else if minimized().is_some() {
-                    "Restore a floating terminal or choose one in Quick switch."
+                    "Restore a floating terminal or choose one in the command palette."
                 } else if has_session() {
-                    "Create a window in this session."
+                    "Create a tab in this session."
                 } else {
                     "Choose a session or start a new one."
                 }
@@ -221,10 +322,7 @@ fn empty(ui: Ui) -> impl IntoElement {
                             })
                             .into_element()
                         } else if has_session() {
-                            button("New window", true, move || {
-                                ui.open(Panel::Ask(WorkspaceDialog::NewWindow))
-                            })
-                            .into_element()
+                            button("New tab", true, move || ui.new_tab()).into_element()
                         } else {
                             button("New session", true, move || {
                                 ui.open(Panel::Ask(WorkspaceDialog::NewSession))

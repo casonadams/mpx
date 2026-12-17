@@ -8,8 +8,14 @@ fn main() -> impl std::process::Termination {
     if std::env::args().nth(1).as_deref() == Some("rex") {
         std::process::exit(mpx::cli::main_entry(std::env::args().collect()));
     }
-    native::run(
-        nsh_core::element::Root::of::<mpx_gui::App>(),
-        !cfg!(target_os = "macos"),
-    )
+    // Only a packaged Mac app can register its main executable at login.
+    // Look up the identity after dispatching headless server commands.
+    #[cfg(target_os = "macos")]
+    let login_item = objc2_foundation::NSBundle::mainBundle()
+        .bundleIdentifier()
+        .as_deref()
+        == Some(objc2_foundation::ns_string!("com.casonadams.mpx"));
+    #[cfg(not(target_os = "macos"))]
+    let login_item = true;
+    native::run(nsh_core::element::Root::of::<mpx_gui::App>(), login_item)
 }

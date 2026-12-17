@@ -34,9 +34,17 @@ impl Default for Pending {
 }
 
 pub fn factory(pending: Pending) -> TerminalEmulatorFactory {
+    scrolling(pending, None)
+}
+
+pub(crate) fn scrolling(
+    pending: Pending,
+    anchor: Option<nsh_core::prelude::Signal<Option<usize>>>,
+) -> TerminalEmulatorFactory {
     TerminalEmulatorFactory::new(move |size, _| {
         pending.model.borrow_mut().fit(size.cols, size.rows);
         Box::new(Surface {
+            anchor,
             pending: pending.clone(),
             title: String::new(),
             bell: false,
@@ -45,18 +53,19 @@ pub fn factory(pending: Pending) -> TerminalEmulatorFactory {
 }
 
 struct Surface {
+    anchor: Option<nsh_core::prelude::Signal<Option<usize>>>,
     pending: Pending,
     title: String,
     bell: bool,
 }
 
-fn color(c: Color, palette: &crate::theme::Palette) -> TerminalColor {
+fn color(c: Color, palette: &crate::theme::TerminalColors) -> TerminalColor {
     let slot = match c {
         Color::Rgb(r, g, b) => return TerminalColor::Rgb(r, g, b),
         Color::Indexed(n) => n,
         named => named.named_slot().unwrap_or(7),
     };
-    match palette.ansi.get(usize::from(slot)) {
+    match palette.slot(slot) {
         Some(rgb) => {
             let [_, r, g, b] = rgb.to_be_bytes();
             TerminalColor::Rgb(r, g, b)
@@ -65,13 +74,16 @@ fn color(c: Color, palette: &crate::theme::Palette) -> TerminalColor {
     }
 }
 
-fn style(cell: CellStyle, palette: &crate::theme::Palette) -> TerminalStyle {
+pub fn style(cell: CellStyle, palette: &crate::theme::TerminalColors) -> TerminalStyle {
     let mut s = TerminalStyle::default();
-    s.fg = cell.fg.map(|c| color(c, palette));
+    s.fg = palette.text(cell).map(|c| color(c, palette)).or_else(|| {
+        let [_, r, g, b] = palette.custom.as_ref()?.foreground.to_be_bytes();
+        Some(TerminalColor::Rgb(r, g, b))
+    });
     s.bg = cell.bg.map(|c| color(c, palette));
-    s.bold = cell.bold;
+    s.bold = palette.rendering.bold && cell.bold;
     s.dim = cell.faint;
-    s.italic = cell.italic;
+    s.italic = palette.rendering.italic && cell.italic;
     s.inverse = cell.reverse;
     s.underline = cell.underline != Underline::None || cell.link.is_some();
     s.hidden = cell.conceal;
@@ -95,7 +107,16 @@ impl TerminalEmulator for Surface {
     }
 
     fn line_count(&self) -> usize {
-        self.pending.model.borrow().viewport().lines
+        let model = self.pending.model.borrow();
+        let viewport = model.viewport();
+        let Some(row) = self.anchor.and_then(|s| s.get()) else {
+            return viewport.lines;
+        };
+        // NSH aligns the list to its end. Pin that end to a logical
+        // row while new output arrives, even as old history is trimmed.
+        let grid = model.screen().grid();
+        let height = viewport.lines - grid.history_len() - usize::from(viewport.first);
+        (grid.abs_at(row).unwrap_or(0) + height).min(viewport.lines)
     }
 
     fn line(&self, index: usize) -> TerminalLine {
@@ -104,26 +125,30 @@ impl TerminalEmulator for Surface {
             return TerminalLine::default();
         };
         let colors = terminal.screen().color_overrides();
-        let palette = crate::theme::current();
-        let mut runs: Vec<TerminalRun> = Vec::new();
-        let mut previous = None;
-        for cell in cells.iter() {
-            if cell.is_wide_spacer() {
-                continue;
+        crate::theme::terminal_colors(|palette| {
+            let mut runs: Vec<TerminalRun> = Vec::new();
+            let mut previous = None;
+            for cell in cells.iter() {
+                if cell.is_wide_spacer() {
+                    continue;
+                }
+                if previous != Some(cell.style) {
+                    previous = Some(cell.style);
+                    let resolved = colors.map_or(cell.style, |c| c.style(cell.style));
+                    runs.push(TerminalRun::new(String::new(), style(resolved, palette)));
+                }
+                if let Some(run) = runs.last_mut() {
+                    cell.push_text(&mut run.text)
+                }
             }
-            if previous != Some(cell.style) {
-                previous = Some(cell.style);
-                let resolved = colors.map_or(cell.style, |c| c.style(cell.style));
-                runs.push(TerminalRun::new(String::new(), style(resolved, palette)));
-            }
-            if let Some(run) = runs.last_mut() {
-                cell.push_text(&mut run.text)
-            }
-        }
-        TerminalLine::new(runs)
+            TerminalLine::new(runs)
+        })
     }
 
     fn cursor(&self) -> Option<TerminalCursor> {
+        if self.anchor.is_some_and(|s| s.get().is_some()) {
+            return None;
+        }
         let terminal = self.pending.model.borrow();
         let c = terminal.screen().grid().cursor;
         terminal.viewport().cursor(c.x as u16, c.y as u16)?;

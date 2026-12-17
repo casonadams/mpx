@@ -174,6 +174,32 @@ fn forms_refuse_empty_names_and_never_redirect_on_a_new_attachment() {
 }
 
 #[test]
+fn context_menu_on_an_inactive_window_is_pinned_and_never_falls_back_to_the_selected_one() {
+    use mpx::rex::workspace::Dialog;
+    let mut b = app().board().clone();
+    b.windows.push(Item {
+        id: "window:B".into(),
+        label: "editor".into(),
+    });
+    let rename = Dialog::RenameWindow.bind_window(&b, "window:B").unwrap();
+    let close = Dialog::CloseWindow.bind_window(&b, "window:B").unwrap();
+    assert!(
+        matches!(rename.submit(&b,"next").unwrap(),Command::Request{method:"session.set_window_label",payload,..} if payload["window_id"]=="window:B")
+    );
+    assert!(
+        matches!(close.submit(&b,"").unwrap(),Command::Request{method:"session.close_window",payload,..} if payload["window_id"]=="window:B")
+    );
+    assert!(Dialog::ClosePane.bind_window(&b, "window:B").is_err());
+    assert!(Dialog::CloseWindow.bind_window(&b, "missing").is_err());
+    let mut switched = b.clone();
+    switched.active = "window:B".into();
+    assert!(close.submit(&switched, "").is_err());
+    b.windows.pop();
+    assert!(close.submit(&b, "").is_err());
+    assert!(rename.submit(&b, "oops").is_err());
+}
+
+#[test]
 fn stale_relative_commands_are_not_applied_to_a_displaced_split() {
     use mpx::rex::workspace::palette::Action;
     let a = app();

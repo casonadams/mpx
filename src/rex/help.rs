@@ -98,7 +98,7 @@ const METHODS: &[(&str, &str, &str)] = &[
     ),
     (
         "session.destroy",
-        "session_id undoable?",
+        "session_id undoable? mpx_undo_ms?",
         "End the session and its processes.",
     ),
     (
@@ -207,6 +207,16 @@ const METHODS: &[(&str, &str, &str)] = &[
         "Place a tree next to a block or split.",
     ),
     (
+        "session.mpx_break_pane",
+        "session_id window_id block_id",
+        "Move a running block from this window into a new focused window (mpx extension).",
+    ),
+    (
+        "session.mpx_close_last",
+        "session_id window_id revision block_id? undoable? mpx_undo_ms?",
+        "Close the session only if it still contains exactly the reviewed final window or block (mpx extension).",
+    ),
+    (
         "session.detach_block",
         "session_id block_id",
         "Remove a running block from its layout.",
@@ -223,7 +233,7 @@ const METHODS: &[(&str, &str, &str)] = &[
     ),
     (
         "session.close_window",
-        "session_id window_id? undoable?",
+        "session_id window_id? undoable? mpx_undo_ms?",
         "Close a window and its blocks.",
     ),
     (
@@ -298,7 +308,7 @@ const METHODS: &[(&str, &str, &str)] = &[
     ),
     (
         "block.close",
-        "session_id block_id? window_id? keep_last? undoable?",
+        "session_id block_id? window_id? keep_last? undoable? mpx_undo_ms?",
         "Close a block.",
     ),
     (

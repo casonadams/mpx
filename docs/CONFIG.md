@@ -348,8 +348,37 @@ Use `MPX_REX_SERVER` for the default workspace endpoint. `mpx hosts` stores devi
 
 ## Desktop preferences
 
-Use [Terminal font](REX.md#change-the-desktop-terminal-font) to save the family and size on this device. The app stores them in `desktop/font.json` under the mpx state directory. To locate that directory, check `MPX_STATE_DIR`, then `$XDG_STATE_HOME/mpx`. The usual fallback is `~/.local/state/mpx` on macOS and Linux or `%LOCALAPPDATA%\mpx\state` on Windows.
+Open [Settings](DESKTOP.md#themes-and-panes) with `Cmd-,` on Mac or `Ctrl-Shift-,` on Linux and Windows. Preferences live under `desktop/` in the mpx state directory. Check `MPX_STATE_DIR`, then `$XDG_STATE_HOME/mpx`. The usual fallback is `~/.local/state/mpx` on macOS and Linux or `%LOCALAPPDATA%\mpx\state` on Windows.
 
-[Themes & panes](DESKTOP.md#themes-and-panes) saves `theme`, `cursor`, `auto_balance`, `focus_follows_mouse` and `dim_inactive` in `desktop/appearance.json`. The defaults are `graphite`, `block`, `true`, `false` and `false`. The other themes are `system`, `paper`, `midnight`, `dusk` and `contrast`. Other cursor choices are `bar` and `underline`.
+| File | Settings |
+| --- | --- |
+| `font.json` | [Terminal family and size](REX.md#change-the-desktop-terminal-font) plus an optional ordered `fallbacks` list. The default is system monospace at 14 pt. |
+| `appearance.json` | `all_hosts`, `theme`, light and dark `variants`, `cursor`, `auto_balance`, `focus_follows_mouse`, `dim_inactive` and the `interface`, `terminal` and `notifications` groups. |
+| `startup.json` | [Local terminal and SSH settings](DESKTOP.md#local-terminals-and-ssh-agents) on macOS and Linux. `folder` sets the new session directory, `command` sets the local executable and its arguments, and `agent_socket` selects an SSH agent. Empty strings restore the defaults. |
+| `themes.json` | Up to 64 [custom themes](DESKTOP.md#edit-a-theme), including Ghostty or iTerm color values. mpx ignores commands and includes. The input limit is 256 KiB per file. |
+| `shortcuts.json` | Device-local overrides keyed by the command names in **Shortcuts**. A saved chord replaces the defaults for the command. An empty string removes the binding. Resetting removes the override. |
+| `tray.json` | `start_hidden` and `global_shortcut` start off. `quick_host`, `quick_shortcut`, `quick_window` and `keep_quick_open` control [Quick Terminal](DESKTOP.md#quick-terminal). **Start at Login** is stored by the operating system. |
 
-**Start in Menu Bar** or **Start in Tray** saves `start_hidden` in `desktop/tray.json`. The same file stores `global_shortcut` for the [global workspace shortcut](DESKTOP.md#bring-the-workspace-forward). Both default to `false`. **Start at Login** is a separate operating system setting. Unreadable preference files fall back to defaults. These files stay on the viewing device.
+[Integrations](REX.md#local-agents) reviews changes to local guides and agent startup hooks. The guide stores the session naming choice. These files belong to the local account and are separate from the mpx state directory. Changing `MPX_STATE_DIR` leaves their locations unchanged.
+
+System appearance uses Daylight in light mode and Graphite in dark mode. Pick separate palettes in **Themes**. Paper, Midnight, Dusk and High contrast are also available. A saved explicit theme remains selected after upgrade. The initial cursor is `block`. Alternatives are `bar` and `underline`. New profiles balance panes on a split or close and dim inactive panes. Hover focus is off. Saved choices take precedence.
+
+**Change session** starts on the current host. Set `all_hosts` to `true` to check saved servers whenever you open it. This can start SSH connections.
+
+**Interface** controls tab position, sidebar width, working directory labels, pane density and padding, header and toolbar visibility, focus styling and gestures.
+
+- On Mac, `glass` enables a [native backdrop](DESKTOP.md#window-materials-and-motion) and `transparency` adjusts the tint from 0 to 70 percent. Classic is the default. Set `quick.custom` to give Quick Terminal its own `toolbar`, `compact`, `glass` and `transparency`.
+- `motion` accepts `snappy` (default), `natural` or `off`. Set `fade_border` to `false` for instant focus changes. Reduce Motion pauses both effects.
+- `fill_tabs` gives tabs equal widths. `sidebar_icons` accepts 0–3 icons and `strip_icons` accepts 0–5. `numbered_tabs` gives tab numbers priority.
+- `icon_color` accepts `always`, `active_panes`, `active_tabs` or `never`. `shell_icon` uses `default`, `theme` or `accent`. `tint` extends the terminal palette to the interface.
+- `close_session` defaults to `false`. Enable it to [end a session on the last desktop close](DESKTOP.md#closing-the-last-tab). `undo_time` accepts `off`, `15s`, `30s` or `minute` (default).
+
+**Terminal** controls line spacing, colors, cursor shape, blink, copy on select, prefix hints and Mac Option behavior. Choose `custom` for `blink` to use `blink_ms` between 100 and 2000 milliseconds. The last interval is kept when choosing another speed. `prefer_generated` gives generated titles priority over terminal titles. `recent_paths` suggests up to six recent insertions for the current host. The list stays in memory in each window.
+
+**Notifications** filters reports and tab activity. `position` defaults to `top_right`. Choose `top` or `bottom` with `_left`, `_center` or `_right`. `attention` and the Mac options `badge`, `sounds`, `system`, `terminal` and `previews` start off. `volume` defaults to 50 percent. Use **Settings → Notifications** to grant permission for [program activity or terminal messages](DESKTOP.md#background-alerts) in Notification Center. Enabling previews can reveal message text on the lock screen.
+
+In `tray.json`, `quick_window.edge` accepts `free` (default), `top`, `right`, `bottom` or `left`. A pinned window uses the active display unless `primary` is true. Its `width` and `height` are percentages of usable space, each from 20 to 100. The defaults are 75 and 45.
+
+Startup paths must be absolute. Keep passwords and tokens out of the startup command. The desktop stores it as plain text. A custom agent socket applies to new SSH connections from this app. It leaves the system configuration and existing connections unchanged.
+
+Use the [shortcut editor](KEYBINDINGS.md#native-desktop) to check collisions. A connected server’s keymap takes priority. Shortcut changes here leave the server, TUI and other clients alone. Use **General** or the [tray](DESKTOP.md#start-at-login) for startup and the global workspace shortcut. Use **General → Reload settings** after editing fonts, appearance, startup defaults, themes or shortcuts on disk. The desktop checks shortcut conflicts before applying the changes to open windows. Unreadable preference files fall back to defaults at startup.

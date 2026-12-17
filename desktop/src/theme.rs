@@ -7,8 +7,22 @@ use nsh_core::{
 };
 use serde::{Deserialize, Serialize};
 
-mod dialog;
-pub(crate) use dialog::dialog;
+pub(crate) mod dialog;
+mod interface;
+mod rendering;
+mod terminal;
+pub(crate) use rendering::readable;
+pub use rendering::{Fill, Rendering};
+mod import;
+pub(crate) use dialog::{Page, dialog};
+pub use import::Imported;
+pub(crate) use import::Library;
+pub use import::TerminalColors;
+pub(crate) use interface::{
+    Corner, Highlight, IconColor, Interface, Layout, Motion, ShellIcon, SidebarGesture, Visibility,
+};
+pub use terminal::Blink;
+pub(crate) use terminal::Terminal;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -20,6 +34,9 @@ pub enum Theme {
     Midnight,
     Dusk,
     Contrast,
+    Daylight,
+    CustomLight(u32),
+    CustomDark(u32),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,28 +62,168 @@ impl Cursor {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum NoticePosition {
+    TopLeft,
+    TopCenter,
+    #[default]
+    TopRight,
+    BottomLeft,
+    BottomCenter,
+    BottomRight,
+}
+
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Notifications {
+    pub attention: bool,
+    pub system: bool,
+    pub terminal: bool,
+    pub previews: bool,
+    pub badge: bool,
+    pub sounds: bool,
+    pub volume: u8,
+    pub position: NoticePosition,
+    pub priority: bool,
+    pub tab_activity: bool,
+    pub include_idle: bool,
+    pub reports: bool,
+    pub working: bool,
+    pub blocked: bool,
+    pub error: bool,
+    pub done: bool,
+}
+
+impl Default for Notifications {
+    fn default() -> Self {
+        Self {
+            attention: false,
+            system: false,
+            terminal: false,
+            previews: false,
+            badge: false,
+            sounds: false,
+            volume: 50,
+            position: NoticePosition::default(),
+            priority: true,
+            tab_activity: true,
+            include_idle: false,
+            reports: true,
+            working: true,
+            blocked: true,
+            error: true,
+            done: true,
+        }
+    }
+}
+
+impl Notifications {
+    pub fn enabled(self, p: mpx::rex::workspace::Progress) -> bool {
+        use mpx::rex::workspace::Progress::*;
+        match p {
+            Working => self.working,
+            Blocked | Paused => self.blocked,
+            Error => self.error,
+            Done => self.done,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Settings {
     pub theme: Theme,
+    #[serde(skip_serializing_if = "is_default")]
+    pub variants: Variants,
+    #[serde(skip_serializing_if = "is_default")]
+    pub interface: Interface,
+    #[serde(skip_serializing_if = "is_default")]
+    pub notifications: Notifications,
+    #[serde(skip_serializing_if = "is_default")]
+    pub terminal: Terminal,
     pub cursor: Cursor,
     pub auto_balance: bool,
     pub focus_follows_mouse: bool,
     pub dim_inactive: bool,
+    #[serde(skip_serializing_if = "is_default")]
+    pub all_hosts: bool,
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            theme: Theme::default(),
+            theme: Theme::System,
+            variants: Variants::default(),
+            interface: Interface::default(),
+            notifications: Notifications::default(),
+            terminal: Terminal::default(),
             cursor: Cursor::default(),
             auto_balance: true,
             focus_follows_mouse: false,
-            dim_inactive: false,
+            dim_inactive: true,
+            all_hosts: false,
         }
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Variants {
+    light: Theme,
+    dark: Theme,
+    extend_light: bool,
+    extend_dark: bool,
+}
+
+impl Default for Variants {
+    fn default() -> Self {
+        Self {
+            light: Theme::Daylight,
+            dark: Theme::Graphite,
+            extend_light: true,
+            extend_dark: true,
+        }
+    }
+}
+
+impl Settings {
+    pub fn read(path: &std::path::Path) -> Self {
+        let mut saved: Self = preferences::read(path).unwrap_or_default();
+        // Older files only stored one explicit theme. Switching to the
+        // other appearance and back must still restore that preference.
+        saved.select(saved.theme);
+        saved
+    }
+
+    fn select(&mut self, theme: Theme) {
+        self.theme = theme;
+        match theme {
+            Theme::System => (),
+            _ if theme.light() => self.variants.light = theme,
+            _ => self.variants.dark = theme,
+        }
+    }
+    fn variant(self, dark: bool) -> Theme {
+        if dark {
+            match self.variants.dark {
+                Theme::System => Theme::Graphite,
+                theme if theme.light() => Theme::Graphite,
+                theme => theme,
+            }
+        } else if self.variants.light.light() {
+            self.variants.light
+        } else {
+            Theme::Daylight
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
 pub struct Palette {
     pub base: u32,
     pub sidebar: u32,
@@ -172,12 +329,31 @@ const CONTRAST: Palette = Palette {
     ],
 };
 
+const DAYLIGHT: Palette = Palette {
+    base: 0xffffff,
+    sidebar: 0xf5f5f7,
+    raised: 0xffffff,
+    active: 0xd9e9ff,
+    text: 0x222327,
+    accent: 0x0759c6,
+    muted: 0x5c6068,
+    hover: 0xe8e9ed,
+    line: 0xd7d8de,
+    ..PAPER
+};
+
 impl Theme {
+    fn light(self) -> bool {
+        matches!(self, Self::Paper | Self::Daylight | Self::CustomLight(_))
+    }
+
     pub fn palette(self, dark: bool) -> &'static Palette {
         match self {
-            Self::System if !dark => &PAPER,
+            Self::System if !dark => &DAYLIGHT,
             Self::System | Self::Graphite => &GRAPHITE,
-            Self::Paper => &PAPER,
+            Self::Paper | Self::CustomLight(_) => &PAPER,
+            Self::CustomDark(_) => &GRAPHITE,
+            Self::Daylight => &DAYLIGHT,
             Self::Midnight => &MIDNIGHT,
             Self::Dusk => &DUSK,
             Self::Contrast => &CONTRAST,
@@ -185,20 +361,58 @@ impl Theme {
     }
 }
 
-pub(crate) fn current() -> &'static Palette {
-    global::<Theme>().get().palette(dark())
+impl Default for Palette {
+    fn default() -> Self {
+        GRAPHITE
+    }
 }
 
-pub(crate) fn watch(settings: Signal<Settings>) {
-    let selected = computed(move || settings.with(|s| s.theme));
+pub(crate) fn current() -> Palette {
+    global::<Palette>().get()
+}
+
+pub(crate) fn terminal_colors<T>(read: impl FnOnce(&TerminalColors) -> T) -> T {
+    global::<TerminalColors>().with(read)
+}
+
+pub(crate) fn watch(settings: Signal<Settings>, library: Signal<Library>) {
+    let mode = computed(move || settings.with(|s| s.theme));
     effect(move || {
-        let name = selected.get();
-        global::<Theme>().set(name);
-        set_color_scheme(match name {
+        set_color_scheme(match mode.get() {
             Theme::System => Appearance::System,
-            Theme::Paper => Appearance::Light,
+            theme if theme.light() => Appearance::Light,
             _ => Appearance::Dark,
         });
+    });
+    let selected = computed(move || {
+        settings.with(|s| {
+            let theme = if s.theme == Theme::System {
+                s.variant(dark())
+            } else {
+                s.theme
+            };
+            (
+                theme,
+                if theme.light() {
+                    s.variants.extend_light
+                } else {
+                    s.variants.extend_dark
+                },
+                s.terminal.rendering,
+            )
+        })
+    });
+    effect(move || {
+        let (theme, extended, rendering) = selected.get();
+        let custom = library.with(|l| l.get(theme).cloned());
+        let colors = TerminalColors {
+            theme,
+            custom,
+            extended,
+            rendering,
+        };
+        global::<Palette>().set(colors.interface(settings.with(|s| s.interface.tint)));
+        global::<TerminalColors>().set(colors);
     });
     // Supply the same defaults to NSH's text inputs, selection and inverse
     // video. Reading the palette here also tracks the system appearance.
@@ -207,8 +421,8 @@ pub(crate) fn watch(settings: Signal<Settings>) {
         let p = current();
         let mut tokens = original.clone();
         for (key, color) in [
-            ("background", p.base),
-            ("foreground", p.text),
+            ("background", terminal_colors(|colors| colors.background())),
+            ("foreground", terminal_colors(|colors| colors.foreground())),
             ("muted-foreground", p.muted),
             ("border", p.line),
             ("primary", p.accent),
@@ -220,6 +434,17 @@ pub(crate) fn watch(settings: Signal<Settings>) {
     });
 }
 
+pub(crate) fn switch_mode(ui: Ui) {
+    let current_dark = dark();
+    change(ui, |s| {
+        let light = match s.theme {
+            Theme::System => !current_dark,
+            theme => theme.light(),
+        };
+        s.theme = s.variant(light);
+    });
+}
+
 pub(crate) fn change(ui: Ui, edit: impl FnOnce(&mut Settings)) {
     let mut next = ui.settings.get_untracked();
     edit(&mut next);
@@ -228,7 +453,7 @@ pub(crate) fn change(ui: Ui, edit: impl FnOnce(&mut Settings)) {
         .with(|o| preferences::save(&o.font_path.with_file_name("appearance.json"), &next))
     {
         ui.error.set(format!(
-            "Changed for this window only. Could not save appearance ({err})."
+            "Changed for this run only. Could not save appearance ({err})."
         ));
     }
     ui.settings.set(next);

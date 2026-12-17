@@ -8,13 +8,13 @@ use nsh_core::{
     prelude::*,
 };
 
-pub fn line_height(size: u16) -> f32 {
-    f32::from(size) + 5.
+pub fn line_height(size: u16, extra: u8) -> f32 {
+    f32::from(size) + f32::from(extra.min(16))
 }
 
 /// Mirror NSH Terminal's measurement and keep the result with the grid
 /// from this layout pass, including while a replacement widget mounts.
-pub fn cell_size(family: &str, size: u16) -> (f32, f32) {
+pub fn cell_size(family: &str, size: u16, extra: u8) -> (f32, f32) {
     let f = f32::from(size);
     let families = nsh_core::css_font_families(family);
     let css = format!(
@@ -26,13 +26,96 @@ pub fn cell_size(family: &str, size: u16) -> (f32, f32) {
         }
     );
     let cw = measure_text(&css, "0000000000") / 10.;
-    (cw.0, line_height(size))
+    (cw.0, line_height(size, extra))
 }
 
 #[derive(Clone, Copy, PartialEq, Default)]
 pub struct Metrics {
     pub cells: (u32, u32),
     pub cell: (f32, f32),
+}
+
+/// Turn the native stream of fractional deltas into a single intent.
+/// Zoom itself is a toggle, so sending each delta would flicker and undo it.
+#[derive(Default)]
+pub struct Pinch {
+    distance: f32,
+    sent: bool,
+}
+
+impl Pinch {
+    pub fn step(&mut self, event: &PinchEvent) -> Option<bool> {
+        if event.phase == nsh_core::PinchPhase::Start {
+            *self = Self::default();
+        }
+        self.distance += event.delta.0;
+        let fire = !self.sent && self.distance.abs() >= 0.16;
+        self.sent |= fire;
+        let intent = fire.then_some(self.distance > 0.);
+        if event.phase == nsh_core::PinchPhase::End {
+            *self = Self::default();
+        }
+        intent
+    }
+}
+
+#[derive(Default)]
+pub struct Swipe {
+    last: Option<std::time::Instant>,
+    distance: f32,
+    sent: bool,
+}
+
+impl Swipe {
+    pub fn handle(&mut self, ui: crate::state::Ui, event: &WheelEvent) {
+        use crate::{
+            state::Panel,
+            theme::{Layout, SidebarGesture},
+        };
+        let interface = ui.settings.with_untracked(|s| s.interface);
+        let modifiers = Modifiers {
+            alt: interface.sidebar_gesture == SidebarGesture::OptionSwipe,
+            ..Default::default()
+        };
+        if !event.delta.precise()
+            || event.modifiers != modifiers
+            || ui.panel.get_untracked() != Panel::None
+            || ui.filtering.get_untracked()
+            || !interface.gestures
+            || interface.sidebar_gesture == SidebarGesture::Off
+        {
+            *self = Self::default();
+            return;
+        }
+        let side = untracked(|| ui.side());
+        let delta = event.delta.points(px(1.));
+        // Leave the top strip's horizontal wheel entirely to the tab list.
+        if (side == Layout::Top && event.page_position.y.0 < 44.)
+            || delta.x.0.abs() <= delta.y.0.abs() * 2.5
+        {
+            return;
+        }
+        let now = std::time::Instant::now();
+        if self
+            .last
+            .is_none_or(|t| now.duration_since(t).as_millis() > 180)
+        {
+            *self = Self::default();
+        }
+        self.last = Some(now);
+        self.distance += delta.x.0;
+        if !self.sent && self.distance.abs() >= 90. {
+            self.sent = true;
+            let right = ui
+                .settings
+                .with_untracked(|s| s.interface.layout == Layout::Right);
+            let show = (self.distance < 0.) != right;
+            let visible = side != Layout::Top || ui.activity.get_untracked();
+            if show != visible {
+                ui.toggle_sidebar();
+            }
+        }
+    }
 }
 
 pub fn overlay(
@@ -116,6 +199,13 @@ pub fn overlay(
         .on_layout(move |b: &Bounds<Points>| height.set(b.size.height.0))
         .on_press_down(move |p: &PressEvent| {
             report(p.position, Kind::Down(MouseButton::Left), p.modifiers)
+        })
+        // A tap may deliver Press without a separate MouseUp. Own the tap
+        // here (the ancestor only focuses) and release the button once.
+        .on_press(move |p: &PressEvent| {
+            if pressed.replace(false) {
+                report(p.position, Kind::Up(MouseButton::Left), p.modifiers);
+            }
         })
         // NSH ends its press gesture as soon as a drag is recognized.
         // Only the button release (or leaving this pane) ends our drag.

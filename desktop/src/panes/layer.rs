@@ -130,3 +130,77 @@ impl Handles {
         )
     }
 }
+
+/// Keep minimized layers available without mounting a terminal or
+/// changing the size of the tiled layout under them.
+pub(super) fn minimized(ui: Ui) -> impl IntoElement {
+    use crate::controls::{LINE, RAISED, TEXT};
+    use crate::theme::Corner::*;
+    let minimized = computed(move || {
+        ui.board.with(|b| {
+            b.layers
+                .iter()
+                .filter(|l| l.minimized)
+                .cloned()
+                .collect::<Vec<_>>()
+        })
+    });
+    when(
+        move || !minimized.with(Vec::is_empty),
+        move || {
+            dynamic(move || {
+                let corner = ui.settings.with(|s| s.interface.minimized);
+                let row = view().absolute().z_index(1025).h(px(30.)).w(move || {
+                    px((minimized.with(Vec::len) as f32 * 135.)
+                        .min((ui.surface_size.get().0 - 20.).max(0.)))
+                });
+                let row = match corner {
+                    TopLeft | BottomLeft => row.left(px(10.)),
+                    TopRight | BottomRight => row.right(px(10.)),
+                };
+                let row = match corner {
+                    TopLeft | TopRight => row.top(px(9.)),
+                    BottomLeft | BottomRight => row.bottom(px(9.)),
+                };
+                row.child(scroll().horizontal().flex_1().child(
+                    view().flex_row().gap(px(5.)).child(each(
+                        move || minimized.get(),
+                        |l: &Layer| l.id.clone(),
+                        move |layer, _| {
+                            view()
+                                .h(px(30.))
+                                .w(px(130.))
+                                .rounded(px(9.))
+                                .bg(paint(RAISED))
+                                .label(move || format!("Restore {}", layer.get().label))
+                                .flex_row()
+                                .items_center()
+                                .gap(px(6.))
+                                .px(px(9.))
+                                .border_1()
+                                .border_color(paint(LINE))
+                                .hover(|s| s.bg(paint(HOVER)))
+                                .cursor_pointer()
+                                .child(icon("Restore", ACCENT, 14.))
+                                .child(
+                                    text(move || layer.get().label)
+                                        .flex_1()
+                                        .text_color(paint(TEXT))
+                                        .text_size(px(12.))
+                                        .number_of_lines(1),
+                                )
+                                .on_press(move || {
+                                    let id = layer.get_untracked().id;
+                                    if ui.board.with_untracked(|b| {
+                                        b.layers.iter().any(|l| l.id == id && l.minimized)
+                                    }) {
+                                        ui.submit(Edit::Restore(&id))
+                                    }
+                                })
+                        },
+                    )),
+                ))
+            })
+        },
+    )
+}

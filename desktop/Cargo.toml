@@ -24,6 +24,8 @@ required-features = ["portable"]
 fontdb = "0.24"
 mpx = { path = ".." }
 nsh-core = "=0.8.1"
+plist = "1.10"
+regex = "1"
 nsh-base = { version = "=0.8.1", default-features = false, features = ["term"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -36,7 +38,7 @@ nsh-platform-linux = { version = "=0.8.1", default-features = false, features = 
 
 [target.'cfg(target_os = "macos")'.dependencies]
 nsh-platform-macos = { version = "=0.8.1", default-features = false, features = ["term", "svg"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSDictionary", "NSString", "NSUserDefaults", "NSValue"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSDictionary", "NSString", "NSUserDefaults", "NSValue"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 nsh-platform-windows = { version = "=0.8.1", default-features = false, features = ["term", "svg"] }

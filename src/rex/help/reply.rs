@@ -63,6 +63,7 @@ fn fields(method: &str) -> &'static str {
         "session.disown_block" | "session.list_blocks" | "session.own_block" => "blocks*",
         "session.float_block" => "layer_id* revision",
         "session.move_block" => "created_split_id* removed_split_id?* revision",
+        "session.mpx_break_pane" => "window_id* revision",
         "session.new_block" => "block_id* revision",
         "session.new_layer" => "layer_id* block_ids* revision",
         "session.new_split" => "anchor_id* block_ids* split_ids* revision",

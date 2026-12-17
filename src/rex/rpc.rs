@@ -192,7 +192,8 @@ impl Host {
             "help.all" => Ok(self.help()),
             "block_creator.list" => Ok(self.creators()),
             "mpx.sessions" => self.endpoints().await,
-            "session.destroy" => self.destroy_session(c, p).await,
+            "session.destroy" => self.destroy_session(c, p, false).await,
+            "session.mpx_close_last" => self.destroy_session(c, p, true).await,
             "session.transfer_window" => self.transfer_window(c, p).await,
             "client.undo_close" => self.undo(c, p).await,
             "block.close" | "session.close_window" => self.close_layout(c, p, method).await,
@@ -327,6 +328,7 @@ impl Host {
             _ if method.starts_with("com.superlogical.terminal.") => {
                 return self.terminal(c, s, method, p).await;
             }
+            "session.mpx_break_pane" => s.break_pane(p, self.opts.limits).await,
             "session.float_block"
             | "session.set_layer_state"
             | "session.close_layer"

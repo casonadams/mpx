@@ -364,3 +364,195 @@ async fn a_phone_split_with_the_default_ratio_unzooms_even_without_moving_focus(
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn breaking_a_split_preserves_the_process_and_rejects_a_stale_source_tab() {
+    timeout(LIMIT, async {
+        let dir = temp();
+        let server = Server::start(dir.path(), false).await;
+        let mut c = server.control().await;
+        let (sid, wid, left) = create(&mut c).await;
+        let session = json!({"session_id":sid});
+        c.call("session.attach", session.clone()).await.unwrap();
+        let split = c
+            .call(
+                "session.new_split",
+                json!({
+                    "session_id":sid,"anchor_id":left,"direction":"horizontal",
+                    "side":"after","layout":cat(),"focus":true
+                }),
+            )
+            .await
+            .unwrap();
+        let right = split["block_ids"][0].as_str().unwrap();
+        let pid = child_pid(&mut c, &sid, right).await;
+        let mut source = json!({"session_id":sid,"window_id":wid,"block_id":right});
+        let moved = c
+            .call("session.mpx_break_pane", source.clone())
+            .await
+            .unwrap();
+        assert_ne!(moved["window_id"], wid);
+        assert_eq!(child_pid(&mut c, &sid, right).await, pid);
+        assert_eq!(
+            c.call("session.mpx_break_pane", source.clone())
+                .await
+                .unwrap_err()
+                .status,
+            409
+        );
+        source["window_id"] = moved["window_id"].clone();
+        assert_eq!(
+            c.call("session.mpx_break_pane", source)
+                .await
+                .unwrap_err()
+                .status,
+            409
+        );
+        let view = c.call("session.view", session).await.unwrap();
+        assert_eq!(view["active_window_id"], moved["window_id"]);
+        assert_eq!(view["windows"].as_array().unwrap().len(), 2);
+        assert_eq!(view["windows"][0]["layers"][0]["layout"]["block_id"], left);
+        assert_eq!(view["windows"][1]["layers"][0]["layout"]["block_id"], right);
+        c.close().await;
+        server.finish().await;
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn a_new_split_prevents_a_reviewed_last_pane_close_and_an_over_limit_move() {
+    timeout(LIMIT, async {
+        let dir = temp();
+        let server = Server::limited(
+            dir.path(),
+            false,
+            rex::Limits {
+                windows: 1,
+                ..Default::default()
+            },
+        )
+        .await;
+        let mut c = server.control().await;
+        let (sid, wid, left) = create(&mut c).await;
+        let session = json!({"session_id":sid});
+        let initial = c.call("session.attach", session.clone()).await.unwrap();
+        let mut reviewed = json!({
+            "session_id":sid, "window_id":wid, "block_id":left,
+            "revision":initial["view"]["revision"], "undoable":true
+        });
+        c.call(
+            "session.new_split",
+            json!({
+                "session_id":sid, "anchor_id":left, "direction":"horizontal",
+                "side":"after", "layout":cat(), "focus":false
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            c.call("session.mpx_close_last", reviewed.clone())
+                .await
+                .unwrap_err()
+                .status,
+            409
+        );
+        let next = c.call("session.view", session.clone()).await.unwrap();
+        reviewed["revision"] = next["revision"].clone();
+        assert_eq!(
+            c.call("session.mpx_close_last", reviewed.clone())
+                .await
+                .unwrap_err()
+                .status,
+            409
+        );
+        assert_eq!(
+            c.call("session.mpx_break_pane", reviewed)
+                .await
+                .unwrap_err()
+                .status,
+            409
+        );
+        let after = c.call("session.view", session).await.unwrap();
+        assert_eq!(after["windows"], next["windows"]);
+        c.close().await;
+        server.finish().await;
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn a_short_undo_deadline_expires_before_an_earlier_longer_one() {
+    timeout(LIMIT, async {
+        let dir = temp();
+        let server = Server::start(dir.path(), false).await;
+        let mut c = server.control().await;
+        let (sid, wid, left) = create(&mut c).await;
+        let session = json!({"session_id":sid});
+        c.call("session.attach", session.clone()).await.unwrap();
+        let split = c
+            .call(
+                "session.new_split",
+                json!({
+                    "session_id":sid, "anchor_id":left, "direction":"vertical",
+                    "side":"after", "layout":cat(), "focus":true
+                }),
+            )
+            .await
+            .unwrap();
+        let moved = &split["block_ids"][0];
+        let mut close = json!({"session_id":sid, "block_id":moved, "undoable":true});
+        for bad in [0, 60_001] {
+            close["mpx_undo_ms"] = json!(bad);
+            assert_eq!(
+                c.call("block.close", close.clone())
+                    .await
+                    .unwrap_err()
+                    .status,
+                400
+            );
+        }
+        close["mpx_undo_ms"] = json!(30_000);
+        c.call("block.close", close).await.unwrap();
+        let second = c
+            .call(
+                "session.new_window",
+                json!({"session_id":sid, "layout":cat()}),
+            )
+            .await
+            .unwrap();
+        c.call(
+            "session.close_window",
+            json!({
+                "session_id":sid, "window_id":second["window_id"],
+                "undoable":true, "mpx_undo_ms":20
+            }),
+        )
+        .await
+        .unwrap();
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        let restored = c.call("client.undo_close", json!({})).await.unwrap();
+        assert_eq!(restored["window_id"], wid);
+        let after = c.call("session.view", session).await.unwrap();
+        assert_eq!(after["windows"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            after["windows"][0]["layers"][0]["blocks"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        assert_eq!(
+            c.call("client.undo_close", json!({}))
+                .await
+                .unwrap_err()
+                .status,
+            404
+        );
+        c.close().await;
+        server.finish().await;
+    })
+    .await
+    .unwrap();
+}

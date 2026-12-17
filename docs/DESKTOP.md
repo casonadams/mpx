@@ -1,13 +1,81 @@
 # mpx desktop
 
-Launch `mpx gui` or open **mpx.app**. Click anywhere in a terminal to focus the pane. Typing, zoom and the active outline follow it. Use **Quick switch** to find a host, session, tab, pane or command. [Desktop shortcuts](KEYBINDINGS.md#native-desktop) list the keys for each platform.
+Open **mpx.app** or run `mpx gui`. Click a pane to focus it. The highlighted edge and the dimensions in the toolbar follow the focused terminal. A **tab** in the desktop app is a **window** in the CLI.
+
+![mpx with Vim, a build and Git status in one tab](desktop.png)
+
+## Switch, jump or run a command
+
+| I want to… | macOS | Linux and Windows | What opens |
+| --- | --- | --- | --- |
+| Change sessions or hosts | Cmd-K | Ctrl-Shift-K | [Session picker](session-picker.png) |
+| Reach a specific tab or pane | Cmd-P | Ctrl-Shift-O | Go to Anything |
+| Run an action such as **Split below** | Cmd-Shift-P | Ctrl-Shift-P | Command palette |
+| Change the app’s behavior | `Cmd-,` | `Ctrl-Shift-,` | [Settings](settings.png) |
+
+**Change session** shows the current server’s sessions and saved hosts. Type to filter, then use the arrows and Return or a displayed number shortcut. Select **New session** to reuse your search as the proposed name. **All hosts** checks your saved servers on demand. To group sessions from all saved hosts every time you open the picker, enable **Show sessions from all hosts** in **Settings → Remote Hosts**. This sends SSH requests when you open the picker. Press Esc to cancel. [SSH setup](REX.md#connect-the-rex-mobile-app-over-ssh) explains how to open the same session on your phone.
+
+**Go to Anything** searches the connected server. If it publishes a target index, you can jump directly to a pane in another session. The sidebar can filter by tab or pane name as well. Changing the tab position or dragging the sidebar edge keeps your terminal streams open.
+
+Use **Collapse session**, **Expand session** or **Collapse other sessions** to organize the sidebar. Filtering briefly reveals matches inside collapsed sessions. In **Settings → Remote Hosts**, use **Disconnect** to leave a server running and keep the profile. **Reconnect** checks its identity and returns to the selected session if it is still available.
+
+## Local terminals and SSH agents
+
+On macOS and Linux, **Settings → Terminal → New Sessions** sets the starting folder for sessions you create on **Local**. Enter an absolute path and choose **Save local defaults**. A new tab or split keeps its usual directory behavior.
+
+Under **Shell**, set the startup program for local sessions, tabs, splits and floating terminals you create in the workspace. For example, `/bin/zsh -l` launches a login shell. Use the full path to the program and quote arguments containing spaces. mpx passes arguments directly, without expanding variables or wildcards. **Use server defaults** clears both fields. Existing programs, remote sessions and the dedicated Quick Terminal session keep their own startup behavior.
+
+**Settings → Remote Hosts → SSH agent** uses your system SSH settings by default. To choose an agent, enter its absolute socket path, choose **Save SSH agent**, then reconnect. Host searches also use this choice. **Use system SSH settings** removes the override. mpx keeps agent forwarding off.
+
+## Work in two windows
+
+Use **File → New Window** on Mac (`Cmd-Shift-N`) or choose **New Window** in the tray. Linux and Windows use `Ctrl-Alt-Shift-N`. The new window uses the original launch destination. Use **Change session** to choose a different session or host there. Windows share fonts, themes, shortcuts and saved hosts. Each keeps its own connection, dialog and navigation history. Changes to the same server session, such as a split, still appear on all attached devices.
+
+To give an existing tab its own window, choose **Move tab to new window**. Confirm the move to open a separate session on the same host. This keeps your programs running and lets each window select tabs independently. The destination must be able to connect to the same server and session. If the transfer fails after the host creates a destination, an empty session may remain.
+
+Close a window with `Cmd-Shift-W` on Mac or the system close control. **Open Workspace** in the tray returns to the last active window. It opens a fresh viewer after you close the last one.
+
+## Browse a directory on the connected host
+
+Open **Go to Directory** (`Cmd-Shift-G` outside Find) or **Insert Path** (`Ctrl-Cmd-I`). Enter a path or click **Browse** to list the focused terminal’s current directory. You can start with `~` or a relative path. **Home** and **Parent** navigate the host’s folders. Use the arrows and Return or click a row. A large folder can show a partial list. Type a path directly if your host does not support browsing.
+
+- **Open tab** creates a new tab with that working directory. A manually entered path must be absolute.
+- **Insert** pastes one shell-quoted path into the current terminal. You decide when to press Return.
+- A local server also offers the system picker through **Choose…**. To send a file to another computer, see [file transfers](REX.md#open-a-link-in-an-app).
+
+**Settings → Terminal → Show recently used paths** remembers successful insertions for each host in the current window. The path picker shows up to six matches. Turning the setting off clears the list.
+
+## Insert files from this device
+
+Choose **Insert File** from the command palette or the pane menu, or drop local files on a terminal. Check the destination, names and sizes, then choose **Upload and insert**. The host pastes the quoted paths together after the batch completes. Press Return yourself when ready.
+
+Each batch can include 1 to 256 regular files up to 1 TiB each. Folders and symbolic links are rejected. Closing the review before confirmation sends nothing. Canceling during a transfer can leave uploaded files on the host. Use `mpx cp` for directory trees. See [file transfers](REX.md#open-a-link-in-an-app) for server settings.
+
+## Organize a workspace
+
+- When the host reports the foreground program, headers and the sidebar can show its directory. Hover the shortened path for the full location. Turn off **Show working directories** in **Interface** to hide them.
+- Use the pane header to split, float, zoom or close that pane. Right-click its header for more actions. Right-click a tab to rename, mute or close it. A close asks for confirmation.
+- **Move pane to tab** lists existing tabs in this session. **Move pane to new tab** keeps the running process and focuses it in its new tab. It requires an updated mpx server. **Move tab to session** lists other sessions on this host. You can also move a tab to the previous or next session in order.
+- **Close other panes** includes floating, minimized and zoom-hidden siblings. **Close other tabs** acts in the current session. Review the count before confirming. A change to the targets stops the operation. You can reopen completed closes individually if Undo Close is enabled.
+- On Mac, `Cmd-Return` puts the new pane beside a wide terminal or below a tall one. `Cmd-Shift-Return` zooms and restores. The [desktop shortcuts](KEYBINDINGS.md#native-desktop) also cover directional splits and moving panes.
+- Drag a floating layer by its move handle and resize from its lower right corner. Restore minimized panes from the corner you chose in **Interface**.
+- Open **Activity** to see program reports from the connected session. Select an entry to jump to the corresponding pane. A muted tab hides its activity badge. Use **Mark tab unread** as a reminder until you return.
+- On Mac, use `Cmd-Y` for **Quick Look**. Select a web link or absolute local file path from the visible terminal. Return shows the destination. Click **Preview** to ask macOS to preview it. A web preview may contact the site. Paths from SSH sessions stay on the remote host.
+- Use **Find in scrollback** to step through matches. **Copy Mode** supports keyboard selection, motions and searches. Both keep the text still while the program continues to run. Close the overlay to see the latest output.
+
+### Closing the last tab
+
+**Settings → Interface → Closing tabs** keeps the session open by default. Choose **Close session** to end it when you close the last tab or its final pane from this desktop. The confirmation identifies this choice. A new split or tab in the meantime cancels a stale session close. Exiting a shell or moving a tab to another session leaves the original session available.
+
+**Undo Close** keeps closed programs running for one minute by default. Set 15 seconds, 30 seconds or **Off** to shorten the period or make closes permanent. On Mac, use `Cmd-Shift-T` to reopen while still connected. The shorter timers and checked last-tab close require an updated mpx server.
 
 ## Start at login
 
-On a Mac, open **mpx.app** from the [workspace archive](INSTALL.md#native-desktop-and-ssh-server) for the native login item. To build the same bundle from a checkout with NSH 0.8.1 installed, run the following command.
+On a Mac, open **mpx.app** from the [workspace archive](INSTALL.md#native-desktop-and-ssh-server) for the native login item. To build a locally signed bundle from this checkout, use Python 3 and the macOS command line tools.
 
 ```sh
-nsh package desktop --target macos --out target/desktop
+cargo build --release --locked --manifest-path desktop/Cargo.toml --bin mpx-gui
+python3 desktop/package-macos.py desktop/target/release/mpx-gui
 ```
 
 Keep the app bundle in a stable location such as Applications. The source build puts it in `target/desktop/mpx.app`. On Linux and Windows, launch `mpx-gui` from the workspace archive. The [portable build](INSTALL.md#native-desktop-and-ssh-server) supports tray controls with `mpx gui`. Use the desktop launcher for OS login registration.
@@ -22,40 +90,86 @@ Both switches start off. Login starts the app in your user session. It does not 
 
 Turn on **Global Shortcut** in the tray to use Ctrl-Cmd-M on macOS or Ctrl-Alt-M on Linux and Windows. Press it in another app to bring mpx forward. Press it again in the focused workspace to hide the window without detaching. The shortcut also reopens a closed workspace while mpx is in the tray. It starts off. If the desktop refuses the shortcut, check whether another app is using the same combination.
 
+### Quick Terminal
+
+Choose **Quick Terminal** from the tray or **Toggle Quick Terminal** from the command palette. This opens a floating terminal over your other windows. It uses a session named `quick-terminal` on the chosen host, creating it on first use. Closing the viewer leaves the session available. Hiding it keeps the viewer attached.
+
+In **Settings → Interface → Quick Terminal**, choose **Local** or a saved SSH host, record an optional global shortcut and decide whether to hide the window when it loses focus. The shortcut is off by default. Press it again to hide the focused terminal. Under **Quick Terminal window**, choose a free window or pin it to a screen edge, set the width and height as percentages and pick the primary or last workspace display. Position changes apply the next time you show the window. Host changes take effect when you close and reopen the window. **Open Workspace** always returns to a regular workspace.
+
+Under **Quick Terminal appearance**, choose **Custom** for a separate toolbar and pane density. On Mac you can also choose a material and transparency. Choose **Match workspace** to use the main window’s settings again.
+
 ### Manage the server
 
-The menu always controls the **local** mpx server, even if you are viewing an SSH host. It shows the server version and session count. The icon's status circle is filled while the server is running. Choose **Start Local Server** if needed. On macOS or Linux, **Copy Rex SSH Address** gives you the full address for [Rex on iOS](REX.md#connect-the-rex-mobile-app-over-ssh).
+Open **Settings → Server** or click the tray icon to check the **local** mpx server, even while viewing an SSH host. Both show its version and session count. Choose **Manage Local Server…** in the tray to go straight to this page, even with all windows closed. Settings also shows whether the server and desktop API versions match. The icon's status circle is filled while the server is running. Choose **Start Local Server** if needed. On macOS or Linux, **Copy Rex SSH Address** gives you the full address for [Rex on iOS](REX.md#connect-the-rex-mobile-app-over-ssh).
 
 | Action | What happens |
 | --- | --- |
 | Close the window | The viewer detaches. The tray and the server remain available. |
 | Open Workspace | Bring the existing window forward or open a fresh viewer. |
 | Quit mpx | Exit the desktop and remove its icon. The separate server keeps running. |
-| Stop Local Server | Confirm the session count in the submenu. **This disconnects all clients and ends the server's running sessions.** If the server or count changed, refresh first. |
+| Stop Local Server | Review the session names in Settings or confirm the count in the tray. **This disconnects all clients and ends running sessions.** |
+| Restart Local Server | Review the sessions in Settings. **All clients disconnect and running programs end.** The desktop waits for the old server to finish saving and starts a replacement. |
+
+**Restart Local Server** appears on updated, detached mpx servers using the default launch options. A different state directory, changed session list or replaced server cancels the request. For a service, custom launch options or an older server, use the original startup method. After a restart, choose **Local** to reconnect. The server can restore saved layouts, but programs may start in fresh shells.
 
 ## Themes and panes
 
-Open **Themes & panes** from the sidebar or command palette. Changes apply immediately and stay [on this device](CONFIG.md#desktop-preferences). Pick Graphite, Paper, Midnight, Dusk or High contrast. System switches between Graphite and Paper with the operating system. The colors apply to the workspace, default terminal text, background and 16 ANSI colors. A running program can still set its own colors and override the block, bar or underline cursor. Use [Terminal font](REX.md#change-the-desktop-terminal-font) to preview a family or size.
+[Settings](settings.png) apply to this device, including when you view an SSH session. Search inside Settings or type the setting name in the command palette. Most controls take effect immediately. The font picker, shortcut editor and theme editor let you review changes before saving. See [desktop preferences](CONFIG.md#desktop-preferences) for file locations.
+
+| Page | What you can change |
+| --- | --- |
+| General | Set launch behavior and the global shortcut. Copy the app version or settings folder path and reload desktop settings. |
+| Integrations | Check for [local coding agents](REX.md#local-agents), review guides and startup hooks, and let agents name sessions. |
+| Notifications | Group reports by priority or session. Pick tab indicators, message position and background alerts. |
+| Server | [Start or stop the local server](#manage-the-server), refresh its status and copy its Rex SSH address on Mac or Linux. |
+| Interface | Choose System, Light or Dark. Place tabs on the left, right or top. Set tab width and icons, closing behavior, toolbar and header visibility, labels, density, padding, mouse focus, borders, opacity, gestures, Quick Terminal and the corner for minimized panes. |
+| Themes | Pick separate light and dark palettes, tint the interface or import Ghostty and iTerm colors. System uses Daylight and Graphite initially. |
+| Terminal | Choose the [font](REX.md#change-the-desktop-terminal-font), fallback families, line spacing, cursor shape, blink, contrast, selection, keyboard, recent paths, generated titles and [local startup defaults](#local-terminals-and-ssh-agents). |
+| Shortcuts | Filter commands, record a replacement, remove a binding or reset to defaults. The connected host’s bindings take precedence. |
+| Remote Hosts | Manage saved endpoints, disconnect, reconnect, choose session discovery and the SSH agent, and copy the local server’s phone address. |
+
+### Edit a theme
+
+![The theme editor with a live terminal preview and the green swatch selected](theme-editor.png)
+
+Choose **Settings → Themes → New theme…** to start with the active palette. Name the theme and choose a color for the text, background, cursor, selection or any of the 16 ANSI colors. Drag in the color picker or type six hexadecimal digits. **Reset color** restores just that color. Turn **Live preview** off to freeze the sample while making changes. Turn it back on to compare.
+
+**Save theme** applies the palette to this device. **Cancel** discards the draft. Click the pencil beside a custom theme to rename it, change its colors or **Save a copy**. A lighter text color than the background makes it a dark theme. The editor keeps additional imported colors in slots 16 through 255.
+
+In **Themes**, select **Import theme…**, choose a color file and review its preview. Only color values are imported. Programs can still request their own colors and cursor shape. Use the palette and cursor overrides in **Terminal** to control those requests. Choose **Blink → Custom** to adjust the interval in 50 ms steps. Copy Mode uses the theme’s selection color and adjusts text contrast automatically.
+
+### Window materials and motion
+
+In **Settings → Interface**, **Classic** uses solid backgrounds. On Mac choose **Glass** to use a native window material and a translucent selected tab. Adjust **Window transparency** to change how much of the desktop shows through. Program colors and floating terminals can cover this background. The text stays at its own opacity.
+
+Choose **Snappy**, **Natural** or **Off** under **Animation** for sidebar changes, splits, closes and zoom. Disable **Animate active pane highlight** for an immediate focus border. The system’s Reduce Motion setting pauses the effects without changing your preferences.
+
+### Background alerts
+
+Use **Show activity by session** or **Show activity by priority** in the palette. The **Notifications** page controls which states appear and where in-app messages appear. Alerts are off by default. Turn on **Request attention in the background** to ask the system to draw attention to a background window. On Mac, you can enable a Dock badge and sounds with adjustable volume.
+
+In **mpx.app**, open **Settings → Notifications → System Notifications** to opt in to local Mac banners. The first time you enable a source, macOS may ask for permission.
+
+- **Show system notifications** covers blocked, paused, failed and finished programs while mpx is in the background.
+- **Terminal notifications** covers OSC 9 and OSC 777 messages from programs in an attached tab. A bell stays in the workspace.
+- **Show message previews** includes the message body, which can appear on your lock screen. It starts off. A program on an SSH host can supply this text.
+
+Click a banner to return to its pane while the window remains attached. mpx keeps the most recent banner for each source and suppresses rapid repeats. These controls work without Apple push.
+
+The tray’s **View Activity** item takes you to a reporting pane. Blocked, paused, failed and completed work can contribute to the count. A tab visible in either window counts as seen. A muted tab stays quiet.
+
+### Focus and resizing
 
 - **Balance panes on split and close** is on by default. When a client opens or closes a pane in the tab you have open, the desktop resizes the affected dividers. Three columns get thirds. A column split into rows still occupies one column. Manually sized dividers retain their ratios. Choose **Balance panes** from the palette to reset a layout, including dragged dividers, in the active layer.
 - **Focus follows mouse** lets you switch by hovering. With it off, click inside the terminal or on its title. Use the palette's **Use mouse for local selection** when Vim or another program has claimed the mouse.
-- **Dim inactive panes** makes the focused pane stand out. Its colored border also indicates focus.
+- **Dim inactive panes** is on for new profiles. It makes the focused pane stand out. Its colored border also indicates focus.
 
 Divider positions are shared with the other clients. The number of rows and columns a program sees is a separate setting. If another device owns the size, use **Fit terminal to this device** from the palette. The desktop fits whole text rows between the pane edges, so a partial scrollback line cannot show above Vim. On macOS, holding a letter repeats it at the system keyboard rate inside mpx. The app registers this preference only for its own process.
 
 ## Rex feature comparison
 
-This comparison covers common desktop tasks in the [Rex Mac settings](https://www.superlogical.com/rex/docs/reference/mac-settings) and [Mac actions](https://www.superlogical.com/rex/docs/reference/mac-actions). See the [Rex iOS actions](https://www.superlogical.com/rex/docs/reference/ios-actions) for phone controls.
+The Mac interface follows the [Rex action reference](https://www.superlogical.com/rex/docs/reference/mac-actions) and [Rex settings](https://www.superlogical.com/rex/docs/reference/mac-settings) for everyday workspace interactions. The [phone controls](https://www.superlogical.com/rex/docs/reference/ios-actions) belong to Rex on iOS.
 
-| Task | Available in mpx | Remaining differences |
-| --- | --- | --- |
-| Manage sessions | Local and SSH hosts, session search, tabs, splits, zoom, movable floating terminals, undo close and a global workspace shortcut | Rex also offers a separate drop-down Quick Terminal with its own host and position. |
-| Customize panes | Automatic balance, divider dragging, active outline, click or hover focus and optional dimming | Inactive opacity and outline styling use fixed values. |
-| Set terminal appearance | Font picker, size shortcuts, six theme choices and three cursor shapes | Custom theme import, independent light and dark presets and blink controls are still open. |
-| Select and navigate | Scrollback search, copy a result, native selection, mouse reporting, and Ctrl-J / Ctrl-K in pickers | Copy on selection and configurable gestures are still open. |
-| Connect and manage a server | Local status, start, confirmed stop, login item, SSH address and device profiles | Use SSH for the phone. The tray has no device pairing or Tailscale manager. |
-| Work with files | `mpx cp`, confirmed file downloads and reviewed links | A graphical remote file browser would complement the command-line transfer tools. |
+mpx uses the system SSH client. Tailscale management, device pairing, cloud sign-in, Apple push and port-forwarding blocks are outside the desktop scope. The desktop handles attached-session reports and local notifications. Use [Integrations](REX.md#local-agents) to review agent setup on this computer. In-app updates, custom app icons, cursor shaders and advanced font shaping are unavailable.
 
-For frequent terminal work, useful next additions are an opt-in copy-on-selection setting and custom theme import. These can stay local to the desktop without changing how SSH clients connect.
-
-The mpx desktop uses the mpx terminal model and NSH's native UI. Rex on the phone draws the phone's display. Server processing, buffering, SSH and device rendering all contribute to perceived input latency.
+The desktop uses the mpx terminal model and NSH’s native UI. Rex on the phone draws the phone’s display. Server processing, buffering, SSH and device rendering all contribute to perceived input latency.

@@ -24,6 +24,7 @@ pub enum Edit<'a> {
     FocusWindow(&'a str),
     FocusPane(&'a str),
     Swap(&'a str, &'a str),
+    BreakPane(&'a str, &'a str),
     MoveWindow(&'a str, Option<&'a str>),
     NextWindow,
     PreviousWindow,
@@ -158,6 +159,10 @@ impl Edit<'_> {
                 "session.swap_blocks",
                 json!({"block_id":id,"other_block_id":other}),
             ),
+            BreakPane(window, block) => (
+                "session.mpx_break_pane",
+                json!({"window_id":window,"block_id":block}),
+            ),
             MoveWindow(id, before) => {
                 let mut p = json!({"window_id":id});
                 if let Some(before) = before {
@@ -217,7 +222,7 @@ impl Connect {
             && resume.is_none()
             && (label.eq_ignore_ascii_case("local")
                 || label.contains("://")
-                || endpoints.iter().all(|ep| matches!(ep, Endpoint::Ssh(_))));
+                || endpoints.iter().all(Endpoint::is_ssh));
         Self {
             endpoints,
             pin: resume.filter(|id| !id.instance.is_empty()).cloned(),
@@ -274,6 +279,7 @@ pub fn client_actions() -> serde_json::Value {
     json!([
         {"name":"pane.split","kind":"client","title":"Split pane","args":{"type":"object","properties":{"direction":{"type":"string","enum":["left","right","up","down"]}}}},
         {"name":"pane.zoom","kind":"client","title":"Toggle zoom"},
+        {"name":"pane.move_to_new_tab","kind":"client","title":"Move pane to new tab"},
         {"name":"pane.focus","kind":"client","title":"Focus pane"},
         {"name":"client.tab.new","kind":"client","title":"New window"},
         {"name":"client.tab.next","kind":"client","title":"Next window"},
@@ -321,6 +327,7 @@ impl super::Board {
                 return Ok(request);
             }
             "pane.zoom" => Edit::Zoom(block()?),
+            "pane.move_to_new_tab" => Edit::BreakPane(&self.active, block()?),
             "pane.focus" => match args["direction"].as_str() {
                 Some(direction @ ("left" | "right" | "up" | "down")) => Edit::Direction(direction),
                 Some(_) => return Err(Error::bad("invalid focus direction")),

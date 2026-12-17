@@ -27,25 +27,25 @@ The first command builds `target/release/mpx` and `target/release/rex`. Omit `--
 ./target/release/mpx gui -s dev
 ```
 
-For a standalone macOS app, install the NSH 0.8.1 CLI and run `nsh package desktop --target macos --out target/desktop` from the repository root. Open `target/desktop/mpx.app` to start the desktop. It can start a local server even when the CLI is absent. Use the [NSH packaging guide](https://nsh.dev/docs/packaging/) for signing and other platform formats. The package icon is the project's `www/favicon.svg` compiled with `resvg --width 1024 www/favicon.svg desktop/icon.png`.
+For a standalone macOS app, run `python3 desktop/package-macos.py target/release/mpx-gui` after the build above. Open `target/desktop/mpx.app` to start the desktop. This ad hoc signed bundle starts server subprocesses without opening a window. It can start a local server even when the CLI is absent. The package icon is the project's `www/favicon.svg` compiled with `resvg --width 1024 www/favicon.svg desktop/icon.png`.
 
 Run `cargo test --locked --manifest-path desktop/Cargo.toml --tests` to exercise the NSH app without opening a window. The tests use temporary profile stores. For a check with a real window, open a session, split it and choose **Smaller text** or **Larger text** in the palette. The size reported by `stty size` should follow the window and font when the desktop owns the pane. The same session should still be available after you close the app.
 
-The [desktop preview](desktop.png) shows Vim and the output from `cargo test --test source` in two panes.
+The [desktop preview](desktop.png) shows Vim, a build and Git status in three panes.
 
-The desktop and terminal clients share the workspace model, connection handling, keymap, command palette and VT screen. NSH draws native windows and terminal widgets. The TUI uses mpx's [incremental renderer](BENCHMARKS.md#why-the-terminal-has-its-own-renderer).
+The desktop and terminal clients share the workspace model, connections, server keymap and VT screen. The desktop has its own shortcuts, session picker and command palette. NSH draws native windows and terminal widgets. The TUI uses mpx's [incremental renderer](BENCHMARKS.md#why-the-terminal-has-its-own-renderer).
 
 For one executable, run `mise run portable` or `cargo build --locked --release --manifest-path desktop/Cargo.toml --features portable --bin mpx`. Run `./desktop/target/release/mpx gui` to open it. Keep the default CLI for headless hosts. See [desktop controls and Rex feature coverage](DESKTOP.md) for system startup, colors, keyboard repeat and split behavior.
 
 On macOS and Linux, `mpx tui` lets a local server draw a single focused pane and handle unbound printable ASCII keys when both processes run the same mpx executable. The TUI takes over for shortcuts, paste and overlays. Other viewers keep working through their own terminal streams. Desktop and SSH connections always use the regular protocol. To keep drawing and input entirely in your TUI, run `MPX_DAEMON_RENDER=0 mpx tui -s dev`.
 
-Press `Ctrl-Space` in `mpx tui`, `Cmd-P` in the macOS app, or `Ctrl-Shift-P` in the Linux and Windows apps. Type **Rename pane** or **Split below** and press Enter. If your terminal captures Ctrl-Space, use Ctrl-b `:palette`. See [keys and mouse controls](KEYBINDINGS.md#shared-workspace-controls).
+Press `Ctrl-Space` in `mpx tui`, `Cmd-Shift-P` in the macOS app, or `Ctrl-Shift-P` on Linux and Windows. On Mac, `Cmd-K` changes hosts or sessions and `Cmd-P` opens **Go to Anything** for tabs, panes and sessions. Type **Rename pane** or **Split below** and press Enter. If your terminal captures Ctrl-Space, use Ctrl-b `:palette`. See [keys and mouse controls](KEYBINDINGS.md#shared-workspace-controls).
 
 ## Change the desktop terminal font
 
-Open **Terminal font** in the sidebar, or choose **Change terminal font** from the palette. Search installed monospaced families and click one or use ↑ and ↓. Check the preview, adjust the size from 9 to 32 pt, then press Enter or **Apply**. Esc cancels the preview. **Reset** followed by **Apply** restores system monospace at 14 pt.
+Open **Settings → Terminal → Change font**, click **Terminal font** in the sidebar, or choose **Change terminal font** from the palette. Search installed monospaced families and click one or use ↑ and ↓. Check the preview, adjust the size from 9 to 32 pt, then press Enter or **Apply**. Esc cancels the preview. **Reset** followed by **Apply** restores system monospace at 14 pt.
 
-The font applies to every terminal pane in this window, including SSH panes. The desktop saves the family and size in [desktop preferences](CONFIG.md#desktop-preferences) for the next launch. **Smaller text**, **Larger text** and the [size shortcuts](KEYBINDINGS.md#native-desktop) also save the size. Other devices keep their own fonts.
+The font applies to every terminal pane in this window, including SSH panes. The desktop saves the family, size and any **Fallback fonts** in [desktop preferences](CONFIG.md#desktop-preferences) for the next launch. **Smaller text**, **Larger text** and the [size shortcuts](KEYBINDINGS.md#native-desktop) also save the size. Other devices keep their own fonts.
 
 ## Connect the Rex mobile app over SSH
 
@@ -136,7 +136,7 @@ The workspace build's `rex tui` and `rex gui` commands work the same way. When t
 
 Both clients search saved hosts on demand, up to four at once. They read session lists without starting servers, attaching to sessions or requesting terminal streams. An explicit connection can proceed even while all four checks are waiting. Editing or forgetting the active host leaves the client at host selection. The sessions keep running.
 
-On the desktop choose **Find sessions on all hosts** from the command palette or the magnifier beside **Hosts**. The active host appears first. Type words from the host and session names to narrow the first 100 matches. Enter connects to the highlighted result. Esc cancels the remaining checks. A renamed session keeps its ID. If the server or session was replaced, search again and select the new result.
+On the desktop open **Change session → All hosts**, or choose **Find sessions on all hosts** from the command palette. The active host appears first. Type words from the host and session names to narrow the first 100 matches. Enter connects to the highlighted result. Esc cancels the remaining checks. A renamed session keeps its ID. If the server or session was replaced, search again and select the new result.
 
 In the TUI use Ctrl-b `s` to search. Hosts marked **available** have answered the read-only check. Press Enter on a session to attach, or `n` to create one on that host. The connection verifies the host and server instance again before selecting or creating a session. Esc closes the picker and cancels unfinished checks.
 
@@ -252,7 +252,21 @@ From a terminal on the host, use `rex open report.txt` to offer a file to the de
 
 With a terminal focused, choose **Save a copy…** and select a new file in the native Save dialog. The source comes from the server. Your chosen destination stays on this device. The desktop never opens the file or replaces an existing copy. The desktop allows up to 64 MiB and nine seconds for the request including confirmation. For longer transfers or directories use `mpx cp`. A link printed to the terminal cannot trigger a file download.
 
+To send files in the other direction, use [Insert File](DESKTOP.md#insert-files-from-this-device) on the desktop. Review the host and the list of regular files first. The client uses `com.superlogical.terminal.upload_begin` on the attached server, then inserts the quoted paths after the last file succeeds. It leaves Return to you. The server's `--no-fs` option blocks uploads. Use `mpx cp` to transfer directories.
+
+## Desktop server compatibility
+
+**Move pane to new tab** and **Close session** on the last desktop close require a server with `session.mpx_break_pane` and `session.mpx_close_last` respectively. Older servers can reject these actions. The desktop keeps the original program in place if the server lacks pane moves. A last-close request identifies the tab, optional pane and layout revision so that a concurrent split can cancel it.
+
+An undoable close lasts one minute by default. An updated mpx server accepts `mpx_undo_ms` from 1 to 60,000 on undoable closes. The desktop sends this extension for the shorter timers. See [Closing the last tab](DESKTOP.md#closing-the-last-tab).
+
+A detached server started with the default options advertises `mpx_desktop_restart` in `server.status`. The [desktop restart](DESKTOP.md#manage-the-server) checks the saved host identity and the reviewed session list before stopping the server. The desktop launches a replacement with its own environment. Servers with custom launch flags and socket-activated services keep their original startup method.
+
 ## Local agents
+
+Open **Settings → Integrations** and choose **Check for agents**. This checks the local account, even while you are connected over SSH. Review the selection and choose **Preview setup** or **Preview removal**. For setup, **Let agents name sessions** can keep the previous choice, turn suggestions on or turn them off.
+
+Review the affected paths, then choose **Cancel** or **Apply changes**. The desktop preserves guides from other installations. If a file changes while you review it, refresh the list and preview the changes again. Restart the selected agents after applying.
 
 `mpx skill show` prints a guide to inspecting and controlling sessions. `mpx skill status --json` lists the account’s agent integrations. To preview a change, use `mpx skill setup --agent codex --dry-run`. Remove `--dry-run` to install. `mpx skill remove --agent codex` removes the mpx-managed guide and startup hook. Use `--project` for the current repository. These commands work on this machine even when your last workspace was remote.
 

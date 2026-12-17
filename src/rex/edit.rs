@@ -207,6 +207,32 @@ impl Session {
         Ok(result)
     }
 
+    /// Move the live process into its own focused window in one layout edit.
+    /// Do not detach first. A stale target or a window limit must leave the
+    /// original split intact, including the pane's stream and ownership.
+    pub(super) async fn break_pane(&mut self, p: &Value, limits: super::Limits) -> Result<Value> {
+        let source = required(p, "window_id")?;
+        let block = self.block(required(p, "block_id")?)?;
+        if self.window_id(block) != Some(source) {
+            return Err(Error::conflict("The selected pane moved to another tab."));
+        }
+        if self.pane_count(source) < 2 {
+            return Err(Error::conflict("The pane is already in its own tab."));
+        }
+        limits.check(0, self.windows().len() + 1, 1, 0)?;
+        let edit = LayoutEdit {
+            layout: LayoutNode::leaf(block.target()),
+            panes: Vec::new(),
+            placement: LayoutPlacement::Window {
+                label: block.label.clone(),
+            },
+            focus: true,
+        };
+        let tree = self.client.edit_layout(edit).await?;
+        self.apply(tree, Vec::new())?;
+        Ok(json!({"window_id": self.active_window_id(), "revision": self.ids.revision}))
+    }
+
     async fn move_block(&mut self, p: &Value, detach: bool) -> Result<Value> {
         let target = self.block(required(p, "block_id")?)?.target();
         let placement = if detach {

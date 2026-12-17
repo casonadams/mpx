@@ -3,11 +3,21 @@
 use super::{Error, Result, required};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+mod catalog;
+pub use catalog::Overview;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Item {
     pub id: String,
     pub label: String,
+}
+
+/// Navigation metadata includes inactive tabs, zoomed-out siblings and
+/// minimized layers. Merely listing them must never subscribe or resize.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Location {
+    pub window: String,
+    pub item: Item,
 }
 
 /// A reconnect is never a new selection, even across a server restart.
@@ -77,7 +87,13 @@ pub struct Divider {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Board {
+    /// Read-only navigation hints. Only the selected view authorizes edits.
+    pub catalog: std::sync::Arc<std::collections::BTreeMap<String, Overview>>,
     pub activity: String,
+    pub notice: Option<super::Notice>,
+    pub foreground: std::collections::BTreeMap<String, super::Foreground>,
+    pub reports: std::collections::BTreeMap<String, super::Report>,
+    pub locations: Vec<Location>,
     pub shortcuts: std::sync::Arc<super::Shortcuts>,
     pub identity: Identity,
     /// The connected local socket, verified against this server's listeners.
@@ -189,6 +205,7 @@ impl Board {
 
     pub fn with_view(&self, view: &Value) -> Result<Self> {
         let mut result = Self {
+            catalog: self.catalog.clone(),
             identity: Identity {
                 host: self.identity.host.clone(),
                 instance: self.identity.instance.clone(),
@@ -215,6 +232,25 @@ impl Board {
         }
         if result.windows.is_empty() {
             return Ok(result);
+        }
+        let mut listed = HashSet::new();
+        for (entry, window) in result
+            .windows
+            .iter()
+            .zip(view["windows"].as_array().into_iter().flatten())
+        {
+            for layer in window["layers"].as_array().into_iter().flatten() {
+                for block in layer["blocks"].as_array().into_iter().flatten() {
+                    let item = item(block, "block_id")?;
+                    if !listed.insert(item.id.clone()) || listed.len() > 4096 {
+                        return Err(Error::bad("invalid session pane list"));
+                    }
+                    result.locations.push(Location {
+                        window: entry.id.clone(),
+                        item,
+                    });
+                }
+            }
         }
         let window = view["windows"]
             .as_array()
@@ -350,9 +386,20 @@ impl Board {
 
     pub(super) fn update_sessions(&mut self, result: &Value) -> Result<()> {
         self.sessions = items(&result["sessions"], "session_id")?;
+        if !self.catalog.is_empty() {
+            let ids = self.sessions.iter().map(|s| &s.id).collect::<HashSet<_>>();
+            if self.catalog.keys().any(|id| !ids.contains(id)) {
+                std::sync::Arc::make_mut(&mut self.catalog).retain(|id, _| ids.contains(id));
+            }
+        }
         if self.selected().is_none() {
             self.identity.session.clear();
             self.windows.clear();
+            self.locations.clear();
+            self.activity.clear();
+            self.notice = None;
+            self.foreground.clear();
+            self.reports.clear();
             self.active.clear();
             self.panes.clear();
             self.layers.clear();

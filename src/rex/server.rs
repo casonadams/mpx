@@ -61,7 +61,7 @@ fn check_path(path: &std::path::Path) -> Result<()> {
 /// Run the local daemon until the stop request, the supplied shutdown signal,
 /// or (when enabled) destruction of its last session.
 pub async fn serve(opts: ServerOptions, until: impl Future<Output = ()>) -> Result<()> {
-    serve_with_log(opts, until, None, false).await
+    serve_with_log(opts, until, None, false, false).await
 }
 
 pub(super) async fn serve_with_log(
@@ -69,6 +69,7 @@ pub(super) async fn serve_with_log(
     until: impl Future<Output = ()>,
     mut log: Option<super::logs::Log>,
     activated: bool,
+    desktop_restart: bool,
 ) -> Result<()> {
     #[cfg(unix)]
     check_path(&opts.socket_dir.join("session"))?;
@@ -110,7 +111,7 @@ pub(super) async fn serve_with_log(
     if let Some(log) = &mut log {
         log.start()?;
     }
-    let host = Host::new(opts, log)?;
+    let host = Host::new(opts, log, desktop_restart)?;
     // This sidecar is consumed only by a separate Rex CLI. A missing
     // runtime root, or an existing file we don't own, must not prevent
     // normal control calls and SSH sessions.

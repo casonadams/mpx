@@ -258,38 +258,110 @@ A [Lua action](CONFIG.md#ask-for-input-from-a-lua-action) can prompt in both cli
 
 ### Native desktop
 
-Click a terminal body or its title to focus that pane. Open [Themes & panes](DESKTOP.md#themes-and-panes) to enable **Focus follows mouse**, dim inactive panes or turn automatic balancing off. **Balance panes** in the palette restores even spacing in the focused layer, including dividers you moved manually.
+[mpx desktop](DESKTOP.md) has its own shortcuts. On Mac, **Cmd-K** changes hosts and sessions, **Cmd-P** goes to a destination, and **Cmd-Shift-P** opens the command palette. **Cmd-Return** splits the current pane. **Cmd-Shift-Return** zooms it. These changes leave the `mpx tui` prefix and terminal shortcuts unchanged.
 
-Choose **Terminal font** in the sidebar or **Change terminal font** in the command palette. Search by family name, use ↑ and ↓ to preview a match, and use − and + to change the size. Press Enter or **Apply** to save, or Esc to cancel. **Reset** followed by **Apply** restores system monospace at 14 pt. **Larger text** and **Smaller text** in the palette save the size and keep the selected family.
+Open **Settings → Shortcuts**, filter by command, and click its shortcut to record or type a replacement. **Remove shortcut** leaves an action available from its menu or palette. **Reset to default** restores the original keys. A connected host can claim a shortcut or prefix. Check for **Host override** before assigning it locally. A dash below means there is no default binding in that context.
 
-Use **Connect phone** in the sidebar or **Connect phone over SSH** in the palette to copy the [Rex address](REX.md#connect-the-rex-mobile-app-over-ssh) for the local workspace.
-
-Drag a divider to resize. Choose **New floating terminal** in the palette, then drag the cross in its header to move the layer or its lower right grip to resize it. The outline previews the change. Releasing the pointer sends one update for the whole layer, including its splits. For keyboard control, search the command palette for **Grow pane** and choose a direction. Each step moves the nearest divider by 5% of the terminal area. The command palette searches sessions, windows, visible panes, hosts and actions. Use **Swap with next pane** or **Swap with previous pane** in a tiled split. **Move window left** and **Move window right** reorder the current tab. Choose **Next window** or **Previous window** to switch tabs. The palette also offers rename, floating panes, restore, text size and fitting the terminal to this device.
-
-The terminal sends clicks, drags and wheel input to programs that enable mouse reporting. Other panes keep native selection and scrollback. To select text in a mouse-enabled program, choose **Use mouse for local selection** in the command palette. Choose **Send mouse input to programs** to switch back. This preference lasts until you close the window.
-
-Open the command palette and choose **Review terminal links** to search OSC 8 destinations. Links appear underlined. Select a URL and press Enter to review it. Only the **Open link** button opens it on your device. Both clients keep this list fixed while you choose, even if a running program prints new links.
-
-Find searches the focused pane’s text and scrollback as they were when you opened it. It shows the latest 100 matching lines, newest first, and ignores case. Click a result or press `Enter` to copy the full line with its original capitalization. `Esc` returns to the terminal without copying.
+#### Navigation and controls
 
 | Action | macOS | Linux / Windows |
 | --- | --- | --- |
-| Command palette | Cmd-P or Cmd-K | Ctrl-Shift-P |
-| Show or hide workspace from any app (enable [Global Shortcut](DESKTOP.md#bring-the-workspace-forward) in the tray) | Ctrl-Cmd-M | Ctrl-Alt-M |
-| Themes & panes | `Cmd-,` | `Ctrl-Shift-,` |
-| Move through palette or font results | ↑ / ↓ or Ctrl-K / Ctrl-J | ↑ / ↓ or Ctrl-K / Ctrl-J |
-| Larger / smaller terminal text | `Cmd-=` or `Cmd-+` / `Cmd--` | `Ctrl-Shift-=` / `Ctrl-Shift--` |
-| Reset size to 14 pt, keep the family | Cmd-0 | Ctrl-Shift-0 |
-| Find in scrollback | Cmd-F | Ctrl-Shift-F |
-| New session / window | Cmd-N / Cmd-T | Ctrl-Shift-N / Ctrl-Shift-T |
+| Change session or host | Cmd-K | Ctrl-Shift-K |
+| Go to Anything | Cmd-P | Ctrl-Shift-O |
+| Command palette | Cmd-Shift-P | Ctrl-Shift-P |
+| Settings | `Cmd-,` | `Ctrl-Shift-,` |
+| Toggle sidebar / activity | `Cmd-/` / `Cmd-.` | `Ctrl-Shift-/` / `Ctrl-Shift-.` |
+| Cycle tab position | Cmd-Shift-S | Ctrl-Shift-S |
+| Filter tabs | Cmd-Option-F | Ctrl-Alt-F |
+| Reveal toolbar / pane header | Cmd-Option-T / Cmd-Option-Shift-T | Ctrl-Alt-T / Ctrl-Alt-Shift-T |
+| New session on current / chosen host | Cmd-N / Cmd-Option-N | Ctrl-Shift-N / Ctrl-Alt-N |
+| Refresh sessions | Cmd-R | Ctrl-Shift-R |
+| Toggle full screen | Ctrl-Cmd-F | — |
+| Go back / forward through pane visits | `Cmd-Option-[` / `Cmd-Option-]` | `Ctrl-Alt-[` / `Ctrl-Alt-]` |
+| Dismiss notice / diagnostics | `Cmd-Shift-.` / `Cmd-Shift-,` | — |
+| Show or hide workspace from another app | Ctrl-Cmd-M | Ctrl-Alt-M |
+| [Toggle Quick Terminal](DESKTOP.md#quick-terminal) | Set in Interface | Set in Interface |
+
+**Manage local server** and **Set up coding agents** open the corresponding Settings pages. Both can be assigned a shortcut. Review and confirm changes in Settings.
+
+Under **Settings → Shortcuts**, you can also assign keys to these commands. They start without a binding.
+
+- **Balance panes**, **Grow pane** in each direction and **Swap with previous pane** or **Swap with next pane** change the layout.
+- **Toggle automatic pane balancing** controls redistribution on split and close. **Fit terminal to this device** asks the server to take its dimensions from the focused terminal.
+- **Rename session**, **Rename tab**, **Rename pane**, **New named tab** and **End session** open their usual forms. **New floating terminal** opens a shell.
+- **Add SSH host**, **Find sessions on all hosts**, **Connect phone over SSH**, **Change terminal font**, **Review terminal links** and **Toggle local mouse selection** are also available.
+
+Enable the [global shortcut](DESKTOP.md#bring-the-workspace-forward) first. In lists, use ↑ and ↓ or Ctrl-K and Ctrl-J when Vim motions are enabled. Return selects an entry. Esc closes the list. In **Change session**, number shortcuts select the first nine filtered results. Choose **All hosts** to search sessions on saved servers. To run this search every time, enable **Show sessions from all hosts** in Settings. Esc cancels outstanding checks.
+
+#### Tabs and panes
+
+| Action | macOS | Linux / Windows |
+| --- | --- | --- |
+| New tab | Cmd-T | Ctrl-Shift-T |
+| Select tab by number | Cmd-1 to Cmd-9 | Ctrl-Shift-1 to Ctrl-Shift-9 |
+| Next / previous tab | Ctrl-Tab / Ctrl-Shift-Tab or `Cmd-Shift-]` / `Cmd-Shift-[` | Ctrl-Tab / Ctrl-Shift-Tab |
+| Move tab backward / forward | Ctrl-Shift-↑ / ↓ | Ctrl-Shift-↑ / ↓ |
+| Mark tab unread | Cmd-Option-U | Ctrl-Alt-U |
+| Close tab | Cmd-Option-W | Ctrl-Alt-W |
+| Split using the focused pane’s proportions | Cmd-Return | Ctrl-Shift-Enter |
 | Split right / below | Cmd-D / Cmd-Shift-D | Ctrl-Shift-D / Ctrl-Shift-E |
-| Focus another tiled pane | Cmd-Option-Arrow | Ctrl-Alt-Arrow |
-| Toggle zoom | Cmd-Enter | Ctrl-Shift-Enter |
-| Window by number | Cmd-1 through Cmd-9 | Ctrl-Shift-1 through Ctrl-Shift-9 |
-| Toggle sidebar | Cmd-B | Ctrl-Shift-B |
-| Confirm pane close | Cmd-W | Ctrl-Shift-W |
+| Split toward an edge | Cmd-Shift-Arrow | Ctrl-Alt-Shift-← or ↑ for left or above |
+| Next / previous pane | `Cmd-]` / `Cmd-[` | `Ctrl-Shift-]` / `Ctrl-Shift-[` |
+| Focus a pane in a direction | Cmd-Option-Arrow | Ctrl-Alt-Arrow |
+| Swap with the pane in a direction | Cmd-Option-Shift-Arrow | — |
+| Zoom or restore | Cmd-Shift-Return | Ctrl-Alt-Enter |
+| Float the focused pane | Cmd-Option-Return | Ctrl-Alt-Shift-Enter |
+| Minimize floating pane | Cmd-Option-M | Ctrl-Alt-Shift-M |
+| Minimize all floating panes | Cmd-Option-Shift-Return | — |
+| Close focused pane | Cmd-W | Ctrl-Shift-W |
 | Reopen last close | Cmd-Shift-T | Ctrl-Shift-U |
+| New workspace window | Cmd-Shift-N | Ctrl-Alt-Shift-N |
+| Close workspace window | Cmd-Shift-W | System window controls |
 
-Choose **Find sessions on all hosts** in the palette to search by host and session name. Use ↑ and ↓ to move, Return to connect and Esc to cancel the search.
+Click the terminal or its title to focus it. To focus by hovering, turn on **Settings → Interface → Focus follows mouse**. Drag a divider to resize, or search the palette for **Grow pane**. **Balance panes** restores even spacing in the active layer, including dividers you moved manually.
 
-Closing the desktop window detaches. A close that supports undo keeps its process alive for up to 60 seconds. Use the explicit end-session action to stop the session.
+Search the palette for **Move pane to new tab**, **Move pane to tab**, **Move tab to new window**, **Next session**, **Previous session**, **Close other panes** or **Close other tabs**. Assign your own keys for these actions in **Edit shortcuts**.
+
+Use **Settings → Interface → Closing tabs** to [choose what happens on the last close](DESKTOP.md#closing-the-last-tab). Undo Close retains processes for one minute by default. You can set 15 seconds, 30 seconds or **Off**. Closing a workspace window detaches.
+
+#### Terminal
+
+| Action | macOS | Linux / Windows |
+| --- | --- | --- |
+| Larger / smaller text | `Cmd-=` or `Cmd-+` / `Cmd--` | `Ctrl-Shift-=` / `Ctrl-Shift--` |
+| Reset size and keep the family | Cmd-0 | Ctrl-Shift-0 |
+| Find in scrollback | Cmd-F | Ctrl-Shift-F |
+| Next / previous match in Find | Cmd-G / Cmd-Shift-G | Ctrl-G / Ctrl-Shift-G |
+| Quick Look for visible links and local files | Cmd-Y | — |
+| Enter Copy Mode | Cmd-Shift-C | Ctrl-Shift-Y |
+| Open a tab in a directory | Cmd-Shift-G outside Find | — |
+| Insert a shell-quoted path without sending Return | Ctrl-Cmd-I | — |
+| Previous / next shell prompt | Cmd-↑ / ↓ | — |
+| Scroll one page | Cmd-PageUp / PageDown | — |
+| Scroll to top / bottom | Cmd-Home / End | — |
+| Start / end of line | Cmd-← / → | — |
+| Delete to start of line | Cmd-Backspace | — |
+| Previous / next word | Option-← / → | — |
+
+Use **Browse** in the [path dialogs](DESKTOP.md#browse-a-directory-on-the-connected-host) to navigate the terminal host with ↑, ↓ and Return. To [upload from this device](DESKTOP.md#insert-files-from-this-device), choose **Insert File** from the palette or drop the files on a terminal. Review the upload before inserting the paths.
+
+**Find** searches the focused pane’s screen and scrollback as they were when you opened it. It ignores case and treats punctuation literally. Return and Shift-Return move between matches. **Copy matching line** copies the whole line. On Mac, Cmd-G can resume the last search in the same pane. Prompt navigation requires a shell that reports prompt boundaries.
+
+**Copy Mode** uses the same frozen view. Press `q` to leave. Esc clears a selection or cancels the current operation before leaving the mode.
+
+| Keys | Action |
+| --- | --- |
+| `h` `j` `k` `l` or arrows | Move the cursor. Hold Shift with arrows to extend a selection. |
+| `w` `b` `e` or `W` `B` `E` | Move by word or whitespace-delimited word |
+| `0` `^` `$` | Line start, first nonblank or line end |
+| `g` / `G`, `H` / `M` / `L` | History top / bottom, viewport top / middle / bottom |
+| Ctrl-U / Ctrl-D, Ctrl-B / Ctrl-F, Ctrl-Y / Ctrl-E | Move half a page, a page or a line |
+| `{` / `}` | Previous / next paragraph |
+| `f` `F` `t` `T` then a character | Find a character or stop just before it. Repeat with `;` or reverse with `,`. |
+| `/` / `?`, `n` / `N` | Search forward / backward, then repeat or reverse |
+| `v` / `V` / Ctrl-V, `o` | Select characters, lines or a rectangle. Switch ends with `o`. |
+| `y` or Return, `D` | Copy a selection or copy to the end of the line |
+
+Programs with mouse reporting enabled receive clicks, drags and wheel input. Choose **Use mouse for local selection** in the command palette to select text in such a program. **Send mouse input to programs** restores reporting. Enable **Copy on select** under **Terminal** to copy when you release the mouse.
+
+Choose **Review terminal links** to search OSC 8 destinations. Select a URL and press Return to review it. Only **Open link** opens it on your device.

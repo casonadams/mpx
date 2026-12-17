@@ -106,6 +106,15 @@ impl Launch {
         profiles: Profiles,
         current: Option<(String, super::Board)>,
     ) -> tokio::sync::mpsc::Receiver<Listing> {
+        self.discover_with_agent(profiles, current, None)
+    }
+
+    pub fn discover_with_agent(
+        &self,
+        profiles: Profiles,
+        current: Option<(String, super::Board)>,
+        agent: Option<crate::rex::remote::AgentSocket>,
+    ) -> tokio::sync::mpsc::Receiver<Listing> {
         use futures_util::{StreamExt, stream};
         let launch = self.clone();
         let (send, recv) = tokio::sync::mpsc::channel(4);
@@ -127,9 +136,12 @@ impl Launch {
             }
             let mut checks = stream::iter(targets)
                 .map(|host| {
-                    let endpoints = launch
-                        .resolve(&profiles, &host)
-                        .map(|(_, endpoints)| endpoints);
+                    let endpoints = launch.resolve(&profiles, &host).map(|(_, mut endpoints)| {
+                        if let Some(agent) = &agent {
+                            agent.apply(&mut endpoints);
+                        }
+                        endpoints
+                    });
                     Listing::check(host, endpoints)
                 })
                 .buffer_unordered(4);

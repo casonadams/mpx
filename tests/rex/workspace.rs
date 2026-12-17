@@ -22,8 +22,10 @@ fn reply() -> Value {
 mod copy;
 mod hosts;
 mod input;
+mod layout;
 mod links;
 mod panes;
+mod upload;
 mod viewport;
 
 pub(super) fn app() -> App {

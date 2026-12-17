@@ -86,7 +86,7 @@ pub(crate) async fn open_with(
         let token = resume.and_then(|previous| previous.token_for(ep));
         let attempt = tokio::time::timeout(limit, async {
             #[cfg(unix)]
-            if matches!(ep, Endpoint::Ssh(_)) && kind == "app" {
+            if ep.is_ssh() && kind == "app" {
                 return super::Control::group(
                     ep,
                     allow_start,
@@ -172,7 +172,7 @@ pub(super) fn extra_listen(a: &Args) -> Result<Vec<String>> {
         .flatten()
         .map(|s| match Endpoint::parse(s)? {
             Endpoint::Local(path) => Ok(path),
-            Endpoint::Ssh(_) => Err(Error::bad("--extra-listen requires a local endpoint")),
+            _ => Err(Error::bad("--extra-listen requires a local endpoint")),
         })
         .collect()
 }
@@ -246,7 +246,9 @@ pub async fn run(a: &Args, endpoint: &Endpoint) -> Result<()> {
     if activated && std::env::var("LISTEN_FDS").as_deref() != Ok("1") {
         return Err(Error::bad("server expects exactly one activation socket"));
     }
-    crate::rex::server::serve_with_log(opts, shutdown_signal(), Some(log), activated).await
+    let restartable = a.desktop_restartable(activated);
+    crate::rex::server::serve_with_log(opts, shutdown_signal(), Some(log), activated, restartable)
+        .await
 }
 
 pub(super) async fn shutdown_signal() {
@@ -279,6 +281,31 @@ pub(super) const SERVER_FLAGS: &[&str] = &[
     "log-max-size",
     "verbose",
 ];
+
+impl Args {
+    /// A desktop launch can reproduce a detached server with the ordinary
+    /// defaults. Do not silently drop restrictions or replace a service.
+    pub fn desktop_restartable(&self, activated: bool) -> bool {
+        !activated
+            && self.word(0) == "server"
+            && self.word(1) == "run"
+            && self.flag("detached-log")
+            && !SERVER_FLAGS.iter().any(|key| self.flags.contains_key(*key))
+    }
+
+    /// Use the same state directory as the upcoming launch. A different
+    /// host or a missing catalog cannot be restarted from this desktop.
+    /// After a stop reply the old process may still hold the catalog lock.
+    pub fn restart_ready(&self, endpoint: &Endpoint, host: &str, stopped: bool) -> Result<bool> {
+        let root = directories(self, endpoint)?.state_dir.join("rex");
+        if crate::rex::persist::existing_id(&root)?.as_deref() != Some(host) {
+            return Err(Error::conflict(
+                "The server uses a different state directory.",
+            ));
+        }
+        Ok(!stopped || crate::rex::persist::try_lease(&root)?.is_some())
+    }
+}
 
 fn launch(a: &Args, endpoint: &Endpoint, env: &[(String, String)]) -> Result<std::process::Child> {
     let exe = std::env::current_exe()?;
@@ -367,7 +394,7 @@ pub async fn connect(a: &Args, ep: &Endpoint) -> Result<Transport> {
         Err(e) if e.code == "socket_unavailable" && !autostart => {
             let address = match ep {
                 Endpoint::Local(path) => super::output::clean(path),
-                Endpoint::Ssh(_) => return Err(e),
+                _ => return Err(e),
             };
             let message =
                 format!("no Rex server is running at {address}, and autostart is disabled");

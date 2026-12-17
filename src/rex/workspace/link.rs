@@ -3,6 +3,7 @@
 mod file;
 use super::{Board, Error, Result, Worker, required};
 use crate::rex::copy::Transfer;
+pub(super) use file::{decode, displayable};
 use serde_json::json;
 use std::net::{IpAddr, Ipv6Addr};
 use std::path::PathBuf;

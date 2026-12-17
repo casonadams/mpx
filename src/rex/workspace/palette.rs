@@ -48,6 +48,16 @@ impl Board {
     /// Match the group as well as the visible name. Preserve server and
     /// layout order, even for two windows with the same label.
     pub fn palette(&self, query: &str) -> Vec<Entry> {
+        self.palette_rows(query, true)
+    }
+
+    /// The desktop separates commands from Go to Anything. A long list
+    /// of sessions must not exhaust the command picker's result limit.
+    pub fn commands(&self, query: &str) -> Vec<Entry> {
+        self.palette_rows(query, false)
+    }
+
+    fn palette_rows(&self, query: &str, targets: bool) -> Vec<Entry> {
         use Action::{Dialog as Ask, Run};
         use Dialog::*;
         use Operation::*;
@@ -65,15 +75,17 @@ impl Board {
                 });
             }
         };
-        for s in &self.sessions {
-            add("Session", &s.label, Run(Session), &s.id)
-        }
-        for w in &self.windows {
-            add("Window", &w.label, Run(Window), &w.id)
-        }
-        for p in &self.panes {
-            if !p.focused {
-                add("Pane", &p.item.label, Run(Pane), &p.item.id);
+        if targets {
+            for s in &self.sessions {
+                add("Session", &s.label, Run(Session), &s.id)
+            }
+            for w in &self.windows {
+                add("Window", &w.label, Run(Window), &w.id)
+            }
+            for p in &self.panes {
+                if !p.focused {
+                    add("Pane", &p.item.label, Run(Pane), &p.item.id);
+                }
             }
         }
         if self.windows.len() > 1 {

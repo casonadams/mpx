@@ -91,6 +91,7 @@ pub(super) type SharedSession = Arc<Mutex<Session>>;
 
 pub(super) struct Host {
     pub opts: ServerOptions,
+    desktop_restart: bool,
     log: Option<super::logs::Log>,
     pub instance: String,
     pub host_id: String,
@@ -132,11 +133,16 @@ impl Host {
             log.event(level, message)
         }
     }
-    pub fn new(opts: ServerOptions, log: Option<super::logs::Log>) -> Result<Arc<Self>> {
+    pub fn new(
+        opts: ServerOptions,
+        log: Option<super::logs::Log>,
+        desktop_restart: bool,
+    ) -> Result<Arc<Self>> {
         let host_id = super::persist::host_id(&opts)?;
         let scripts = super::script::Scripts::initial(opts.script_path.as_deref());
         Ok(Arc::new(Self {
             log,
+            desktop_restart,
             rules: watch::channel(scripts.rules.clone()).0,
             scripts: RwLock::new(Arc::new(scripts)),
             opts,
@@ -209,6 +215,9 @@ impl Host {
             "tailscale":{"state":"disabled","allow_tailnet_members":false},"pairing":{"state":"off"},
             "api_revision":REVISION,"config":config,
             "listeners":listeners});
+        if self.desktop_restart {
+            status["mpx_desktop_restart"] = json!(true);
+        }
         if let Some(path) = self.log.as_ref().and_then(|l| l.filename()) {
             status["log_path"] = json!(path)
         }

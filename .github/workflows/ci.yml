@@ -110,6 +110,12 @@ jobs:
       - name: Build the native app
         run: cargo build --locked --manifest-path desktop/Cargo.toml --features portable --bins
 
+      - name: Verify packaged macOS server entry point
+        if: runner.os == 'macOS'
+        run: |
+          python3 desktop/package-macos.py desktop/target/debug/mpx-gui
+          target/desktop/mpx.app/Contents/MacOS/mpx rex version --json | jq -e '.rex_version | startswith("mpx-")'
+
       - name: Test the desktop without opening a window
         run: cargo test --manifest-path desktop/Cargo.toml --locked --features portable --tests
 

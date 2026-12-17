@@ -182,3 +182,44 @@ fn ssh_diagnostics_distinguish_recovery_steps_without_displaying_remote_text() {
     prefix.extend_from_slice(b"permission denied");
     assert!(ssh_diagnostic(&prefix).contains("handshake"));
 }
+
+#[cfg(unix)]
+#[test]
+fn a_device_agent_stays_local_to_the_ssh_child_and_never_enters_addresses() {
+    use mpx::rex::remote::AgentSocket;
+    use std::ffi::OsStr;
+    let path = "/tmp/Local Key Agent/ssh %h $USER";
+    let socket = AgentSocket::parse(path).unwrap();
+    let cmd = socket.client();
+    let local = cmd.as_std();
+    assert!(
+        local
+            .get_envs()
+            .any(|(k, v)| k == "SSH_AUTH_SOCK" && v == Some(OsStr::new(path)))
+    );
+    assert!(!local.get_args().any(|a| a.to_string_lossy().contains(path)));
+    let mut routes = [
+        Endpoint::parse("ssh://one@build:2222").unwrap(),
+        Endpoint::Local("/tmp/control".into()),
+    ];
+    socket.apply(&mut routes);
+    assert_eq!(routes[0].uri(), "ssh://one@build:2222");
+    assert!(!format!("{routes:?}").contains("Local Key Agent"));
+    assert!(routes[0].is_ssh());
+    assert!(!routes[1].is_ssh());
+    assert_eq!(routes[1].uri(), "unix:///tmp/control");
+    assert_eq!(
+        Endpoint::parse(&routes[0].uri()).unwrap(),
+        Endpoint::Ssh("ssh://one@build:2222".into())
+    );
+    let old = routes.clone();
+    AgentSocket::parse("/tmp/other").unwrap().apply(&mut routes);
+    assert_ne!(
+        routes[0], old[0],
+        "a different agent cannot reuse the previous connection credentials"
+    );
+    assert_eq!(routes[1], old[1]);
+    for invalid in ["", "my/socket", "/tmp/\n-ocommand", "/tmp/a\0b"] {
+        assert!(AgentSocket::parse(invalid).is_err());
+    }
+}

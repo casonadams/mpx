@@ -416,3 +416,72 @@ fn diagnostics_preserve_short_flags_and_distinguish_missing_from_extra_operands(
     }
     assert!(!issue(&["ls", "--\x1b[31mred"]).contains('\x1b'));
 }
+
+#[test]
+fn automatic_desktop_restart_requires_a_detached_server_using_default_options() {
+    let mut command = v(&["server", "run", "--listen", "unix:///tmp/preview"]);
+    assert!(!Args::parse(&command).unwrap().desktop_restartable(false));
+    command.push("--detached-log".into());
+    let args = Args::parse(&command).unwrap();
+    assert!(args.desktop_restartable(false));
+    assert!(!args.desktop_restartable(true));
+    for option in [
+        "--config=/opt/example.lua",
+        "--state-dir=/custom",
+        "--max-sessions=2",
+        "--no-fs",
+        "--restore=false",
+        "--extra-listen=unix:///tmp/other",
+    ] {
+        let mut custom = command.clone();
+        custom.push(option.into());
+        assert!(
+            !Args::parse(&custom).unwrap().desktop_restartable(false),
+            "{option}"
+        );
+    }
+}
+
+#[test]
+fn restarting_checks_the_saved_host_before_replacing_the_server() {
+    use mpx::rex::remote::Endpoint;
+    use std::fs;
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("rex");
+    let ep = Endpoint::Local(tmp.path().join("server").to_string_lossy().into_owned());
+    let args = Args::parse(&v(&[
+        "server",
+        "run",
+        "--state-dir",
+        tmp.path().to_str().unwrap(),
+    ]))
+    .unwrap();
+    let id = "00000000-0000-0000-0000-000000000000";
+    assert!(args.restart_ready(&ep, id, false).is_err());
+    fs::create_dir(&path).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    fs::write(path.join("host-id"), [0; 16]).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path.join("host-id"), fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    assert!(args.restart_ready(&ep, id, false).unwrap());
+    assert!(args.restart_ready(&ep, id, true).unwrap());
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path.join("sessions.lock"))
+        .unwrap();
+    lock.lock().unwrap();
+    assert!(!args.restart_ready(&ep, id, true).unwrap());
+    assert!(args.restart_ready(&ep, "other", false).is_err());
+    assert!(
+        args.restart_ready(&Endpoint::Ssh("ssh://remote".into()), id, false)
+            .is_err()
+    );
+}

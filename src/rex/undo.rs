@@ -13,6 +13,17 @@ use tokio::time::{Duration, Instant, sleep_until};
 
 const LIFETIME: Duration = Duration::from_secs(60);
 
+fn lifetime(p: &Value) -> Result<Duration> {
+    match p.get("mpx_undo_ms") {
+        None => Ok(LIFETIME),
+        Some(value) => value
+            .as_u64()
+            .filter(|ms| (1..=60_000).contains(ms))
+            .map(Duration::from_millis)
+            .ok_or_else(|| Error::bad("mpx_undo_ms must be between 1 and 60000")),
+    }
+}
+
 struct Close {
     owner: String,
     sid: String,
@@ -81,12 +92,12 @@ fn answer(s: &Session) -> Value {
 }
 
 impl Host {
-    async fn hold(&self, c: &Connection, sid: &str, kind: Kind) {
+    async fn hold(&self, c: &Connection, sid: &str, lifetime: Duration, kind: Kind) {
         self.closed.lock().await.0.push_back(Close {
             owner: c.id.clone(),
             sid: sid.to_owned(),
             kind,
-            until: Instant::now() + LIFETIME,
+            until: Instant::now() + lifetime,
         });
         self.expiration.notify_one();
     }
@@ -122,12 +133,16 @@ impl Host {
         self.free(release).await;
     }
 
-    /// No polling or timer per pane. A new first close wakes the server.
+    /// Undo is ordered by close time. A shorter limit can preempt the
+    /// current wait without changing the order of the history.
     pub(super) async fn expire_closes(&self) {
         loop {
-            let next = self.closed.lock().await.0.front().map(|c| c.until);
+            let next = self.closed.lock().await.0.iter().map(|c| c.until).min();
             if let Some(when) = next {
-                sleep_until(when).await;
+                tokio::select! {
+                    _ = sleep_until(when) => (),
+                    _ = self.expiration.notified() => continue,
+                }
                 let _guard = self.creating.lock().await;
                 let release = self
                     .closed
@@ -141,11 +156,35 @@ impl Host {
         }
     }
 
-    pub(super) async fn destroy_session(&self, c: &mut Connection, p: &Value) -> Result<Value> {
+    pub(super) async fn destroy_session(
+        &self,
+        c: &mut Connection,
+        p: &Value,
+        last_tab: bool,
+    ) -> Result<Value> {
         let sid = required(p, "session_id")?;
+        let lifetime = lifetime(p)?;
         let _guard = self.creating.lock().await;
         let shared = self.attached(c, sid).await?;
         let mut s = shared.lock().await;
+        if last_tab {
+            let window = required(p, "window_id")?;
+            // An opt-in last-tab close must not affect new tabs, unplaced
+            // processes or file blocks. Only the exact reviewed view qualifies.
+            if p["revision"].as_u64() != Some(s.ids.revision)
+                || s.active_window_id() != Some(window)
+                || s.windows().len() != 1
+                || s.pane_count(window) != s.ids.blocks.len()
+                || s.files.len() != 0
+                || (p.get("block_id").is_some()
+                    && (s.ids.blocks.len() != 1
+                        || s.active_block()?.id != required(p, "block_id")?))
+            {
+                return Err(Error::conflict(
+                    "The session layout changed or other work is still running.",
+                ));
+            }
+        }
         if !flag(p, "undoable", false)? || !c.joined.contains(sid) || s.windows().is_empty() {
             drop(s);
             let answer = self.destroy(sid).await?;
@@ -177,6 +216,7 @@ impl Host {
         self.hold(
             c,
             sid,
+            lifetime,
             Kind::Session {
                 shared: shared.clone(),
                 endpoint: s.endpoint.clone(),
@@ -258,6 +298,7 @@ impl Host {
         method: &str,
     ) -> Result<Value> {
         let sid = required(p, "session_id")?;
+        let lifetime = lifetime(p)?;
         let _guard = self.creating.lock().await;
         let shared = self.attached(c, sid).await?;
         let mut s = shared.lock().await;
@@ -307,7 +348,7 @@ impl Host {
             let (tree, held) = s.local()?.park(contents.selection()).await?;
             s.apply(tree, Vec::new())?;
             self.departed(&s, &contents, true).await;
-            self.hold(c, sid, Kind::Panes(held, Box::new(contents)))
+            self.hold(c, sid, lifetime, Kind::Panes(held, Box::new(contents)))
                 .await;
             None
         } else {

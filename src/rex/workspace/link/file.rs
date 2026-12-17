@@ -57,35 +57,7 @@ impl Link {
     }
 
     pub(super) fn from_file_url(url: &str) -> Result<Self> {
-        let raw = url.strip_prefix("file://").ok_or_else(invalid)?;
-        if !raw.starts_with('/') || url.len() > 256 {
-            return Err(invalid());
-        }
-        let mut bytes = raw.bytes();
-        let mut decoded = Vec::with_capacity(raw.len());
-        while let Some(b) = bytes.next() {
-            if b == b'%' {
-                let mut digit = || {
-                    let c = bytes.next().ok_or_else(invalid)? as char;
-                    c.to_digit(16).map(|n| n as u8).ok_or_else(invalid)
-                };
-                let value = digit()? * 16 + digit()?;
-                if value == b'/' {
-                    return Err(invalid());
-                }
-                decoded.push(value);
-            } else if plain(b) {
-                decoded.push(b)
-            } else {
-                return Err(invalid());
-            }
-        }
-        let path = String::from_utf8(decoded).map_err(|_| invalid())?;
-        if path[1..].split('/').any(|s| matches!(s, "" | "." | ".."))
-            || path.chars().any(|c| c.is_control() || matches!(c, '\\' | '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
-        {
-            return Err(invalid());
-        }
+        let path = decode(url, 256)?;
         Ok(Self {
             url: url.into(),
             destination: url.into(),
@@ -98,4 +70,49 @@ impl Link {
     pub fn file_source(&self) -> Option<&str> {
         self.file.as_deref()
     }
+}
+
+pub(in crate::rex::workspace) fn displayable(path: &str) -> bool {
+    !path.chars().any(|c| {
+        c.is_control()
+            || matches!(
+                c,
+                '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+            )
+    })
+}
+
+/// Decode a path without opening anything or choosing a filesystem.
+pub(in crate::rex::workspace) fn decode(url: &str, limit: usize) -> Result<String> {
+    let raw = url.strip_prefix("file://").ok_or_else(invalid)?;
+    if !raw.starts_with('/') || url.len() > limit {
+        return Err(invalid());
+    }
+    let mut bytes = raw.bytes();
+    let mut decoded = Vec::with_capacity(raw.len());
+    while let Some(b) = bytes.next() {
+        if b == b'%' {
+            let mut digit = || {
+                let c = bytes.next().ok_or_else(invalid)? as char;
+                c.to_digit(16).map(|n| n as u8).ok_or_else(invalid)
+            };
+            let value = digit()? * 16 + digit()?;
+            if value == b'/' {
+                return Err(invalid());
+            }
+            decoded.push(value);
+        } else if plain(b) {
+            decoded.push(b)
+        } else {
+            return Err(invalid());
+        }
+    }
+    let path = String::from_utf8(decoded).map_err(|_| invalid())?;
+    if path[1..].split('/').any(|s| matches!(s, "" | "." | ".."))
+        || path.contains('\\')
+        || !displayable(&path)
+    {
+        return Err(invalid());
+    }
+    Ok(path)
 }
