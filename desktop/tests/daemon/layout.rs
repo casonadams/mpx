@@ -1,6 +1,35 @@
 use super::{fixture::*, *};
 
 #[test]
+fn typing_as_soon_as_a_split_appears_goes_to_the_new_pane() -> Result<(), String> {
+    let mut initial = board();
+    initial.panes.truncate(1);
+    initial.panes[0].rect = [0., 0., 1., 1.];
+    let mut w = Workspace::with(initial)?;
+    w.app.wait_for_within("live p1", WAIT)?;
+    w.app.press("Split right")?;
+    assert_eq!(w.request("session.new_split")["anchor_id"], "p1");
+    let mut split = board();
+    split.preview_focus("p2");
+    w.update(split, "Logs")?;
+    w.app.press_keys(&["a", "b", "enter"])?;
+    let mut typed = String::new();
+    for command in w.drain() {
+        if let Command::Request {
+            method: "com.superlogical.terminal.write",
+            payload,
+            ..
+        } = command
+        {
+            assert_eq!(payload["block_id"], "p2");
+            typed.push_str(payload["args"]["data"].as_str().unwrap());
+        }
+    }
+    assert_eq!(typed, "ab\r");
+    Ok(())
+}
+
+#[test]
 fn split_follows_focused_pane_and_keeps_the_original_terminal() -> Result<(), String> {
     let mut w = Workspace::with(board())?;
     w.app.wait_for_within("live p1", WAIT)?;

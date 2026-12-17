@@ -16,6 +16,13 @@ fn wait_for_new_shell(app: &mut Headless) -> Result<(), String> {
     app.wait_for_within("test-shell-ready", Duration::from_millis(800))
 }
 
+// Both PTYs echo the input. Only the new shell runs cat and prints it again.
+fn wait_for_shell_line(app: &mut Headless, line: &str) -> Result<(), String> {
+    app.wait_until("new shell received the line", VIEW_WAIT, |s| {
+        s.texts().iter().filter(|text| text.trim() == line).count() == 2
+    })
+}
+
 pub(super) struct Server {
     pub listen: String,
     pub client: rex::remote::Control,
@@ -649,13 +656,7 @@ async fn quick_terminal_starts_its_own_session_and_reopens_the_same_running_job(
         wait_for_new_shell(app)?;
         assert!(app.shows("Editor") && app.shows("quick-terminal"));
         app.press_keys(&["r", "u", "n", "1", "enter"])?;
-        app.wait_until("separate cat received the line", VIEW_WAIT, |s| {
-            s.texts()
-                .iter()
-                .filter(|text| text.trim() == "run1")
-                .count()
-                == 2
-        })?;
+        wait_for_shell_line(app, "run1")?;
         let id = app
             .window_ids()?
             .into_iter()
@@ -681,7 +682,7 @@ fn open_shell_tab(app: &mut Headless) -> Result<(), String> {
 fn open_tab_with_output(app: &mut Headless) -> Result<(), String> {
     open_shell_tab(app)?;
     app.press_keys(&["k", "e", "e", "p", "enter"])?;
-    app.wait_for_within("keep", VIEW_WAIT)
+    wait_for_shell_line(app, "keep")
 }
 
 fn move_to(app: &mut Headless, command: &str, target: &str) -> Result<(), String> {
@@ -837,14 +838,14 @@ async fn moving_a_split_to_a_new_tab_retains_the_terminal_and_focus() {
         split_right(app)?;
         wait_for_new_shell(app)?;
         app.press_keys(&["a", "b", "enter"])?;
-        app.wait_for_within("ab", VIEW_WAIT)?;
+        wait_for_shell_line(app, "ab")?;
         app.press("Command palette")?;
         app.type_text("Search commands", "Move pane to new tab")?;
         app.press_key("enter")?;
         app.wait_for_gone("monitor", VIEW_WAIT)?;
         app.wait_for_within("ab", VIEW_WAIT)?;
         app.press_keys(&["c", "d", "enter"])?;
-        app.wait_for_within("cd", VIEW_WAIT)?;
+        wait_for_shell_line(app, "cd")?;
         app.press("Editor")?;
         app.wait_for_within("monitor", VIEW_WAIT)?;
         app.wait_for_gone("test-shell-ready", VIEW_WAIT)?;
@@ -877,7 +878,7 @@ async fn moving_a_tab_to_a_new_window_uses_an_independent_session_and_preserves_
             .find(|id| id != "main")
             .unwrap();
         app.press_keys(&["m", "o", "r", "e", "enter"])?;
-        app.wait_for_within("more", VIEW_WAIT)?;
+        wait_for_shell_line(app, "more")?;
         app.press_window_close(&second)?;
         app.wait_for_gone("test-shell-ready", VIEW_WAIT)?;
         assert!(app.shows("Editor"));

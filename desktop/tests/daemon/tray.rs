@@ -596,6 +596,7 @@ fn unavailable_quick_key_keeps_the_previous_shortcut_and_never_shadows_the_tray_
 #[test]
 fn pinned_quick_terminal_uses_saved_dimensions_and_repositions_without_detaching()
 -> Result<(), String> {
+    let workspaces = |s: &Screen| s.texts().iter().filter(|t| **t == "Workspace").count();
     let dir = tempfile::tempdir().unwrap();
     let mut app = launch(dir.path(), true, None);
     app.press("Settings")?;
@@ -607,9 +608,7 @@ fn pinned_quick_terminal_uses_saved_dimensions_and_repositions_without_detaching
     drop(app);
     let mut app = launch(dir.path(), true, None);
     choose(&mut app, "Quick Terminal");
-    app.wait_until("pinned window", WAIT, |s| {
-        s.texts().iter().filter(|t| **t == "Workspace").count() == 2
-    })?;
+    app.wait_until("pinned window", WAIT, |s| workspaces(s) == 2)?;
     let id = app
         .window_ids()?
         .into_iter()
@@ -619,12 +618,16 @@ fn pinned_quick_terminal_uses_saved_dimensions_and_repositions_without_detaching
     assert_eq!(bottom.origin.y, bottom.size.height);
     assert!((bottom.origin.x.0 * 8. - bottom.size.width.0).abs() <= 1.);
     choose(&mut app, "Open Workspace");
-    app.wait_until("workspace focus", WAIT, |s| s.shows("Workspace"))?;
+    // Both windows say "Workspace" until the Quick Terminal loses focus.
+    app.wait_until("quick terminal hidden", WAIT, |s| workspaces(s) == 1)?;
+    assert!(app.window_state("main")?.unwrap().focused);
+    assert!(!app.window_state(&id)?.unwrap().visible);
     app.press_key("cmd+,")?;
+    app.wait_for_within("Pin to · Top", WAIT)?;
     app.press("Pin to · Top")?;
     app.press("Done")?;
     choose(&mut app, "Quick Terminal");
-    app.wait(Duration::from_millis(25))?;
+    app.wait_until("quick terminal reopened", WAIT, |s| workspaces(s) == 2)?;
     let top = app.window_state(&id)?.unwrap().bounds;
     assert_eq!(top.size, bottom.size);
     assert_eq!(top.origin.y, px(0.));

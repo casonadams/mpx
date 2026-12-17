@@ -117,6 +117,10 @@ jobs:
           target/desktop/mpx.app/Contents/MacOS/mpx rex version --json | jq -e '.rex_version | startswith("mpx-")'
 
       - name: Test the desktop without opening a window
+        # Each headless session also runs its own Tokio runtime, server and PTYs.
+        # Avoid oversubscribing the hosted runners during the short UI deadlines.
+        env:
+          RUST_TEST_THREADS: "2"
         run: cargo test --manifest-path desktop/Cargo.toml --locked --features portable --tests
 
       - name: Check the desktop adapter

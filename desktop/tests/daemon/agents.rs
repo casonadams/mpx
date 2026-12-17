@@ -6,7 +6,7 @@ fn a_local_agent_preview_can_be_cancelled_applied_and_removed_from_a_remote_work
 -> Result<(), String> {
     let mut w = Workspace::with(board())?;
     let dir = w.dir.path();
-    let hook = dir.join(".codex/hooks.json");
+    let hook = dir.join(".codex").join("hooks.json");
     let guide = dir.join(".agents/skills/rex/SKILL.md");
     fs::create_dir(hook.parent().unwrap()).unwrap();
     fs::write(&hook, r#"{"preserve":true}"#).unwrap();
