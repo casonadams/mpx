@@ -55,6 +55,7 @@ Each batch can include 1 to 256 regular files up to 1 TiB each. Folders and symb
 
 - When the host reports the foreground program, headers and the sidebar can show its directory. Hover the shortened path for the full location. Turn off **Show working directories** in **Interface** to hide them.
 - Use the pane header to split, float, zoom or close that pane. Right-click its header for more actions. Right-click a tab to rename, mute or close it. A close asks for confirmation.
+- When you split a pane in the desktop, the new terminal takes focus. You can type a command and press Enter as soon as the pane appears. If the host assigns Enter to a shortcut, that shortcut takes precedence.
 - **Move pane to tab** lists existing tabs in this session. **Move pane to new tab** keeps the running process and focuses it in its new tab. It requires an updated mpx server. **Move tab to session** lists other sessions on this host. You can also move a tab to the previous or next session in order.
 - **Close other panes** includes floating, minimized and zoom-hidden siblings. **Close other tabs** acts in the current session. Review the count before confirming. A change to the targets stops the operation. You can reopen completed closes individually if Undo Close is enabled.
 - On Mac, `Cmd-Return` puts the new pane beside a wide terminal or below a tall one. `Cmd-Shift-Return` zooms and restores. The [desktop shortcuts](KEYBINDINGS.md#native-desktop) also cover directional splits and moving panes.

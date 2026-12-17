@@ -1,5 +1,37 @@
 use super::{fixture::*, *};
 
+#[test]
+fn host_enter_binding_owns_return_until_removed() -> Result<(), String> {
+    let mut assigned = board();
+    assigned.shortcuts = mpx::rex::workspace::Shortcuts::read(&serde_json::json!({
+        "bindings": [{"keys":["enter"],"action":"custom.submit"}]
+    }))
+    .into();
+    let mut w = Workspace::with(assigned)?;
+    w.app.wait_for_within("live p1", WAIT)?;
+    w.app.press_key("enter")?;
+    let commands = w.drain();
+    assert!(commands.iter().any(|c| matches!(c,
+        Command::Request { method: "client.action", payload, .. } if payload["action"] == "custom.submit"
+    )));
+    assert!(!commands.iter().any(|c| matches!(
+        c,
+        Command::Request {
+            method: "com.superlogical.terminal.write",
+            ..
+        }
+    )));
+
+    let mut next = board();
+    next.panes[0].item.label = "Shell".into();
+    w.update(next, "Shell")?;
+    w.app.press_key("enter")?;
+    let write = w.request("com.superlogical.terminal.write");
+    assert_eq!(write["block_id"], "p1");
+    assert_eq!(write["args"]["data"], "\r");
+    Ok(())
+}
+
 #[cfg(target_os = "macos")]
 fn menu(app: &Headless, label: &str) -> nsh_core::desktop::MenuAction {
     use nsh_core::{

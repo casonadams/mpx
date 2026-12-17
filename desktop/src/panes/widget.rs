@@ -122,6 +122,41 @@ impl TerminalPane {
         }
     }
 
+    // NSH replaces its terminal key bindings after the native focus event.
+    // A Return matched in the first frame of a split can otherwise arrive
+    // after its handler has gone away, even though the text reached the pane.
+    fn bind_enter(self) {
+        let ui = self.ui;
+        let enabled = computed(move || {
+            self.focused()
+                && self.alive()
+                && ui.panel.get() == Panel::None
+                && !ui.filtering.get()
+                && !ui.shortcut.with(|state| {
+                    state.active() || ui.board.with(|b| b.shortcuts.keys(state).contains("enter"))
+                })
+        });
+        effect(move || {
+            if enabled.get() {
+                on_key_with(
+                    "enter",
+                    KeyOptions {
+                        when: nsh_core::keymap::When::Always,
+                        over_focused: nsh_core::keymap::OverFocused::Always,
+                        repeat: true,
+                        ..Default::default()
+                    },
+                    move |_| {
+                        self.input("\r");
+                        if let Some(api) = self.reference.api::<TerminalApi>() {
+                            api.clear_input();
+                        }
+                    },
+                );
+            }
+        });
+    }
+
     fn listen(self, pending: emulator::Pending) {
         let Some(sender) = self.ui.sender.get_untracked() else {
             return;
@@ -185,6 +220,7 @@ impl TerminalPane {
     }
 
     fn observe(self) {
+        self.bind_enter();
         effect(move || self.sync_padding());
         effect(move || self.report_size());
         effect(move || self.restore_focus());

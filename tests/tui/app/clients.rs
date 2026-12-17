@@ -73,21 +73,34 @@ async fn input_reports_activity_once_a_second_and_at_once_after_focus_returns() 
 
 #[tokio::test]
 async fn a_read_only_client_sends_no_keys_to_the_panes() {
-    let attach = AttachOpts {
-        read_only: true,
-        ..AttachOpts::default()
-    };
-    let mut h = Harness::start_with(Config::default(), ECHO, attach, None).await;
-    h.frame().await;
+    use super::support::{Sandbox, connect, window_opts};
 
-    h.type_str("hidden").await;
-    h.key(KeyCode::Enter).await;
-    // Keys reach the daemon in order, so a marker sent after them shows whether they arrived.
-    h.probe.send_input(MAIN, "marker\r").await.expect("marker");
-    // The text alone is awaited: ConPTY may put escape sequences between echoed text and its
-    // carriage return, so "marker\r" need not be contiguous in the pane's byte stream.
-    let logs = wait_for(&mut h.probe, MAIN, "marker").await;
-    assert!(!logs.contains("hidden"), "{logs}");
+    timeout(Duration::from_millis(1800), async {
+        let config = Config::default();
+        let sandbox = Sandbox::new();
+        sandbox.serve(SESSION, &config).await;
+        let mut seed = connect(&sandbox.endpoint(SESSION)).await;
+        // A pipe captures the exact input without ConPTY echo or a redraw on attach.
+        let mut window = window_opts(MAIN, "exec cat");
+        window.spawn.pty = false;
+        seed.new_window(window).await.expect("cat pane");
+        let attach = AttachOpts {
+            read_only: true,
+            ..AttachOpts::default()
+        };
+        let mut h = Harness::attach_with(sandbox, SESSION, config, attach, None).await;
+        h.frame().await;
+        assert_eq!(h.app.active_pane, MAIN);
+
+        h.type_str("hidden").await;
+        h.key(KeyCode::Enter).await;
+        // The probe's marker must be the first input, including any stray Enter.
+        h.probe.send_input(MAIN, "marker\n").await.expect("marker");
+        let logs = wait_for(&mut h.probe, MAIN, "marker").await;
+        assert_eq!(logs.trim_end_matches(['\r', '\n']), "marker");
+    })
+    .await
+    .expect("read-only client input check");
 }
 
 #[tokio::test]

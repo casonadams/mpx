@@ -1,7 +1,6 @@
 use super::{fixture::*, *};
 
-#[test]
-fn typing_as_soon_as_a_split_appears_goes_to_the_new_pane() -> Result<(), String> {
+fn request_split() -> Result<Workspace, String> {
     let mut initial = board();
     initial.panes.truncate(1);
     initial.panes[0].rect = [0., 0., 1., 1.];
@@ -9,10 +8,10 @@ fn typing_as_soon_as_a_split_appears_goes_to_the_new_pane() -> Result<(), String
     w.app.wait_for_within("live p1", WAIT)?;
     w.app.press("Split right")?;
     assert_eq!(w.request("session.new_split")["anchor_id"], "p1");
-    let mut split = board();
-    split.preview_focus("p2");
-    w.update(split, "Logs")?;
-    w.app.press_keys(&["a", "b", "enter"])?;
+    Ok(w)
+}
+
+fn split_input(w: &mut Workspace) -> String {
     let mut typed = String::new();
     for command in w.drain() {
         if let Command::Request {
@@ -25,7 +24,58 @@ fn typing_as_soon_as_a_split_appears_goes_to_the_new_pane() -> Result<(), String
             typed.push_str(payload["args"]["data"].as_str().unwrap());
         }
     }
-    assert_eq!(typed, "ab\r");
+    typed
+}
+
+#[test]
+fn typing_as_soon_as_a_split_appears_goes_to_the_new_pane() -> Result<(), String> {
+    let mut w = request_split()?;
+    let mut split = board();
+    split.preview_focus("p2");
+    w.update(split, "Logs")?;
+    w.app.press_keys(&["a", "b", "enter"])?;
+    assert_eq!(split_input(&mut w), "ab\r");
+    Ok(())
+}
+
+#[test]
+fn enter_matched_in_the_first_split_frame_still_submits_after_focus_changes() -> Result<(), String>
+{
+    use nsh_core::{EventKind, EventPayload, MountItem, PayloadValue, ROOT_ID, keymap::Keystroke};
+    use std::sync::{Arc, OnceLock};
+
+    let mut w = request_split()?;
+    // The platform can match Return as soon as it paints the split, then
+    // deliver the command after the terminal's focus callback has run.
+    let pending = Arc::new(OnceLock::new());
+    let matched = pending.clone();
+    let enter = Keystroke::parse_with("enter", cfg!(target_os = "macos")).unwrap();
+    w.app.observe(move |_, batch| {
+        for item in &batch.items {
+            if let MountItem::Keymap(keys) = item {
+                let window = keys
+                    .bindings()
+                    .iter()
+                    .find_map(|k| k.window)
+                    .unwrap_or(ROOT_ID);
+                if let Some(id) = keys.find_in(window, enter, true, false).fired() {
+                    let _ = matched.set(id);
+                }
+            }
+        }
+    });
+    let mut split = board();
+    split.preview_focus("p2");
+    w.update(split, "Logs")?;
+    let id = *pending.get().expect("Return in the first split frame");
+    w.app.press_keys(&["a", "b"])?;
+    w.app.engine().control().dispatch_event(
+        ROOT_ID,
+        EventKind::KeyCommand,
+        EventPayload::Value(PayloadValue::Number(f64::from(id))),
+    );
+    w.app.settle();
+    assert_eq!(split_input(&mut w), "ab\r");
     Ok(())
 }
 
