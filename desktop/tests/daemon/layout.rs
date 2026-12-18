@@ -11,7 +11,7 @@ fn request_split() -> Result<Workspace, String> {
     Ok(w)
 }
 
-fn split_input(w: &mut Workspace) -> String {
+fn typed_in(w: &mut Workspace, pane: &str) -> String {
     let mut typed = String::new();
     for command in w.drain() {
         if let Command::Request {
@@ -20,11 +20,86 @@ fn split_input(w: &mut Workspace) -> String {
             ..
         } = command
         {
-            assert_eq!(payload["block_id"], "p2");
+            assert_eq!(payload["block_id"], pane);
             typed.push_str(payload["args"]["data"].as_str().unwrap());
         }
     }
     typed
+}
+
+fn assert_typing(w: &mut Workspace, pane: &str) -> Result<(), String> {
+    w.app.press_keys(&["a", "b", "enter"])?;
+    assert_eq!(typed_in(w, pane), "ab\r");
+    Ok(())
+}
+
+// AppKit can put the first responder back on the window as it finishes
+// opening. The window stays active, so there is no second activation event.
+#[component]
+fn OpeningWindow(props: ShellProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+    let content = element_ref();
+    let opening = stored(true);
+    let ready = signal(false);
+    content.on_focus_in(move || {
+        if opening.replace(false) {
+            nsh_core::element::dismiss_keyboard();
+        }
+    });
+    content.on_focus_out(move || ready.set(true));
+    view()
+        .flex_1()
+        .element_ref(&content)
+        .label(move || {
+            if ready.get() {
+                "Window ready"
+            } else {
+                "Opening"
+            }
+        })
+        .child(workspace(props.store.get(), props.local.get()))
+}
+
+#[test]
+fn a_new_window_accepts_typing_even_if_it_lost_input_focus_while_opening() -> Result<(), String> {
+    let mut start = board();
+    start.preview_focus("p2");
+    let mut w = Workspace::mount(start, tempfile::tempdir().unwrap(), |dir, link| {
+        let path = dir.join("hosts.json").display().to_string();
+        engine(nsh_testing::windowed_root_with::<OpeningWindow>(
+            move || {
+                provide_context(link.clone());
+                ShellProps {
+                    store: path.clone().into(),
+                    local: "memory".to_string().into(),
+                }
+            },
+        ))
+    })?;
+    w.app.wait_for_within("Window ready", WAIT)?;
+    assert_typing(&mut w, "p2")
+}
+
+#[test]
+fn clicking_the_selected_header_keeps_the_terminal_ready_for_typing() -> Result<(), String> {
+    let mut start = board();
+    start.preview_focus("p2");
+    let mut w = Workspace::with(start)?;
+    w.app
+        .set_environment("desktop", |e| e.idiom = nsh_core::platform::Idiom::Desktop)?;
+    w.app.wait_for_within("live p2", WAIT)?;
+    w.app.press("Logs")?;
+    assert_typing(&mut w, "p2")
+}
+
+#[test]
+fn clicking_a_sibling_terminal_transfers_typing_without_bouncing_back() -> Result<(), String> {
+    let mut w = Workspace::with(board())?;
+    w.app.wait_for_within("live p2", WAIT)?;
+    for pane in ["p2", "p1"] {
+        w.app.press(&format!("live {pane}"))?;
+        assert_typing(&mut w, pane)?;
+    }
+    Ok(())
 }
 
 #[test]
@@ -33,9 +108,7 @@ fn typing_as_soon_as_a_split_appears_goes_to_the_new_pane() -> Result<(), String
     let mut split = board();
     split.preview_focus("p2");
     w.update(split, "Logs")?;
-    w.app.press_keys(&["a", "b", "enter"])?;
-    assert_eq!(split_input(&mut w), "ab\r");
-    Ok(())
+    assert_typing(&mut w, "p2")
 }
 
 #[test]
@@ -75,7 +148,7 @@ fn enter_matched_in_the_first_split_frame_still_submits_after_focus_changes() ->
         EventPayload::Value(PayloadValue::Number(f64::from(id))),
     );
     w.app.settle();
-    assert_eq!(split_input(&mut w), "ab\r");
+    assert_eq!(typed_in(&mut w, "p2"), "ab\r");
     Ok(())
 }
 

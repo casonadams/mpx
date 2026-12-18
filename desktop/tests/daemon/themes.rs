@@ -21,7 +21,7 @@ foreground = "#4d4d4c"
 color04 = "#4271ae"
 "##;
 
-fn workspace_color(app: &Headless) -> u32 {
+pub(super) fn workspace_color(app: &Headless) -> u32 {
     app.screen()
         .view_style("id:workspace-surface")
         .unwrap()
@@ -29,6 +29,104 @@ fn workspace_color(app: &Headless) -> u32 {
         .background_color
         .unwrap()
         >> 8
+}
+
+fn text_color(app: &Headless, name: &str) -> u32 {
+    app.screen().span_style(name).unwrap().color.0 >> 8
+}
+
+#[test]
+fn choosing_a_theme_recolors_the_original_pane_and_the_next_split() -> Result<(), String> {
+    use fixture::Frame;
+    let mut first = board();
+    first.panes.truncate(1);
+    first.panes[0].rect = [0., 0., 1., 1.];
+    let mut w = Workspace::with(first)?;
+    w.app.wait_for_within("live p1", WAIT)?;
+    // The original pane has both a viewer palette and shell overrides.
+    w.streams[0]
+        .try_send(Ok(Frame::Theme(
+            mpx::vt::Theme {
+                colors: [Some([0xaa, 0xbb, 0xcc]), Some([0x12, 0x34, 0x56]), None],
+                palette: [(4, [0x11, 0x22, 0x33])].into(),
+                light: false,
+            }
+            .into(),
+        )))
+        .unwrap();
+    w.streams[0]
+        .try_send(Ok(Frame::Bytes(
+            "\x1b]10;#ffeedd\x07\r\n\x1b[34mBlue\x1b[0m\r\n\x1b[38;2;33;44;55mLiteral\x1b[0m"
+                .into(),
+        )))
+        .unwrap();
+    w.app.wait_for_within("Literal", WAIT)?;
+    let original = workspace_color(&w.app);
+    assert_eq!(text_color(&w.app, "live p1"), 0xffeedd);
+    w.invoke("Tomorrow Light")?;
+    let light = workspace_color(&w.app);
+    assert_ne!(light, original);
+    assert_eq!(text_color(&w.app, "live p1"), 0x4d4d4c);
+    assert_eq!(text_color(&w.app, "Blue"), 0x4271ae);
+    assert_eq!(text_color(&w.app, "Literal"), 0x212c37);
+    let mut split = board();
+    split.preview_focus("p2");
+    w.update(split, "Logs")?;
+    w.drain();
+    w.app.wait_for_within("live p2", WAIT)?;
+    assert_eq!(workspace_color(&w.app), light);
+    assert_eq!(text_color(&w.app, "live p2"), 0x4d4d4c);
+    w.invoke("Tomorrow Dark")?;
+    for line in ["live p1", "live p2"] {
+        assert_eq!(text_color(&w.app, line), 0xc5c8c6);
+    }
+    assert_eq!(text_color(&w.app, "Blue"), 0x81a2be);
+    w.invoke("Change theme")?;
+    w.app.press("System")?;
+    assert_eq!(text_color(&w.app, "live p1"), 0xffeedd);
+    assert_eq!(w.streams.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn picker_previews_both_panes_and_the_window_until_escape_or_return() -> Result<(), String> {
+    let mut w = Workspace::with(board())?;
+    w.app.wait_for_within("live p2", WAIT)?;
+    let original = (workspace_color(&w.app), text_color(&w.app, "live p1"));
+    let prefs = w.dir.path().join("appearance.json");
+    w.invoke("Change theme")?;
+    w.app.type_text("Search themes", "tomorrow")?;
+    w.app.wait_for_within("Tomorrow Dark", WAIT)?;
+    let dark = workspace_color(&w.app);
+    for line in ["live p1", "live p2"] {
+        assert_eq!(text_color(&w.app, line), 0xc5c8c6);
+    }
+    w.app.press_key("down")?;
+    let light = workspace_color(&w.app);
+    assert_ne!(dark, light);
+    assert_eq!(text_color(&w.app, "live p1"), 0x4d4d4c);
+    w.app.hover("Tomorrow Dark")?;
+    assert_eq!(workspace_color(&w.app), dark);
+    w.app.press_key("escape")?;
+    assert_eq!(
+        (workspace_color(&w.app), text_color(&w.app, "live p1")),
+        original
+    );
+    assert!(!prefs.exists());
+    w.app.press("Settings")?;
+    w.app.press("Themes")?;
+    w.app.press("Choose theme…")?;
+    w.app.type_text("Search themes", "tomorrow light")?;
+    w.app.wait_for_within("Tomorrow Light", WAIT)?;
+    assert_eq!(workspace_color(&w.app), light);
+    assert!(!prefs.exists());
+    w.app.press_key("enter")?;
+    w.app.press("Done")?;
+    assert_eq!(workspace_color(&w.app), light);
+    assert_eq!(text_color(&w.app, "live p2"), 0x4d4d4c);
+    let saved: Value = serde_json::from_slice(&fs::read(prefs).unwrap()).unwrap();
+    assert_eq!(saved["theme"], "tomorrow_light");
+    Ok(())
 }
 
 #[test]
@@ -58,14 +156,13 @@ fn tomorrow_pair_changes_visible_workspace_and_terminal_together_without_reconne
     assert_eq!(read(&library)["custom"].as_array().unwrap().len(), 2);
     w.app.press("Appearance · Dark")?;
     w.app.press("Done")?;
-    let color = |app: &Headless, name: &str| app.screen().span_style(name).unwrap().color.0 >> 8;
-    assert_eq!(color(&w.app, "live p1"), 0xc5c8c6);
+    assert_eq!(text_color(&w.app, "live p1"), 0xc5c8c6);
     let dark = workspace_color(&w.app);
     w.app.press("Settings")?;
     w.app.press("Themes")?;
     w.app.press("Appearance · Light")?;
     w.app.press("Done")?;
-    assert_eq!(color(&w.app, "live p1"), 0x4d4d4c);
+    assert_eq!(text_color(&w.app, "live p1"), 0x4d4d4c);
     assert_ne!(workspace_color(&w.app), dark);
     w.app.press("Settings")?;
     w.app.press("Themes")?;
@@ -79,7 +176,7 @@ fn tomorrow_pair_changes_visible_workspace_and_terminal_together_without_reconne
     w.app.press("Tint interface with theme")?;
     assert_ne!(workspace_color(&w.app), dark);
     w.app.press("Done")?;
-    assert_eq!(color(&w.app, "live p1"), 0xc5c8c6);
+    assert_eq!(text_color(&w.app, "live p1"), 0xc5c8c6);
     w.drain();
     assert_eq!(w.streams.len(), 2);
     fs::remove_file(file).unwrap();
@@ -245,16 +342,9 @@ fn command_search_offers_local_tomorrow_even_when_the_server_has_a_similar_actio
     Ok(())
 }
 
-#[test]
-fn picker_discovers_only_local_color_files_and_saves_only_the_selection() -> Result<(), String> {
-    let mut w = Workspace::with(board())?;
-    let folder = w.dir.path().join("themes");
-    let prefs = w.dir.path().join("appearance.json");
-    let library = w.dir.path().join("themes.json");
+fn write_picker_themes(root: &std::path::Path) {
+    let folder = root.join("themes");
     let color = "foreground=ffffff\nbackground=101926\ncommand=ignore\n";
-    w.invoke("theme")?;
-    w.app.wait_for_within("Search themes", WAIT)?;
-    w.app.press_key("escape")?;
     fs::create_dir_all(folder.join("nested")).unwrap();
     fs::write(folder.join("New-Harbor.ghostty"), color).unwrap();
     fs::write(
@@ -267,13 +357,27 @@ fn picker_discovers_only_local_color_files_and_saves_only_the_selection() -> Res
         (folder.join(".hidden"), "aaaaaa"),
         (folder.join("wrong.lua"), "bbbbbb"),
         (folder.join("nested/Outside"), "111111"),
-        (w.dir.path().join("Elsewhere"), "222222"),
+        (root.join("Elsewhere"), "222222"),
     ] {
         fs::write(file, format!("background={background}\nforeground=ffffff")).unwrap();
     }
     fs::write(folder.join("Malformed"), "broken").unwrap();
     #[cfg(unix)]
-    std::os::unix::fs::symlink(w.dir.path().join("Elsewhere"), folder.join("Redirect")).unwrap();
+    std::os::unix::fs::symlink(root.join("Elsewhere"), folder.join("Redirect")).unwrap();
+}
+
+#[test]
+fn picker_discovers_only_local_color_files_and_saves_only_the_selection() -> Result<(), String> {
+    let mut w = Workspace::with(board())?;
+    w.app.wait_for_within("live p1", WAIT)?;
+    let original = text_color(&w.app, "live p1");
+    let folder = w.dir.path().join("themes");
+    let prefs = w.dir.path().join("appearance.json");
+    let library = w.dir.path().join("themes.json");
+    w.invoke("theme")?;
+    w.app.wait_for_within("Search themes", WAIT)?;
+    w.app.press_key("escape")?;
+    write_picker_themes(w.dir.path());
     w.invoke("Change theme")?;
     w.app.wait_for_within("New-Harbor", WAIT)?;
     for visible in ["Sunrise", "tomorrow-dark", "tomorrow-light"] {
@@ -289,14 +393,21 @@ fn picker_discovers_only_local_color_files_and_saves_only_the_selection() -> Res
     ] {
         assert!(!w.app.shows(absent), "{absent}");
     }
+    w.app.hover("Sunrise")?;
+    assert_eq!(text_color(&w.app, "live p1"), 0x223344);
+    assert!(!prefs.exists() && !library.exists());
     w.app.type_text("Search themes", "no such theme")?;
     w.app.wait_for_within("No matching themes", WAIT)?;
+    assert_eq!(text_color(&w.app, "live p1"), original);
     w.app.press_key("escape")?;
     assert!(!prefs.exists() && !library.exists());
     w.invoke("Change theme")?;
     w.app.type_text("Search themes", "new harbor")?;
     w.app.wait_for_within("New-Harbor", WAIT)?;
+    assert_eq!(text_color(&w.app, "live p1"), 0xffffff);
+    assert!(!prefs.exists() && !library.exists());
     w.app.press_key("enter")?;
+    assert_eq!(text_color(&w.app, "live p1"), 0xffffff);
     let saved: Value = serde_json::from_slice(&fs::read(&library).unwrap()).unwrap();
     assert_eq!(saved["custom"].as_array().unwrap().len(), 1);
     assert_eq!(saved["custom"][0]["name"], "New-Harbor");

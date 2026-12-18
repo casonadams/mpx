@@ -67,6 +67,17 @@ fn indexed(index: u8) -> u32 {
 }
 
 impl TerminalColors {
+    pub(crate) fn overrides<'a>(
+        &self,
+        screen: &'a VtScreen,
+    ) -> Option<mpx::vt::ColorOverrides<'a>> {
+        if self.follow_shell {
+            screen.color_overrides()
+        } else {
+            None
+        }
+    }
+
     pub fn resolve(&self, color: Color) -> u32 {
         match color {
             Color::Rgb(r, g, b) => u32::from_be_bytes([0, r, g, b]),
@@ -127,7 +138,7 @@ impl TerminalColors {
         if mode == Fill::Off || mode == Fill::Auto && !grid.alternate_screen() {
             return None;
         }
-        let overrides = screen.color_overrides();
+        let overrides = self.overrides(screen);
         let edge = |x, y| {
             let style = grid.line_cell(grid.history_len() + y, x)?.style;
             let style = overrides.map_or(style, |o| o.style(style));

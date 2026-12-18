@@ -133,11 +133,13 @@ Open **Settings → Server** or click the tray icon to check the **local** mpx s
 
 ![The mpx theme picker shows Tomorrow Dark selected, with two local theme files and built-in palettes](theme-picker.png)
 
-Open the command palette with `Cmd-Shift-P` on Mac or `Ctrl-Shift-P` on Linux and Windows. Run **Change theme** or open **Settings → Themes → Choose theme…**. Type part of a name, then click a row or use the arrow keys and **Return**. **Esc** leaves your colors alone. You can also type a built-in or saved name such as **Tomorrow Dark** directly in the command palette.
+Open the command palette with `Cmd-Shift-P` on Mac or `Ctrl-Shift-P` on Linux and Windows. Run **Change theme** or open **Settings → Themes → Choose theme…**. Type part of a name, move the pointer over a row or use the arrow keys to preview colors in your running terminals. Click or press **Return** to save the choice on this device. **Esc** restores the previous colors. You can also type a built-in or saved name such as **Tomorrow Dark** directly in the command palette.
 
-**System** starts with Daylight and Graphite. Choose a light theme and a dark theme, then select **System** to switch between your choices automatically. **Switch appearance mode** swaps between the two manually.
+A named theme applies to existing panes, scrollback and new splits, even if a shell or another viewer previously set a palette. Programs keep any exact RGB colors they use for individual cells. Changing themes leaves your running jobs and other devices alone.
 
-**Tint interface with theme** is on by default. The sidebar, tabs and controls follow your terminal colors. When a shell sets both the foreground and background, that window follows the focused pane until the colors reset or you switch panes. Shell colors never overwrite a saved theme. Turn tint off under **Settings → Themes** to keep the default light or dark interface.
+**System** starts with Daylight and Graphite. Choose a light theme and a dark theme, then select **System** to switch between your choices automatically. **Switch appearance mode** swaps between the two manually. In **System**, a pane can also use a palette supplied by its shell or host.
+
+**Tint interface with theme** is on by default. The sidebar, tabs and controls follow your terminal colors. In **System**, when a shell sets both the foreground and background, that window follows the focused pane until the colors reset or you switch panes. Shell colors never overwrite a saved theme. Turn tint off under **Settings → Themes** to keep the default light or dark interface.
 
 #### Local theme files
 

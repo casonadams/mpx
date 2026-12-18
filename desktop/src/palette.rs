@@ -580,6 +580,56 @@ fn sessions(listings: &[Listing], query: &str) -> Vec<Choice> {
     rows
 }
 
+fn list_selection(
+    ui: Ui,
+    choices: Memo<Vec<Choice>>,
+    list: ElementRef,
+    visible_rows: impl Fn() -> usize + Copy + 'static,
+) -> Signal<usize> {
+    let panel = ui.panel.get_untracked();
+    let selected = signal(0usize);
+    effect(move || {
+        ui.draft.get();
+        selected.set(0);
+        list.scroll_to_offset(px(0.), false);
+    });
+    if matches!(panel, Panel::ThemePicker | Panel::Palette) {
+        themes::preview_selection(move || {
+            choices.with(|rows| match &rows.get(selected.get())?.action {
+                Action::Theme(entry) => Some(entry.clone()),
+                _ => None,
+            })
+        });
+    }
+    for (key, delta) in list_keys(ui.settings.with_untracked(|s| s.interface.vim_lists)) {
+        on_key_with(
+            key,
+            KeyOptions {
+                when: nsh_core::keymap::When::Always,
+                repeat: true,
+                ..Default::default()
+            },
+            move |_| {
+                let n = choices.with_untracked(Vec::len);
+                let next = selected
+                    .get_untracked()
+                    .saturating_add_signed(delta)
+                    .min(n.saturating_sub(1));
+                selected.set(next);
+                if !matches!(panel, Panel::Switch | Panel::Sessions) {
+                    let middle = if panel == Panel::ThemePicker {
+                        visible_rows() / 2
+                    } else {
+                        4
+                    };
+                    list.scroll_to_offset(px(next.saturating_sub(middle) as f32 * 36.), false);
+                }
+            },
+        );
+    }
+    selected
+}
+
 pub fn palette(ui: Ui, available: ReadSignal<f32>) -> impl IntoElement {
     let panel = ui.panel.get_untracked();
     let found = signal(Vec::<Listing>::new());
@@ -647,49 +697,18 @@ pub fn palette(ui: Ui, available: ReadSignal<f32>) -> impl IntoElement {
         switcher::numbers(choices, choose);
     }
     let claimed = computed(move || crate::commands::Overrides::claimed(ui));
-    let selected = signal(0usize);
     let list = element_ref();
     // Leave the theme controls visible in a short or floating window.
     let visible_rows = move || {
         let height = available.get();
         ((height * 0.92 - 144.) / 36.).clamp(2., 9.) as usize
     };
+    let selected = list_selection(ui, choices, list, visible_rows);
     let pick = move || {
         if let Some(choice) = choices.with_untracked(|v| v.get(selected.get_untracked()).cloned()) {
             choose(choice)
         }
     };
-    effect(move || {
-        ui.draft.get();
-        selected.set(0);
-        list.scroll_to_offset(px(0.), false);
-    });
-    for (key, delta) in list_keys(ui.settings.with_untracked(|s| s.interface.vim_lists)) {
-        on_key_with(
-            key,
-            KeyOptions {
-                when: nsh_core::keymap::When::Always,
-                repeat: true,
-                ..Default::default()
-            },
-            move |_| {
-                let n = choices.with_untracked(Vec::len);
-                let next = selected
-                    .get_untracked()
-                    .saturating_add_signed(delta)
-                    .min(n.saturating_sub(1));
-                selected.set(next);
-                if !picker {
-                    let middle = if panel == Panel::ThemePicker {
-                        visible_rows() / 2
-                    } else {
-                        4
-                    };
-                    list.scroll_to_offset(px(next.saturating_sub(middle) as f32 * 36.), false);
-                }
-            },
-        );
-    }
     view()
         .p(px(if picker { 7. } else { 12. }))
         .gap(px(if picker { 5. } else { 10. }))
@@ -748,6 +767,11 @@ pub fn palette(ui: Ui, available: ReadSignal<f32>) -> impl IntoElement {
                             .hover(|s| s.bg(paint(HOVER)))
                             .cursor_pointer()
                             .on_press(move || choose(item.get_untracked()));
+                        if panel == Panel::ThemePicker {
+                            row = row.on_mouse_move(move |_: &MouseEvent| {
+                                selected.set(i.get_untracked())
+                            });
+                        }
                         if let Action::Theme(entry) = item.get_untracked().action {
                             row = row.child(entry.preview(ui));
                         }

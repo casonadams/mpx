@@ -1,5 +1,5 @@
-//! A workspace color scheme is a local fallback. An application's explicit
-//! RGB colors and the terminal host's OSC overrides always take precedence.
+//! Named themes replace pane defaults in the viewer. System also follows
+//! the shell's palette. Explicit RGB text stays with its application.
 use crate::{preferences, state::Ui};
 use nsh_core::{
     element::{dark, global, set_tokens},
@@ -421,6 +421,7 @@ struct WindowPalette(Memo<Option<Palette>>);
 pub(crate) fn watch_window(ui: Ui) {
     let enabled = computed(move || {
         ui.settings.with(|s| s.interface.tint)
+            && terminal_colors(|colors| colors.follow_shell)
             && ui.connected()
             && ui.board.with(|b| b.focused().is_some())
     });
@@ -444,7 +445,14 @@ pub(crate) fn terminal_colors<T>(read: impl FnOnce(&TerminalColors) -> T) -> T {
 }
 
 pub(crate) fn watch(settings: Signal<Settings>, library: Signal<Library>) {
-    let mode = computed(move || settings.with(|s| s.theme));
+    let preview = picker::preview();
+    let mode = computed(move || {
+        preview.with(|entry| {
+            entry
+                .as_ref()
+                .map_or_else(|| settings.with(|s| s.theme), |e| e.theme)
+        })
+    });
     effect(move || {
         set_color_scheme(match mode.get() {
             Theme::System => Appearance::System,
@@ -453,36 +461,39 @@ pub(crate) fn watch(settings: Signal<Settings>, library: Signal<Library>) {
         });
     });
     let selected = computed(move || {
-        settings.with(|s| {
-            let theme = if s.theme == Theme::System {
-                s.variant(dark())
-            } else {
-                s.theme
-            };
-            (
-                theme,
-                if theme.light() {
-                    s.variants.extend_light
-                } else {
-                    s.variants.extend_dark
-                },
-                s.terminal.rendering,
-                s.interface.tint,
-            )
-        })
-    });
-    effect(move || {
-        let (theme, extended, rendering, tint) = selected.get();
-        let custom = library.with(|l| l.get(theme).cloned());
+        let mode = mode.get();
+        let settings = settings.get();
+        let follow_shell = mode == Theme::System;
+        let theme = if follow_shell {
+            settings.variant(dark())
+        } else {
+            mode
+        };
+        let custom = preview
+            .with(|entry| entry.as_ref()?.custom.as_ref().map(|s| s.palette.clone()))
+            .or_else(|| library.with(|l| l.get(theme).cloned()));
         let colors = TerminalColors {
             theme,
+            follow_shell,
             custom,
-            extended,
-            rendering,
+            extended: if theme.light() {
+                settings.variants.extend_light
+            } else {
+                settings.variants.extend_dark
+            },
+            rendering: settings.terminal.rendering,
         };
+        (colors, settings.interface.tint)
+    });
+    effect(move || {
+        let (colors, tint) = selected.get();
         global::<Palette>().set(colors.interface(tint));
         global::<TerminalColors>().set(colors);
     });
+    watch_tokens();
+}
+
+fn watch_tokens() {
     // Supply the same defaults to NSH's text inputs, selection and inverse
     // video. Reading the palette here also tracks the system appearance.
     let original = untracked(|| nsh_core::element::tokens().as_ref().clone());

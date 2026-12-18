@@ -428,6 +428,28 @@ fn settings_and_the_tray_share_launch_controls() -> Result<(), String> {
 }
 
 #[test]
+fn closing_a_window_with_a_live_preview_restores_the_other_windows_theme() -> Result<(), String> {
+    use super::themes::workspace_color;
+    let temp = tempfile::tempdir().unwrap();
+    let mut app = launch(temp.path(), true, None);
+    let original = workspace_color(&app);
+    app.press_key("cmd+shift+p")?;
+    app.type_text("Search commands", "change theme")?;
+    app.press_key("enter")?;
+    app.type_text("Search themes", "tomorrow dark")?;
+    assert_eq!(workspace_color(&app), 0x252729);
+    choose(&mut app, "New Window");
+    app.wait_until("two workspaces", WAIT, |screen| {
+        screen.texts().iter().filter(|s| **s == "Workspace").count() == 2
+    })?;
+    app.press_window_close("main")?;
+    app.wait_for_gone("Search themes", WAIT)?;
+    assert_eq!(workspace_color(&app), original);
+    assert!(!temp.path().join("appearance.json").exists());
+    Ok(())
+}
+
+#[test]
 fn a_new_window_has_its_own_dialog_but_the_same_font_and_tray() -> Result<(), String> {
     let temp = tempfile::tempdir().unwrap();
     let mut app = launch(temp.path(), true, None);

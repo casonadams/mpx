@@ -11,8 +11,37 @@ use std::{fs, path::Path, rc::Rc};
 #[derive(Clone, PartialEq)]
 pub(crate) struct Entry {
     pub name: String,
-    theme: Theme,
-    custom: Option<Rc<Saved>>,
+    pub(super) theme: Theme,
+    pub(super) custom: Option<Rc<Saved>>,
+}
+
+pub(super) fn preview() -> Signal<Option<Rc<Entry>>> {
+    nsh_core::element::global()
+}
+
+// Keep the preview out of saved settings and the library. Only the active
+// picker owns it, even if a second window opens a picker before this closes.
+pub(crate) fn preview_selection(highlight: impl Fn() -> Option<Entry> + 'static) {
+    let window = nsh_core::element::desktop::current_window();
+    let active = computed(move || {
+        if window.state().is_none_or(|s| s.focused) {
+            highlight()
+        } else {
+            None
+        }
+    });
+    let preview = preview();
+    effect(move || {
+        if let Some(entry) = active.get() {
+            let entry = Rc::new(entry);
+            preview.set(Some(entry.clone()));
+            cleanup(move || {
+                if preview.with_untracked(|p| p.as_ref().is_some_and(|e| Rc::ptr_eq(e, &entry))) {
+                    preview.set(None);
+                }
+            });
+        }
+    });
 }
 
 impl Entry {
@@ -163,8 +192,11 @@ pub(crate) fn load(ui: Ui, checking: Signal<bool>) -> Signal<Vec<Entry>> {
         return signal(Vec::new());
     }
     let mut rows = entries(ui);
-    let (Panel::ThemePicker, Some(directory)) = (panel, ui.options.with(|o| o.theme_dir.clone()))
-    else {
+    if panel != Panel::ThemePicker {
+        return signal(rows);
+    }
+    let Some(directory) = ui.options.with(|o| o.theme_dir.clone()) else {
+        rows.sort_by_key(|entry| !entry.selected(ui));
         return signal(rows);
     };
     let list = signal(Vec::new());
@@ -206,7 +238,7 @@ pub(crate) fn load(ui: Ui, checking: Signal<bool>) -> Signal<Vec<Entry>> {
 pub(crate) fn footer(ui: Ui) -> View {
     let compact = signal(false);
     view()
-        .on_layout(move |b: &Bounds<Points>| compact.set(b.size.width.0 < 435.))
+        .on_layout(move |b: &Bounds<Points>| compact.set(b.size.width.0 < 480.))
         .flex_row()
         .items_center()
         .gap(px(8.))
@@ -216,7 +248,7 @@ pub(crate) fn footer(ui: Ui) -> View {
         .child(when(
             move || !compact.get(),
             move || {
-                text("↵  Apply    Esc  Cancel")
+                text("↑↓ Preview   ↵ Apply   Esc Cancel")
                     .flex_1()
                     .text_color(paint(MUTED))
                     .text_size(px(12.))

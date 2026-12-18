@@ -344,6 +344,8 @@ pub struct TerminalColors {
     pub custom: Option<Imported>,
     pub extended: bool,
     pub theme: Theme,
+    /// In System mode, the pane can supply its own default colors.
+    pub follow_shell: bool,
 }
 
 impl TerminalColors {

@@ -28,6 +28,7 @@ struct TerminalPane {
     ui: Ui,
     at: ReadSignal<Placement>,
     reference: ComponentRef<Terminal>,
+    has_keyboard: Stored<bool>,
     model: Stored<emulator::Model>,
     title: Signal<String>,
     layout: Signal<Metrics>,
@@ -47,6 +48,7 @@ pub(super) fn pane(ui: Ui, at: ReadSignal<Placement>, handles: Handles) -> impl 
         ui,
         at,
         reference: component_ref(),
+        has_keyboard: stored(false),
         model: stored(pending.model.clone()),
         title: signal(String::new()),
         layout: signal(Metrics::default()),
@@ -262,8 +264,9 @@ impl TerminalPane {
         });
     }
 
-    // A cancelled or failed host switch leaves the old pane mounted.
-    // Return keyboard focus when the control that was clicked disappears.
+    // The selected pane and the native text input can lose focus separately.
+    // In particular, opening a window can move focus back to its root without
+    // another window activation or a change to the selected pane.
     fn restore_focus(self) {
         self.restart.get();
         let window = nsh_core::element::desktop::current_window();
@@ -277,16 +280,18 @@ impl TerminalPane {
                 && self.layout.get().cells != (0, 0)
         };
         if should_focus() {
-            // A window regaining focus already has a mounted terminal.
-            // Return input to it immediately, including after closing
-            // another workspace. A background stream must never steal it.
             if let Some(api) = self.reference.api::<TerminalApi>() {
                 api.focus();
-                return;
+                if self.has_keyboard.get() {
+                    return;
+                }
             }
-            // Wait for the input to join the native view tree.
-            set_timeout(Duration::from_millis(16), move || {
-                if untracked(should_focus)
+            // The API can exist before the native input accepts focus. Try
+            // once more after mounting unless focus arrived or moved on.
+            spawn(async move {
+                nsh_core::element::next_frame().await;
+                if !self.has_keyboard.get()
+                    && untracked(should_focus)
                     && let Some(api) = self.reference.api::<TerminalApi>()
                 {
                     api.focus()
@@ -368,10 +373,12 @@ fn cursor_style(
                 BlinkingBar | SteadyBar | BlinkingUnderline | SteadyUnderline => 1.,
                 _ => 0.63,
             };
-            let color = ink.map_or_else(
-                || crate::theme::terminal_colors(|c| c.cursor(c.theme.palette(false))),
-                |[r, g, b]| u32::from_be_bytes([0, r, g, b]),
-            );
+            let color = crate::theme::terminal_colors(|c| {
+                ink.filter(|_| c.follow_shell).map_or_else(
+                    || c.cursor(c.theme.palette(false)),
+                    |[r, g, b]| u32::from_be_bytes([0, r, g, b]),
+                )
+            });
             rgb(color).alpha(alpha)
         })
 }
@@ -751,15 +758,26 @@ impl TerminalPane {
             })
     }
 
-    fn body(self) -> impl IntoElement {
+    fn input_focus(self) -> ElementRef {
         // The terminal consumes clicks to focus its own text input. Observe
         // that focus change without intercepting selection or mouse reports.
         let body = element_ref();
         body.on_focus_in(move || {
+            self.has_keyboard.replace(true);
             if self.ui.panel.get_untracked() == Panel::None && !untracked(|| self.tracking()) {
                 self.focus();
             }
         });
+        body.on_focus_out(move || {
+            self.has_keyboard.replace(false);
+            // A click can move directly into another terminal. Let its
+            // focus callback select that pane before trying to recover.
+            nsh_core::element::after_answer(move || self.restore_focus());
+        });
+        body
+    }
+
+    fn body(self) -> impl IntoElement {
         let height = signal(0.);
         // NSH bottom-aligns scrollback. Clip the list to whole rows so a
         // fraction of an old line can't peek out above the first live row.
@@ -785,7 +803,7 @@ impl TerminalPane {
             (px(top), px(spare - top))
         });
         view()
-            .element_ref(&body)
+            .element_ref(&self.input_focus())
             .flex_1()
             .min_h(px(0.))
             .px(move || px(self.ui.settings.with(|s| s.interface.padding_x.min(32)) as f32))
@@ -879,6 +897,35 @@ impl TerminalPane {
             )
     }
 
+    fn surface_color(self) -> Rgba {
+        let opacity = self.ui.settings.with(|s| {
+            if !self.focused() && s.dim_inactive {
+                s.interface.surface_opacity.clamp(10, 100)
+            } else {
+                100
+            }
+        });
+        // Floating panes cover another terminal. Keep their
+        // own surface solid so the two texts never overlap.
+        let floating = self.at.with(|p| p.pane.layer.is_some());
+        let alpha = if floating {
+            1.
+        } else {
+            f32::from(opacity) / 100. * (1. - self.ui.interface().transparency())
+        };
+        let background = self.padding.get().unwrap_or_else(|| {
+            crate::theme::terminal_colors(|c| {
+                if c.follow_shell
+                    && let Some(bg) = self.colors.with(|p| p.background)
+                {
+                    return bg;
+                }
+                c.background()
+            })
+        });
+        rgb(background).alpha(alpha)
+    }
+
     fn render(self, handles: Handles) -> impl IntoElement {
         let rect = move |i| Length::from(relative(self.at.with(|p| p.pane.rect[i])));
         let pinch = stored(crate::pointer::Pinch::default());
@@ -943,29 +990,7 @@ impl TerminalPane {
                     .flex_1()
                     .min_h(px(0.))
                     .overflow_hidden()
-                    .bg(move || {
-                        let opacity = self.ui.settings.with(|s| {
-                            if !self.focused() && s.dim_inactive {
-                                s.interface.surface_opacity.clamp(10, 100)
-                            } else {
-                                100
-                            }
-                        });
-                        // Floating panes cover another terminal. Keep their
-                        // own surface solid so the two texts never overlap.
-                        let floating = self.at.with(|p| p.pane.layer.is_some());
-                        let alpha = if floating {
-                            1.
-                        } else {
-                            f32::from(opacity) / 100. * (1. - self.ui.interface().transparency())
-                        };
-                        rgb(self
-                            .padding
-                            .get()
-                            .or_else(|| self.colors.with(|colors| colors.background))
-                            .unwrap_or_else(|| crate::theme::terminal_colors(|c| c.background())))
-                        .alpha(alpha)
-                    })
+                    .bg(move || self.surface_color())
                     .rounded(move || px(if self.ui.interface().compact { 3. } else { 9. }))
                     .border_1()
                     .transition_colors()

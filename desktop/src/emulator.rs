@@ -124,8 +124,8 @@ impl TerminalEmulator for Surface {
         let Some(cells) = terminal.screen().grid().line_cells(index) else {
             return TerminalLine::default();
         };
-        let colors = terminal.screen().color_overrides();
         crate::theme::terminal_colors(|palette| {
+            let colors = palette.overrides(terminal.screen());
             let mut runs: Vec<TerminalRun> = Vec::new();
             let mut previous = None;
             for cell in cells.iter() {
