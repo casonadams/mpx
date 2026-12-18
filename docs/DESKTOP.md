@@ -127,7 +127,7 @@ Open **Settings → Server** or click the tray icon to check the **local** mpx s
 | Themes | [Choose a theme](#choose-a-theme), set the light and dark palettes for System, match the interface to the terminal or edit and import colors. |
 | Terminal | Choose the [font](REX.md#change-the-desktop-terminal-font), fallback families, line spacing, cursor shape, blink, contrast, selection, keyboard, recent paths, generated titles and [local startup defaults](#local-terminals-and-ssh-agents). |
 | Shortcuts | Filter commands, record a replacement, remove a binding or reset to defaults. The connected host’s bindings take precedence. |
-| Remote Hosts | Manage saved endpoints, disconnect, reconnect, choose session discovery and the SSH agent, and copy the local server’s phone address. |
+| Remote Hosts | Manage saved endpoints, disconnect, reconnect, choose session discovery and the SSH agent, and copy local, network, and detected Tailscale connection addresses. |
 
 ### Choose a theme
 

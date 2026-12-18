@@ -82,6 +82,8 @@ mod daemon {
             },
             #[cfg(unix)]
             ssh_target: || "dev@studio.local".into(),
+            #[cfg(unix)]
+            tailnet_lookup: || Box::pin(async { vec!["100.101.102.103".parse().unwrap()] }),
         };
         let launch = move |_: &mut Profiles| {
             Ok(Launch {

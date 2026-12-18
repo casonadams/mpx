@@ -76,6 +76,8 @@ pub fn App() -> impl IntoElement {
             agents: mpx::rex::cli::AgentScope::local().ok(),
             #[cfg(unix)]
             ssh_target: mpx::rex::remote::local_ssh_target,
+            #[cfg(unix)]
+            tailnet_lookup: || Box::pin(mpx::rex::remote::tailscale_ips()),
         };
         workspace(options, |profiles| {
             Launch::from_args(args.as_ref().map_err(Clone::clone)?, profiles)
@@ -83,6 +85,10 @@ pub fn App() -> impl IntoElement {
         .into_element()
     })
 }
+
+#[cfg(unix)]
+pub type TailnetLookup =
+    fn() -> std::pin::Pin<Box<dyn Future<Output = Vec<std::net::IpAddr>> + Send>>;
 
 /// Device-local preferences and system services, independent of which
 /// workspace is currently connected.
@@ -95,6 +101,8 @@ pub struct AppOptions {
     pub agents: Option<mpx::rex::cli::AgentScope>,
     #[cfg(unix)]
     pub ssh_target: fn() -> String,
+    #[cfg(unix)]
+    pub tailnet_lookup: TailnetLookup,
 }
 
 /// Mount the workspace inside a native window. Resolve the initial route

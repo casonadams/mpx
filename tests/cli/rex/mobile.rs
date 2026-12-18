@@ -19,16 +19,44 @@ async fn server_status_gives_the_phone_a_route_to_the_live_session_without_chang
         let session = fx.create_session().await;
         let info = fx.json(&["__internal", "autostart-status"]).await;
         assert_eq!(info["endpoint"], fx.ep);
+        use std::{fs, os::unix::fs::PermissionsExt};
+        let cli = fx.dir.path().join("tailscale");
+        fs::write(
+            &cli,
+            "#!/bin/sh\n[ \"$1\" = ip ] && printf '%s\\n' 100.101.102.103 fd7a:115c:a1e0::1\n",
+        )
+        .unwrap();
+        fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
         for verb in ["status", "start"] {
-            let output = fx.run(&["server", verb], 0).await;
+            let result = fx
+                .command(&["server", verb])
+                .env("PATH", format!("{}:/usr/bin:/bin", fx.dir.path().display()))
+                .output()
+                .await
+                .unwrap();
+            assert!(result.status.success(), "{:?}", result.stderr);
+            let output = String::from_utf8(result.stdout).unwrap();
+            assert!(output.contains(&format!("This device only: {}", fx.ep)));
             let address = output
                 .lines()
-                .find_map(|s| s.strip_prefix("Rex over SSH: ssh://"))
+                .find_map(|s| s.strip_prefix("  Local network (SSH): ssh://"))
                 .expect("phone address");
             let (login, path) = address.split_once('/').unwrap();
             assert!(!login.is_empty());
             let socket = format!("unix:///{path}");
             assert_eq!(socket, fx.ep);
+            for (family, host) in [("IPv4", "100.101.102.103"), ("IPv6", "[fd7a:115c:a1e0::1]")] {
+                let address = output
+                    .lines()
+                    .find_map(|s| s.strip_prefix(&format!("  Tailscale {family} (SSH): ssh://")))
+                    .expect("Tailscale address");
+                let (_, path) = address.split_once('/').unwrap();
+                assert_eq!(format!("unix:///{path}"), fx.ep);
+                assert_eq!(
+                    address.split_once('/').unwrap().0.rsplit('@').next(),
+                    Some(host)
+                );
+            }
             let list = fx.json(&["-S", &socket, "ls", "--json"]).await;
             assert_eq!(list["sessions"][0]["session_id"], session["session_id"]);
         }

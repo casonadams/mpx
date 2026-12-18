@@ -17,6 +17,26 @@ fn phone_setup_only_shares_a_local_socket_advertised_by_the_server() {
     assert!(!Endpoint::Ssh("ssh://somewhere/tmp/run/second".into()).is_local_listener(&status));
 }
 
+#[cfg(unix)]
+#[test]
+fn connection_addresses_omit_missing_networks_and_do_not_reshare_a_remote_socket() {
+    let local = Endpoint::Local("/tmp/run/control".into());
+    let addresses = local.connection_addresses("", &[]);
+    assert_eq!(
+        addresses
+            .iter()
+            .map(|address| address.uri.as_str())
+            .collect::<Vec<_>>(),
+        ["unix:///tmp/run/control"]
+    );
+    let remote = Endpoint::Ssh("ssh://user@host/tmp/run/control".into());
+    assert!(
+        remote
+            .connection_addresses("dev@studio.local", &["100.101.102.103".parse().unwrap()])
+            .is_empty()
+    );
+}
+
 #[test]
 fn phone_addresses_pin_the_socket_even_with_a_different_ssh_login_path() {
     let socket = Endpoint::Local("/run/user/1000/mpx/rex/control".into());

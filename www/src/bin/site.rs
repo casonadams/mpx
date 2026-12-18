@@ -120,7 +120,7 @@ fn home() -> String {
         </article>
         <article class="card">
           <h3>SSH</h3>
-          <p>For Rex on iOS, choose <strong>Connect phone</strong> on the host or run <code>mpx server start</code> to start or reuse the shared server. In <strong>Add Remote Host</strong>, paste the full SSH address including the socket path.</p>
+          <p>For Rex on iOS, choose <strong>Connect phone</strong> on the host or run <code>mpx server start</code>. Copy a <strong>Local network</strong> or <strong>Tailscale</strong> SSH address into <strong>Add Remote Host</strong>. Keep the socket path; the same-device Unix socket does not work on a phone.</p>
           <a href="{SOURCE}/REX.md#connect-the-rex-mobile-app-over-ssh">Set up Rex mobile and check compatibility</a>
         </article>
       </div>

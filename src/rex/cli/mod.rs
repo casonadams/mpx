@@ -228,10 +228,13 @@ async fn status(a: &Args, c: &mut Control, connected: &Endpoint) -> Result<i32> 
     } else {
         print!("{}", output::status(&s, None));
         #[cfg(unix)]
-        if connected.is_local_listener(&s)
-            && let Ok(uri) = connected.phone_address(&super::remote::local_ssh_target())
-        {
-            println!("Rex over SSH: {uri}");
+        if connected.is_local_listener(&s) {
+            let login = super::remote::local_ssh_target();
+            let tailnet = super::remote::tailscale_ips().await;
+            println!("\nRex connection addresses:");
+            for address in connected.connection_addresses(&login, &tailnet) {
+                println!("  {}: {}", address.label, address.uri);
+            }
         }
     }
     Ok(0)

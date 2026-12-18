@@ -270,11 +270,23 @@ async fn changing_font_reflows_the_pty_without_resizing_the_window_or_losing_inp
 async fn phone_setup_copies_the_live_socket_even_after_changing_host_and_port() {
     exercise([1, 1], |app, listen| {
         app.press("Connect phone")?;
-        let uri = format!("ssh://dev@studio.local{listen}");
-        app.wait_for_within(&format!("text:{uri}"), WAIT)?;
-        app.press("Copy address")?;
-        app.wait_for_within("Copied", WAIT)?;
-        assert_eq!(app.screen().clipboard(), Some(uri.as_str()));
+        for (label, uri) in [
+            ("This device only", format!("unix://{listen}")),
+            (
+                "Local network (SSH)",
+                format!("ssh://dev@studio.local{listen}"),
+            ),
+            (
+                "Tailscale IPv4 (SSH)",
+                format!("ssh://dev@100.101.102.103{listen}"),
+            ),
+        ] {
+            app.wait_for_within(&format!("text:{uri}"), WAIT)?;
+            app.press(&format!("Copy {label}"))?;
+            app.wait_until("selected address copied", WAIT, |screen| {
+                screen.clipboard() == Some(uri.as_str())
+            })?;
+        }
         app.clear("dev@studio.local")?;
         app.wait_for_gone("Copy address", WAIT)?;
         const HINT: &str = "text:user@host or user@host:port";

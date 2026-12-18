@@ -1,5 +1,9 @@
 //! Control client for local IPC and explicitly selected SSH hosts. The SSH
 //! transport never accepts a shell command from a peer or a saved host label.
+mod addresses;
+pub use addresses::ConnectionAddress;
+#[cfg(unix)]
+pub use addresses::tailscale_ips;
 mod interactive;
 pub(super) use interactive::Progress;
 mod ordered;

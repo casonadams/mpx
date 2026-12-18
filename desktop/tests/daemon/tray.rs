@@ -60,6 +60,8 @@ fn MenuApp(props: AppProps, _cx: Scope<NoEvent>) -> impl IntoElement {
                         agents: None,
                         #[cfg(unix)]
                         ssh_target: || "local.test".into(),
+                        #[cfg(unix)]
+                        tailnet_lookup: || Box::pin(async { Vec::new() }),
                     },
                     |_| {
                         Err(mpx::rex::Error {

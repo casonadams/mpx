@@ -10,7 +10,7 @@ mpx [OPTIONS] [COMMAND]
 
 Use [the server, desktop and SSH guide](REX.md) for `mpx server`, `mpx tui`, `mpx gui`, `mpx hosts` and Rex-compatible scripts. Prefix an overlapping command with `mpx rex` or use `mpx -S HOST` for the Rex grammar. For instance, `mpx rex run -s dev --wait -- cargo check` runs in a shared session. `mpx api list`, `mpx api describe METHOD` and `mpx api call METHOD JSON` expose the server interface. Use `mpx events` to follow events and `mpx cp` for file transfer.
 
-On macOS and Linux, `mpx server start` and `mpx server status` print a **Rex over SSH** address for a local server listening on a compatible Unix socket. Use the complete address in [Rex on iOS](REX.md#connect-the-rex-mobile-app-over-ssh). The suggested login and hostname can be edited for your network. The JSON output is unchanged.
+On macOS and Linux, `mpx server start` and `mpx server status` show the local socket and suggested SSH addresses for the local network and, when detected, Tailscale. Use the full SSH address in [Rex on iOS](REX.md#connect-the-rex-mobile-app-over-ssh), not the same-device socket. The addresses do not verify reachability or SSH access. The JSON output is unchanged.
 
 The [portable build](INSTALL.md#native-desktop-and-ssh-server) opens `mpx gui` in the same executable. The regular CLI looks for the desktop launcher. Both accept `mpx -S HOST gui SESSION` and `mpx gui -s SESSION --autostart=false`. Closing a workspace window leaves the [tray menu](DESKTOP.md) available. **Quit mpx** exits the app and returns to the invoking terminal.
 
