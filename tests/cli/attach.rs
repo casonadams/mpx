@@ -80,11 +80,21 @@ fn printable_root_binding_detaches_after_plain_input_in_the_same_read() {
         &["attach"],
         &[("READY", b"a"), ("READYa", b"b"), ("READYab", b"cx")],
     );
-    let log = fx.logs("echo");
-    assert!(
-        log.contains("READYabc") && !log.contains("READYabcx"),
-        "{log}"
-    );
+    let log = fx.query(|mut client| async move {
+        client.send_input("echo", "/done").await.unwrap();
+        tokio::time::timeout(Duration::from_millis(1500), async {
+            loop {
+                let (log, _) = client.logs("echo", None, false, None).await.unwrap();
+                if log.ends_with("/done") {
+                    break log;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("pane did not echo the post-detach marker")
+    });
+    assert!(log.ends_with("READYabc/done"), "{log:?}");
 }
 
 #[test]

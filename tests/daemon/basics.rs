@@ -49,20 +49,27 @@ async fn pty_output_is_captured() {
 #[tokio::test]
 async fn interactive_pty_shell_runs_input() {
     tokio::time::timeout(Duration::from_millis(1800), async {
-        let mut shell = pty("shell", "sh", &["-i"]);
-        shell.env = vec![
-            ("PS1".into(), "MPX_READY> ".into()),
-            ("ENV".into(), String::new()),
-            ("HISTFILE".into(), String::new()),
-        ];
+        let (shell, input) = if cfg!(windows) {
+            let mut shell = pty("shell", "cmd.exe", &["/d", "/q"]);
+            shell.env = vec![
+                ("PROMPT".into(), "MPX_READY$g$s".into()),
+                ("MPX_TEST_VALUE".into(), "OK".into()),
+            ];
+            (shell, "echo PTY_INTERACTIVE_%MPX_TEST_VALUE%\r")
+        } else {
+            let mut shell = pty("shell", "sh", &["-i"]);
+            shell.env = vec![
+                ("PS1".into(), "MPX_READY> ".into()),
+                ("ENV".into(), String::new()),
+                ("HISTFILE".into(), String::new()),
+            ];
+            (shell, "printf 'PTY_INTERACTIVE_%s\\n' OK\r")
+        };
         let (_daemon, mut client) = started_with(shell).await;
         // ConPTY can emit terminal queries before the shell starts reading input.
         logs_until(&mut client, "shell", "MPX_READY>").await;
         // Only the shell can assemble the marker. Echoing the input cannot satisfy the test.
-        client
-            .send_input("shell", "printf 'PTY_INTERACTIVE_%s\\n' OK\r")
-            .await
-            .unwrap();
+        client.send_input("shell", input).await.unwrap();
         logs_until(&mut client, "shell", "PTY_INTERACTIVE_OK").await;
         let screen = client.screen("shell").await.unwrap();
         client.kill("shell").await.unwrap();

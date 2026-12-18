@@ -110,7 +110,7 @@ async fn prefix_twice_sends_the_prefix_byte() {
 async fn focus_reports_survive_output_beyond_what_the_log_keeps() {
     use super::support::{SESSION, Sandbox, connect, window_opts};
     use mpx::buffer::RING_CAPACITY;
-    use tokio::time::{Duration, sleep, timeout};
+    use tokio::time::{Duration, Instant, sleep, timeout_at};
 
     async fn wait_since(probe: &mut mpx::client::Client, from: u64, suffix: &str) -> u64 {
         loop {
@@ -122,23 +122,27 @@ async fn focus_reports_survive_output_beyond_what_the_log_keeps() {
         }
     }
 
-    timeout(Duration::from_millis(1800), async {
-        // Eviction needs both a complete line and enough bytes after it.
-        // A single long line can stay in the ring past RING_CAPACITY.
-        let mut config = Config::default();
-        config.terminal.focus_events = true;
-        config.session.scrollback_lines = 1;
-        // NUL padding counts toward eviction without wrapping or painting
-        // two million glyphs before the terminal can attach.
-        let script =
-            format!(r"printf '\033[?1004h\n\n'; head -c {RING_CAPACITY} /dev/zero; {ECHO}");
+    let mut config = Config::default();
+    config.terminal.focus_events = true;
+    config.session.scrollback_lines = 1;
+    // Raw mode bypasses PTY output processing for the NUL padding. The two
+    // newlines let the ring evict the focus sequence with one line retained.
+    let script = format!(
+        r"stty raw -echo && printf '\033[?1004h\n\n' && head -c {RING_CAPACITY} /dev/zero && printf READY && exec cat"
+    );
+    let deadline = Instant::now() + Duration::from_millis(1800);
+    let (sandbox, mut probe, ready) = timeout_at(deadline, async {
         let sandbox = Sandbox::new();
         sandbox.serve(SESSION, &config).await;
         let mut probe = connect(&sandbox.endpoint(SESSION)).await;
         probe.new_window(window_opts(MAIN, &script)).await.unwrap();
-
-        // Only read the end of the flood while waiting for raw mode.
         let ready = wait_since(&mut probe, RING_CAPACITY as u64, "READY").await;
+        (sandbox, probe, ready)
+    })
+    .await
+    .expect("pane did not finish writing the scrollback flood");
+
+    timeout_at(deadline, async {
         let position = probe.terminal_position(MAIN).await.unwrap();
         assert!(position.oldest >= b"\x1b[?1004h".len() as u64);
 
@@ -148,5 +152,5 @@ async fn focus_reports_survive_output_beyond_what_the_log_keeps() {
         wait_since(&mut probe, ready, "\x1b[I").await;
     })
     .await
-    .unwrap();
+    .expect("pane did not echo focus-in after attach");
 }
