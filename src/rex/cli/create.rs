@@ -67,15 +67,16 @@ pub fn split(p: &mut Value, side: &str, ratio: Option<&str>) -> Result<()> {
         "right" => ("horizontal", false),
         _ => return Err(Error::bad("expected left, right, above or below")),
     };
-    let percent = ratio
-        .unwrap_or("50")
-        .parse::<u32>()
-        .ok()
-        .filter(|n| (1..100).contains(n))
-        .ok_or_else(|| Error::bad("ratio must be an integer from 1 to 99"))?;
+    if let Some(ratio) = ratio {
+        let percent = ratio
+            .parse::<u32>()
+            .ok()
+            .filter(|n| (1..100).contains(n))
+            .ok_or_else(|| Error::bad("ratio must be an integer from 1 to 99"))?;
+        p["ratio"] = json!(f64::from(if before { percent } else { 100 - percent }) / 100.);
+    }
     p["direction"] = json!(direction);
     p["side"] = json!(if before { "before" } else { "after" });
-    p["ratio"] = json!(f64::from(if before { percent } else { 100 - percent }) / 100.);
     Ok(())
 }
 

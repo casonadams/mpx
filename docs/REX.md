@@ -226,6 +226,8 @@ mpx api call -s app session.list_blocks
 mpx events -s app --all --json
 ```
 
+On an mpx server, default splits balance the affected dividers that were already even. Three side-by-side panes get thirds, including when you split from the Rex TUI or phone. Pass `--ratio` to set an explicit split size without moving existing dividers.
+
 For `block call`, use the short name from `api.methods` in `block inspect --json`. For example, `size` reads terminal dimensions. For a fully qualified method name or a server operation, use `api call`. The `--timeout` and `--for` flags accept durations such as `250ms` and `1m30s`. A connection timeout of zero expires immediately.
 
 Without an explicit session or a current target, `window ls` and `block ls` list all sessions. Pass `--all` to request this even inside a session. The table includes a session column when the server has multiple sessions. Use `block ls --all -w WINDOW` to show only that window’s blocks. If more than one session has that window name or number, add `-s SESSION` to resolve the window. Quiet listings (`-q`) always print full IDs, even with `--short`. `whoami` reads the current block only when its environment matches the selected server. Supply `-s`, `-w` and `-b` to identify a specific target. `api describe` prints a readable outline by default. Pass `--json` for input and output schemas. For example, `mpx api describe session.bootstrap --json` shows how to read the selected session, walk its split layout, and locate terminal data tickets. In `size_changed` events, `owner` is a client ID or null, as in live Rex events. A local build omits `server.version.dirty` when the build didn’t provide Git metadata.

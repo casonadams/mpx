@@ -189,7 +189,7 @@ The tray’s **View Activity** item takes you to a reporting pane. Blocked, paus
 
 ### Focus and resizing
 
-- **Balance panes on split and close** is on by default. When a client opens or closes a pane in the tab you have open, the desktop resizes the affected dividers. Three columns get thirds. A column split into rows still occupies one column. Manually sized dividers retain their ratios. Choose **Balance panes** from the palette to reset a layout, including dragged dividers, in the active layer.
+- **Balance panes on split and close** is on by default. Default splits on an mpx server balance even dividers for every client, including the phone and TUI, without the desktop running. Three columns get thirds; a column split into rows still occupies one column. Turning this off on the desktop makes its own splits divide only the target pane and disables its automatic resizing on close. Manually sized dividers retain their ratios. Choose **Balance panes** from the palette to reset a layout, including dragged dividers, in the active layer.
 - **Focus follows mouse** lets you switch by hovering. With it off, click inside the terminal or on its title. Use the palette's **Use mouse for local selection** when Vim or another program has claimed the mouse.
 - **Dim inactive panes** is on for new profiles. It makes the focused pane stand out. Its colored border also indicates focus.
 

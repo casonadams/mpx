@@ -1,6 +1,82 @@
 use super::*;
 
 #[tokio::test]
+async fn default_splits_balance_the_shared_grid_without_a_desktop() {
+    use mpx::rex::workspace::Board;
+
+    timeout(LIMIT, async {
+        let dir = temp();
+        let server = Server::start(dir.path(), false).await;
+        let mut phone = server.control().await;
+        let mut viewer = server.control().await;
+        for (initial_ratio, final_ratio, expected) in [
+            (None, None, [1. / 3., 1. / 3., 1. / 3.]),
+            (Some(0.25), None, [0.25, 0.375, 0.375]),
+            (None, Some(0.25), [0.5, 0.125, 0.375]),
+        ] {
+            let (sid, _, first) = create(&mut phone).await;
+            let session = json!({"session_id":sid});
+            for client in [&mut phone, &mut viewer] {
+                client
+                    .call("session.attach", session.clone())
+                    .await
+                    .unwrap();
+            }
+            let split = |anchor: &Value, direction: &str, ratio: Option<f64>| {
+                let mut request = json!({
+                    "session_id":sid,"anchor_id":anchor,"side":"after",
+                    "direction":direction,"layout":cat()
+                });
+                if let Some(ratio) = ratio {
+                    request["ratio"] = json!(ratio);
+                }
+                request
+            };
+            let second = phone
+                .call(
+                    "session.new_split",
+                    split(&json!(first), "horizontal", initial_ratio),
+                )
+                .await
+                .unwrap();
+            let third = phone
+                .call(
+                    "session.new_split",
+                    split(&second["block_ids"][0], "horizontal", final_ratio),
+                )
+                .await
+                .unwrap();
+            phone
+                .call(
+                    "session.new_split",
+                    split(&third["block_ids"][0], "vertical", None),
+                )
+                .await
+                .unwrap();
+            let view = viewer.call("session.view", session.clone()).await.unwrap();
+            let board = Board::default().with_view(&view).unwrap();
+            assert_eq!(board.panes.len(), 4);
+            for (pane, width) in
+                board
+                    .panes
+                    .iter()
+                    .zip([expected[0], expected[1], expected[2], expected[2]])
+            {
+                assert!((pane.rect[2] - width).abs() < 0.0001, "{:?}", pane.rect);
+            }
+            assert_eq!(board.panes[2].rect[3], 0.5);
+            assert_eq!(board.panes[3].rect[1], 0.5);
+            phone.call("session.destroy", session).await.unwrap();
+        }
+        viewer.close().await;
+        phone.close().await;
+        server.finish().await;
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
 async fn floating_layers_retain_processes_order_and_an_empty_tiled_layout() {
     timeout(LIMIT,async{
         let dir=temp();

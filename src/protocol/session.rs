@@ -35,6 +35,8 @@ pub enum LayoutPlacement {
         direction: Direction,
         ratio: f32,
         before: bool,
+        #[serde(default)]
+        balance: bool,
     },
 }
 

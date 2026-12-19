@@ -111,6 +111,7 @@ impl Session {
             direction,
             ratio,
             before,
+            balance: creating && (p["ratio"].is_null() || p["ratio"].as_f64() == Some(0.)),
         })
     }
 

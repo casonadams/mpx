@@ -120,7 +120,17 @@ impl Ui {
         Ok(())
     }
 
-    pub fn prepare_terminal(self, command: Command) -> Command {
+    pub fn prepare_terminal(self, mut command: Command) -> Command {
+        if let Command::Request {
+            method: "session.new_split",
+            payload,
+            ..
+        } = &mut command
+            && payload["ratio"].is_null()
+            && !self.settings.with_untracked(|s| s.auto_balance)
+        {
+            payload["ratio"] = json!(0.5);
+        }
         if !self.verified_local() {
             return command;
         }

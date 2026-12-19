@@ -81,6 +81,10 @@ impl History {
             });
             return Vec::new();
         }
+        if next.server_balances_splits && previous.panes.len() < next.panes.len() {
+            self.requested.clear();
+            return Vec::new();
+        }
         self.redistribute(previous, next)
     }
 

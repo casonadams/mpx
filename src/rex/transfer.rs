@@ -51,6 +51,7 @@ fn sibling(node: &LayoutNode, target: &str) -> Option<LayoutPlacement> {
         direction: *direction,
         ratio: *ratio,
         before,
+        balance: false,
     })
 }
 

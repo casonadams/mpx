@@ -1,4 +1,5 @@
 pub mod geometry;
+pub(crate) mod insertion;
 pub mod tree;
 pub mod workspace;
 

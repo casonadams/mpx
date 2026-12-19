@@ -228,7 +228,7 @@ pub fn window(label: &str) -> Value {
 
 pub fn split(block: &str, vertical: bool) -> Value {
     json!({"anchor_id":block,"direction":if vertical{"vertical"}else{"horizontal"},
-        "ratio":0.5,"side":"after","focus":true,"layout":{"block":{"flavor":SHELL,"options":{}}}})
+        "side":"after","focus":true,"layout":{"block":{"flavor":SHELL,"options":{}}}})
 }
 
 enum Startup {
@@ -402,6 +402,7 @@ impl Connect {
             return Err(Error::missing("the selected session is gone"));
         }
         board.shortcuts = std::sync::Arc::new(Shortcuts::read(&shortcuts));
+        board.server_balances_splits = control.welcome["limits"]["mpx_balanced_splits"] == true;
         let tickets = watch::Tickets::read(&board, &result, requested);
         Ok((board, tickets))
     }

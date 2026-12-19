@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::Session;
-use crate::layout::{LayoutNode, Workspace};
+use crate::layout::{LayoutNode, Workspace, insertion::Insertion};
 use crate::protocol::{LayoutEdit, LayoutPlacement, Response, SessionTree};
 
 impl Session {
@@ -140,6 +140,7 @@ pub(super) fn place(
             direction,
             ratio,
             before,
+            balance,
         } => {
             if !(ratio > 0. && ratio < 1.) {
                 return Err("invalid split ratio".into());
@@ -152,34 +153,18 @@ pub(super) fn place(
             // A split must reveal both sides even when focus stays put.
             window.zoomed = false;
             let root = window.root.as_mut().ok_or("split anchor disappeared")?;
-            let anchor = common_ancestor(root, &first, &last);
-            let mut old = anchor.clone();
-            let mut new = tree;
-            if before {
-                std::mem::swap(&mut old, &mut new);
-            }
-            *anchor = LayoutNode::Split {
+            Insertion {
+                first: &first,
+                last: &last,
                 direction,
-                ratio,
-                left: Box::new(old),
-                right: Box::new(new),
-            };
+                before,
+                ratio: (!balance).then_some(ratio),
+            }
+            .apply(root, tree);
         }
     }
     if focus {
         workspace.focus(&pane);
     }
     Ok(())
-}
-
-fn common_ancestor<'a>(node: &'a mut LayoutNode, first: &str, last: &str) -> &'a mut LayoutNode {
-    let go_left = match &*node {
-        LayoutNode::Split { left, .. } if left.has_leaf(first) && left.has_leaf(last) => true,
-        LayoutNode::Split { right, .. } if right.has_leaf(first) && right.has_leaf(last) => false,
-        _ => return node,
-    };
-    let LayoutNode::Split { left, right, .. } = node else {
-        unreachable!()
-    };
-    common_ancestor(if go_left { left } else { right }, first, last)
 }

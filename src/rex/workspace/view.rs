@@ -98,6 +98,7 @@ pub struct Board {
     pub identity: Identity,
     /// The connected local socket, verified against this server's listeners.
     pub local_listener: Option<super::Endpoint>,
+    pub server_balances_splits: bool,
     pub client: String,
     pub sessions: Vec<Item>,
     pub windows: Vec<Item>,
@@ -213,6 +214,7 @@ impl Board {
             },
             shortcuts: self.shortcuts.clone(),
             local_listener: self.local_listener.clone(),
+            server_balances_splits: self.server_balances_splits,
             client: self.client.clone(),
             sessions: self.sessions.clone(),
             windows: items(&view["windows"], "window_id")?,

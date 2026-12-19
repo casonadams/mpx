@@ -362,11 +362,11 @@ async fn wait_for_thirds(
         }
     })
     .await
-    .expect("desktop should publish even thirds to the phone")
+    .expect("phone should see even thirds")
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_phone_can_split_twice_and_the_desktop_equalizes_all_three_without_stealing_size() {
+async fn a_phone_can_split_twice_and_get_even_thirds_without_losing_size_ownership() {
     exercise([3, 1], |app, listen| {
         let rt = tokio::runtime::Handle::current();
         let (mut client, id, first) = rt.block_on(phone(listen));
@@ -429,11 +429,30 @@ async fn paused_balancing_leaves_rows_uneven_until_the_user_balances_them() {
         app.press_keys(&["p", "a", "u", "s", "e"])?;
         app.press("Pause automatic pane balancing")?;
         let rt = tokio::runtime::Handle::current();
-        let (mut client, id, first) = rt.block_on(phone(listen));
-        let second = rt.block_on(split(&mut client, &id, &first, "vertical", "second"));
-        app.wait_for_within("second", VIEW_WAIT)?;
-        rt.block_on(split(&mut client, &id, &second, "vertical", "third"));
-        app.wait_for_within("third", VIEW_WAIT)?;
+        let (mut client, id, _) = rt.block_on(phone(listen));
+        for count in [2, 3] {
+            app.press("Command palette")?;
+            app.type_text("Search commands", "Split below")?;
+            app.press_key("enter")?;
+            rt.block_on(timeout(VIEW_WAIT, async {
+                loop {
+                    let view = client
+                        .call("session.view", json!({"session_id":id}))
+                        .await
+                        .unwrap();
+                    if view["windows"][0]["layers"][0]["blocks"]
+                        .as_array()
+                        .unwrap()
+                        .len()
+                        == count
+                    {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            }))
+            .unwrap();
+        }
         let view = rt
             .block_on(client.call("session.view", json!({"session_id":id})))
             .unwrap();

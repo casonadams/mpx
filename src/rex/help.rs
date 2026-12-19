@@ -204,7 +204,7 @@ const METHODS: &[(&str, &str, &str)] = &[
     (
         "session.new_split",
         "session_id anchor_id? window_id? direction side ratio? layout focus? idempotency_key?",
-        "Place a tree next to a block or split.",
+        "Place a tree next to a block or split. Omit ratio to balance affected dividers that were already even.",
     ),
     (
         "session.mpx_break_pane",
