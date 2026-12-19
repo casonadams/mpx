@@ -135,9 +135,12 @@ async fn confirmation_question_replaces_the_status_row() {
 #[tokio::test]
 async fn prefix_shows_the_shortcut_menu_after_the_delay_and_help_hides_the_cursor() {
     let mut h = start().await;
-    h.app.config.which_key_delay_ms = 60_000;
     h.frame().await;
+    let before = Instant::now();
     h.ctrl('b').await;
+    let deadline = h.app.hud_deadline().unwrap();
+    let delay = Duration::from_secs(1);
+    assert!((before + delay..=Instant::now() + delay).contains(&deadline));
     let early = h.frame().await;
     assert!(
         !early.contains("new window"),

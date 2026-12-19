@@ -107,7 +107,7 @@ impl Default for Config {
             session: SessionOptions::default(),
             allow_passthrough: Passthrough::On,
             window: WindowOptions::default(),
-            which_key_delay_ms: 300,
+            which_key_delay_ms: 1000,
             display_panes_time_ms: 1000,
             base_index: 0,
             mouse: true,

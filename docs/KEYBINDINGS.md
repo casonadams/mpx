@@ -8,7 +8,7 @@ Bindings follow tmux muscle memory. Where tmux is silent or ambiguous, they foll
 
 The prefix defaults to **`Ctrl-b`**. Change it with `prefix = "C-a"` in the [config file](CONFIG.md). Press the prefix, release, then an action key. Pressing the prefix twice sends it to the program in the pane.
 
-If you pause after the prefix, a shortcut popup lists common action keys after `which_key_delay_ms` (300 ms by default, `0` shows it at once).
+If you pause after the prefix, a shortcut popup lists common action keys after `which_key_delay_ms` (one second by default, `0` shows it at once).
 
 ### Windows
 
