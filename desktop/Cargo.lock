@@ -1953,7 +1953,7 @@ dependencies = [
 
 [[package]]
 name = "mpx"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -1993,7 +1993,7 @@ dependencies = [
 
 [[package]]
 name = "mpx-gui"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "mpx",
  "nsh-core",
