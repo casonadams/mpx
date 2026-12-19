@@ -1,3 +1,4 @@
+mod account;
 pub mod buffer;
 pub mod cli;
 pub mod client;

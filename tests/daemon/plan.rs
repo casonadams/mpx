@@ -64,17 +64,31 @@ fn default_program_is_the_default_command_through_the_shell() {
         ("/bin/zsh".to_string(), Vec::new())
     );
     assert_eq!(
-        plan::default_argv(None, Some("/bin/bash"), Some("echo hi")),
+        plan::default_argv(None, Some("/bin/sh"), Some("echo hi")),
         (
-            "/bin/bash".to_string(),
+            "/bin/sh".to_string(),
             vec!["-c".to_string(), "echo hi".to_string()]
         )
     );
-    let (program, args) = plan::default_argv(None, None, None);
-    assert_eq!(
-        (program.as_str(), args.is_empty()),
-        (plan::fallback_shell(), true)
-    );
+}
+
+#[cfg(unix)]
+#[test]
+fn unusable_inherited_shells_use_the_same_default_as_an_unset_shell() {
+    let nonexecutable = tempfile::NamedTempFile::new().unwrap();
+    let expected = plan::default_shell(None, None);
+    for shell in [
+        "",
+        "relative-shell",
+        "/bin",
+        nonexecutable.path().to_str().unwrap(),
+    ] {
+        assert_eq!(
+            plan::default_shell(None, Some(shell)),
+            expected,
+            "{shell:?}"
+        );
+    }
 }
 
 #[test]

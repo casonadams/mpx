@@ -54,39 +54,11 @@ pub(in crate::rex) fn describe(info: &NodeInfo, pid: u32) -> Value {
     if let Some(uid) = uid {
         value["user_id"] = json!(uid);
         #[cfg(unix)]
-        if let Some(name) = username(uid) {
+        if let Some(name) = crate::account::username(uid) {
             value["user"] = json!(name)
         }
     }
     value
-}
-
-#[cfg(unix)]
-pub(in crate::rex) fn username(uid: u32) -> Option<String> {
-    let mut buf = [0u8; 16384];
-    let mut pw = std::mem::MaybeUninit::<libc::passwd>::uninit();
-    let mut result = std::ptr::null_mut();
-    // SAFETY: getpwuid_r returns null or fills pw and its strings in buf.
-    // Both live until the username has been copied.
-    unsafe {
-        if libc::getpwuid_r(
-            uid,
-            pw.as_mut_ptr(),
-            buf.as_mut_ptr().cast(),
-            buf.len(),
-            &mut result,
-        ) != 0
-            || result.is_null()
-            || (*result).pw_name.is_null()
-        {
-            return None;
-        }
-        Some(
-            std::ffi::CStr::from_ptr((*result).pw_name)
-                .to_string_lossy()
-                .into_owned(),
-        )
-    }
 }
 
 pub(in crate::rex) fn executable(pid: u32) -> (Option<PathBuf>, Option<u32>) {

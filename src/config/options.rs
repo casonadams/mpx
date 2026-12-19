@@ -54,7 +54,6 @@ pub struct SessionOptions {
     pub scrollback_lines: usize,
     /// TERM exported to panes (tmux `default-terminal`).
     pub default_terminal: String,
-    /// Program run by a pane started without a command (tmux `default-shell`); unset uses `$SHELL`.
     pub default_shell: Option<String>,
     /// Command run by a pane started without one, through the default shell (tmux `default-command`).
     pub default_command: Option<String>,

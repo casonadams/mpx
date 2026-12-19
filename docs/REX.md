@@ -188,6 +188,8 @@ Run one of the first two commands. To set an environment variable on a newly sta
 
 A server restart reopens managed session layouts with fresh shells. Program resumption requires a verified report or an explicit detection rule. See [restart behavior and Lua settings](CONFIG.md#resuming-a-program-after-server-restart). Losing a client connection leaves the original programs running.
 
+On macOS and Linux, new panes without a shell override use the server's configured `default_shell`, then its usable `$SHELL`, then the server account's login shell, then `/bin/sh`. A remote client does not supply its own login shell as the default.
+
 Use `--extra-listen` once per additional private endpoint at startup. These addresses reach the same server, sessions, access checks and connection limit. On Unix keep each socket inside a directory only your account can access. This example uses the default primary socket plus a second path for an SSH login.
 
 ```sh

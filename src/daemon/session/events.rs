@@ -184,12 +184,14 @@ impl Session {
     /// The program `run-shell` runs and the directory it starts in: the target pane's, when it
     /// has one.
     async fn shell_env(&self, target: Option<String>) -> Result<(String, Option<String>), String> {
-        let program = self
-            .config
-            .session
-            .default_shell
-            .clone()
-            .or_else(|| std::env::var("SHELL").ok())
+        let configured = self.config.session.default_shell.as_deref();
+        let inherited = std::env::var("SHELL").ok();
+        #[cfg(unix)]
+        let program = crate::daemon::plan::default_shell(configured, inherited.as_deref());
+        #[cfg(not(unix))]
+        let program = configured
+            .map(str::to_owned)
+            .or(inherited)
             .unwrap_or_else(|| "sh".to_string());
         let cwd = match target.or_else(|| self.active_pane()) {
             Some(target) => self.cwd(&target).await?,

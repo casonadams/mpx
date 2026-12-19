@@ -27,7 +27,7 @@ automatic_rename = true  # name windows after their foreground process
 monitor_activity = true  # flag background windows that print output
 monitor_bell = true      # flag background windows that ring the bell
 default_terminal = "xterm-256color"  # TERM exported to panes
-# default_shell = "/bin/zsh"  # program for panes started without a command (default: $SHELL)
+# default_shell = "/bin/zsh"  # override the shell for panes started without a command
 # default_command = "htop"    # command run by panes started without one (default: none)
 
 [style]
@@ -98,7 +98,7 @@ fallback = ["nvim", "-c", "silent! source Session.vim"]
 | `monitor_bell` | bool | `true` | Daemon | Flag background windows whose panes ring the bell (`!`); same rule as `monitor_activity`. |
 | `monitor_silence` | integer (seconds) | `0` | Daemon | Flag a background window `~` once it has printed nothing for this many seconds (tmux `monitor-silence`); `0` is off. Same rule as `monitor_activity`. |
 | `default_terminal` | string | `"xterm-256color"` | Daemon | `TERM` exported to panes started after the setting. |
-| `default_shell` | string (absolute path) | unset, so `$SHELL` | Daemon | Program that a pane started without a command runs. |
+| `default_shell` | string (absolute path) | unset | Daemon | Unix: a suitable `$SHELL`, then the account's login shell, then `/bin/sh`. Windows: `$SHELL` or `powershell.exe`. |
 | `default_command` | string | unset | Daemon | Command line run through the default shell by a pane started without a command. |
 | `window_size` | `"latest"`, `"smallest"`, `"largest"` or `"manual"` | `"latest"` | Daemon | Which attached clients the window is laid out for (tmux `window-size`). `latest`: the most recently active client (tmux's default). `smallest`: the smallest width and height among them, so every client sees all of it. `largest`: the largest. `manual`: `default_size`, whatever the clients. Clients that have reported no size are ignored; with no sized client the caller's size is used. Panes are sized to the window, and a client larger than the window shows blank space around it. A window that `resize-window` sized keeps that size whatever this option says, until it is resized again. Read at start and by `reload-config`. |
 | `default_size` | `"WIDTHxHEIGHT"` | `"80x24"` | Daemon | Window size under `window_size = "manual"` (tmux `default-size`). |
@@ -137,7 +137,7 @@ These tmux options have an mpx file key; `mpx import-tmux` maps them. Each row n
 | `monitor-bell on\|off` | `monitor_bell`. Background windows get the `!` flag on a bell. | `on` |
 | `monitor-silence N` | `monitor_silence`: seconds without output after which a background window gets the `~` flag. `0` is off. | `0` |
 | `default-terminal` | `default_terminal`: `TERM` for panes started after the change. | `xterm-256color` |
-| `default-shell` | `default_shell`: program for panes started with no command, and the shell `run-shell`, `if-shell` and popups use. Must be an absolute path. On Windows, where `$SHELL` is usually unset, panes start `powershell.exe`; `run-shell` and `if-shell` need a POSIX `sh` on the `PATH` (Git for Windows provides one). | `$SHELL` (Windows: `powershell.exe`; `run-shell` and `if-shell`: `sh`) |
+| `default-shell` | `default_shell`: program for panes started with no command, and the shell `run-shell`, `if-shell` and popups use. Must be an absolute path. On Windows, where `$SHELL` is usually unset, panes start `powershell.exe`; `run-shell` and `if-shell` need a POSIX `sh` on the `PATH` (Git for Windows provides one). | See `default_shell` above. |
 | `default-command` | `default_command`: run through the default shell by panes started with no command. Empty means the shell. | empty |
 | `display-panes-time` | `display_panes_time_ms`. | `1000` |
 

@@ -101,7 +101,7 @@ impl Host {
                 let account = principal["uid"]
                     .as_u64()
                     .and_then(|id| u32::try_from(id).ok())
-                    .and_then(super::terminal::process::username)
+                    .and_then(crate::account::username)
                     .unwrap_or_else(|| principal["uid"].to_string());
                 #[cfg(windows)]
                 let account = std::env::var("USERNAME").unwrap_or_default();

@@ -83,7 +83,7 @@ impl AgentSocket {
 pub fn local_ssh_target() -> String {
     let host = crate::format::host_name();
     // SAFETY: getuid takes no arguments and always returns the caller's uid.
-    match super::terminal::process::username(unsafe { libc::getuid() }) {
+    match crate::account::username(unsafe { libc::getuid() }) {
         Some(user) => format!("{user}@{host}"),
         None => host,
     }
