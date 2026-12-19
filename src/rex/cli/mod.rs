@@ -24,7 +24,7 @@ mod terminfo;
 mod tunnel;
 pub(crate) use lookup::session_target;
 pub use server::{default_endpoint, endpoints, open};
-pub(crate) use server::{ensure_local_server, open_with};
+pub(crate) use server::{open_native, open_with};
 mod wait;
 use super::{
     Error, Result,
@@ -288,6 +288,7 @@ pub fn desktop(a: &Args, exe: &Path) -> Result<i32> {
             .find(|p| p.is_file())
             .map_or(Path::new(name), |p| p.as_path()),
     );
+    launcher.arg("gui");
     if let Some(host) = a.get("server") {
         launcher.args(["-S", host]);
     } else if a.rex

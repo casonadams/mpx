@@ -34,27 +34,21 @@ pub fn App() -> impl IntoElement {
     // The native packager can supply its own main. Route a server
     // subprocess before mounting a window in that build as well.
     let embedded = use_context::<Arc<Args>>();
-    if embedded.is_none() && std::env::args().nth(1).as_deref() == Some("rex") {
+    let first = std::env::args().nth(1);
+    if embedded.is_none() && matches!(first.as_deref(), Some("rex" | "server")) {
         std::process::exit(mpx::cli::main_entry(std::env::args().collect()));
     }
-    #[cfg(target_os = "macos")]
-    {
-        // Let AppKit repeat printable keys (notably hjkl in Vim) at the
-        // user's keyboard rate. Register a process-local fallback before
-        // the first text input mounts. Never write system preferences.
-        use objc2_foundation::{NSDictionary, NSNumber, NSUserDefaults, ns_string};
-        let key = ns_string!("ApplePressAndHoldEnabled");
-        let value = NSNumber::numberWithBool(false);
-        let defaults = NSDictionary::from_slices(&[key], &[value.as_ref()]);
-        // SAFETY: the dictionary contains an NSString key and a property-list number.
-        unsafe { NSUserDefaults::standardUserDefaults().registerDefaults(&defaults) };
-    }
+    let explicit_workspace = embedded.is_some() || first.as_deref() == Some("gui");
     let args = embedded.map_or_else(|| Args::desktop(std::env::args().skip(1)).map(Arc::new), Ok);
     let launch = args
         .as_ref()
         .ok()
         .and_then(|a| Launch::from_args(a, &mut Profiles::default()).ok());
+    let target = args
+        .as_ref()
+        .is_ok_and(|a| a.get("server").is_some() || a.get("session").is_some());
     let settings = tray::Options {
+        server_only: !explicit_workspace && !target,
         path: mpx::store::state_dir().join("desktop/tray.json"),
         foreground: args.as_ref().is_ok_and(|a| a.get("server").is_some())
             || launch
@@ -67,6 +61,10 @@ pub fn App() -> impl IntoElement {
         #[cfg(unix)]
         ssh_target: mpx::rex::remote::local_ssh_target,
     };
+    #[cfg(target_os = "macos")]
+    if !settings.server_only {
+        enable_key_repeat();
+    }
     tray::application(settings, move || {
         let options = AppOptions {
             profile_path: Profiles::path(),
@@ -84,6 +82,16 @@ pub fn App() -> impl IntoElement {
         })
         .into_element()
     })
+}
+
+#[cfg(target_os = "macos")]
+fn enable_key_repeat() {
+    use objc2_foundation::{NSDictionary, NSNumber, NSUserDefaults, ns_string};
+    let key = ns_string!("ApplePressAndHoldEnabled");
+    let value = NSNumber::numberWithBool(false);
+    let defaults = NSDictionary::from_slices(&[key], &[value.as_ref()]);
+    // SAFETY: the dictionary is a process-local property-list fallback, not a preference write.
+    unsafe { NSUserDefaults::standardUserDefaults().registerDefaults(&defaults) };
 }
 
 #[cfg(unix)]

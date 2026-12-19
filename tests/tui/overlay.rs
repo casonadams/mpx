@@ -263,7 +263,7 @@ fn tree_x_asks_to_kill_the_row_it_is_on() {
                 }),
                 Command::Confirm {
                     prompt: "kill session work?".to_string(),
-                    then: Box::new(Command::KillServer),
+                    then: Box::new(Command::KillSession),
                 },
             ]),
         ),
@@ -271,7 +271,7 @@ fn tree_x_asks_to_kill_the_row_it_is_on() {
             "main",
             OverlayAction::Run(vec![Command::Confirm {
                 prompt: "kill session main?".to_string(),
-                then: Box::new(Command::KillServer),
+                then: Box::new(Command::KillSession),
             }]),
         ),
     ];

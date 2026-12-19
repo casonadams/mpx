@@ -90,6 +90,65 @@ impl Review {
 }
 
 impl App {
+    pub(in crate::tray) fn restart_item(
+        self,
+        server: &Running,
+        busy: bool,
+    ) -> Option<super::super::MenuItem> {
+        use super::super::{MenuItem, short};
+        if !server.restartable {
+            return None;
+        }
+        let expected = server.clone();
+        let action = match self.restart_review.get() {
+            Some(plan) if plan.server == *server => {
+                let mut items =
+                    vec![MenuItem::new("Disconnects all devices and ends sessions").disabled(true)];
+                items.extend(plan.names().map(|name| {
+                    MenuItem::new(short(&name.escape_debug().to_string())).disabled(true)
+                }));
+                items.push(
+                    MenuItem::new(plan.confirm_label())
+                        .destructive(true)
+                        .on_select(move || {
+                            if self.restart_review.get_untracked().as_ref() == Some(&plan) {
+                                self.run(Request::Confirmed(plan.clone()));
+                            }
+                        }),
+                );
+                items.push(
+                    MenuItem::new("Cancel Restart")
+                        .on_select(move || self.restart_review.set(None)),
+                );
+                return Some(MenuItem::submenu("Confirm Restart", items).disabled(busy));
+            }
+            _ => MenuItem::new("Review Restart…")
+                .disabled(busy)
+                .on_select(move || {
+                    if self.busy.get_untracked() {
+                        return;
+                    }
+                    let server = expected.clone();
+                    let local = self.options.with(|o| o.local.clone());
+                    self.busy.set(true);
+                    self.notice.set(String::new());
+                    self.root.run(move || {
+                        spawn(async move {
+                            let task = crate::state::runtime()
+                                .spawn(async move { Review::prepare(&local, server, true).await });
+                            let result = task.await.unwrap_or_else(|e| Err(e.to_string()));
+                            match result {
+                                Ok(plan) => self.restart_review.set(Some(plan)),
+                                Err(err) => self.notice.set(err),
+                            }
+                            self.busy.set(false);
+                        });
+                    });
+                }),
+        };
+        Some(action)
+    }
+
     pub(super) fn review_server(
         self,
         server: Running,

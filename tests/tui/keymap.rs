@@ -150,7 +150,7 @@ fn help_entries_show_key_and_source_command() {
 
 #[test]
 fn config_bind_replaces_a_default_key() {
-    let config = config_with_bind("d", "kill-server");
+    let config = config_with_bind("d", "kill-session");
     let keymap = resolve(&config).unwrap();
     assert!(matches!(
         command_of(&keymap, &key('d')),

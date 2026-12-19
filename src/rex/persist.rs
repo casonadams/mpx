@@ -14,6 +14,21 @@ pub(super) struct Saved {
     pub name: String,
     pub label: String,
     pub ids: Identity,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native: Option<NativeSettings>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(super) struct NativeSettings {
+    pub state_dir: PathBuf,
+    pub config: Option<PathBuf>,
+}
+
+pub(super) fn valid_native_name(s: &str) -> bool {
+    !s.trim().is_empty()
+        && !matches!(s, "." | "..")
+        && !s.contains(['/', '\\', ':'])
+        && !s.chars().any(char::is_control)
 }
 
 pub(super) fn read(path: &Path) -> Result<Option<Vec<u8>>> {
@@ -75,6 +90,7 @@ impl Host {
             ids: s.ids.clone(),
             name: s.socket_name.clone(),
             label: s.tree.workspace.name.clone(),
+            native: s.native.clone(),
         };
         tokio::task::spawn_blocking(move || -> Result<()> {
             store::write_atomic(&file, &serde_json::to_vec(&data)?)?;
@@ -130,12 +146,15 @@ fn files(root: &Path) -> Result<Vec<Saved>> {
         }
         let Some(data) = read(&path)? else { continue };
         let s: Saved = serde_json::from_slice(&data)?;
-        if !valid_name(&s.name)
-            || !s
-                .ids
-                .id
-                .strip_prefix("session:")
-                .is_some_and(|a| Uuid::parse_str(a).is_ok())
+        if !(if s.native.is_some() {
+            valid_native_name(&s.name)
+        } else {
+            valid_name(&s.name)
+        }) || !s
+            .ids
+            .id
+            .strip_prefix("session:")
+            .is_some_and(|a| Uuid::parse_str(a).is_ok())
             || path != saved_path(root, &s.ids.id)
         {
             return Err(Error::bad("invalid saved session"));

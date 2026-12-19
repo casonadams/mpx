@@ -51,6 +51,7 @@ mod daemon {
                 local: Endpoint::Local(local.clone()),
                 autostart: false,
                 foreground: true,
+                server_only: false,
                 ssh_target: || "dev@studio.local".into(),
             },
             move || {

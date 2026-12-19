@@ -162,7 +162,7 @@ async fn a_request_an_older_daemon_does_not_know_says_to_restart_the_session() {
     let mut client = Client::connect(&endpoint).await.expect("connect");
     let error = client.spread_layout().await.expect_err("refused");
     assert!(
-        error.contains("mpx kill-server, then mpx restore"),
+        error.contains("restart the server with the current mpx build"),
         "{error}"
     );
 }

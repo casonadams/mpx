@@ -123,15 +123,19 @@ fn commands_against_an_older_daemon_explain_how_to_stop_it() {
     for args in [&["list-panes"][..], &["run", "-n", "x", "true"][..]] {
         let err = cli(dir.path(), &old, args).expect_err("an old daemon is refused");
         assert!(err.contains("incompatible mpx version"), "{err}");
-        assert!(err.contains("mpx kill-server"), "{err}");
+        assert!(
+            err.contains("using the mpx version that started it"),
+            "{err}"
+        );
     }
     assert_eq!(cli(dir.path(), &old, &["has-session"]), Ok(0));
 }
 
 #[test]
-fn kill_server_never_signals_its_own_process() {
+fn kill_session_never_signals_an_incompatible_server_process() {
     let dir = tempfile::tempdir().expect("temp dir");
     let old = serve(dir.path(), Fake::Old);
-    let err = cli(dir.path(), &old, &["kill-server"]).expect_err("own pid is refused");
-    assert!(err.contains("refusing to stop this process"), "{err}");
+    let err = cli(dir.path(), &old, &["kill-session"]).expect_err("incompatible peer");
+    assert!(err.contains("incompatible mpx version"), "{err}");
+    assert_eq!(cli(dir.path(), &old, &["has-session"]), Ok(0));
 }

@@ -1,5 +1,4 @@
-//! `new-session -t` names a session group, which mpx refuses: each session owns its panes in its
-//! own daemon, so a group cannot share windows.
+//! Session groups cannot share windows from different mpx sessions.
 use clap::Parser;
 use mpx::cli::{Cli, run_cli};
 
@@ -17,5 +16,5 @@ fn new_session_in_a_group_is_refused() {
         .block_on(run_cli(cli))
         .expect_err("a session group is refused");
     assert!(err.contains("session groups are not supported"), "{err}");
-    assert!(err.contains("own daemon"), "{err}");
+    assert!(err.contains("cannot share windows"), "{err}");
 }

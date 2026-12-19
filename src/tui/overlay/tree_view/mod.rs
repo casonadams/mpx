@@ -445,7 +445,7 @@ impl TreeView {
         let (prompt, then) = match node {
             Node::Session(s) => (
                 format!("kill session {}?", self.sessions[s].name),
-                Command::KillServer,
+                Command::KillSession,
             ),
             Node::Window(s, w) => {
                 let window = self.window(s, w);

@@ -64,8 +64,7 @@ class Sandbox:
             "LANG": "en_US.UTF-8", "XDG_RUNTIME_DIR": self.root, "MPX_STATE_DIR": self.root,
             "MPX_CONFIG": "/dev/null",
         }
-        self.base = [binary, "-f", "/dev/null", "-s", "v", "--endpoint", f"{self.root}/v.sock",
-                     "--state-dir", self.root]
+        self.base = [binary, "-f", "/dev/null", "-s", "v", "--state-dir", self.root]
         self.pid, self.fd = spawn(self.base, COLS, ROWS, self.env)
         drain_pty(self.fd, 0.3)
         os.write(self.fd, b"\x1b[?69;2$y\x1b[?62;22c")
@@ -75,7 +74,10 @@ class Sandbox:
         return subprocess.run(self.base + list(args), env=self.env, capture_output=True, text=True, timeout=10)
 
     def close(self) -> None:
-        self.cli("kill-server")
+        self.cli("kill-session")
+        if os.path.exists(f"{self.root}/mpx/rex/control"):
+            subprocess.run([self.base[0], "server", "stop"], env=self.env, capture_output=True,
+                           check=True, timeout=10)
         stop(self.pid, self.fd)
         shutil.rmtree(self.root, ignore_errors=True)
 

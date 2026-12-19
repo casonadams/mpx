@@ -40,7 +40,7 @@ pub struct SessionSnapshot {
     pub version: u32,
     pub session: String,
     pub saved_ms: u64,
-    /// True once the daemon stopped through `kill-server`; false while running or after a crash.
+    /// True after a clean shutdown; false while running or after a crash.
     pub clean_shutdown: bool,
     pub active_window: usize,
     #[serde(default)]

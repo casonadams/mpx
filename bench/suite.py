@@ -145,14 +145,15 @@ class Engine:
         raise NotImplementedError
 
     def stop(self) -> None:
-        """Kill the server; kill its process directly if kill-server cannot."""
+        """Stop the sandbox server, with a process fallback on command failure."""
         try:
             pid = self.server_pid() if self._pid is None else self._pid
             self._pid = pid
         except BenchError:
             pid = self._pid
         try:
-            self.cli("kill-server", timeout=30)
+            self.shutdown()
+            return
         except BenchError:
             pass
         if pid is not None and pid_alive(pid):
@@ -160,6 +161,10 @@ class Engine:
                 os.kill(pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
+
+
+    def shutdown(self) -> None:
+        self.cli("kill-server", timeout=30)
 
 
 class MpxEngine(Engine):
@@ -180,6 +185,11 @@ class MpxEngine(Engine):
 
     def client_argv(self) -> list[str]:
         return self.base()
+
+    def shutdown(self) -> None:
+        self.cli("kill-session", timeout=30)
+        if (self.sandbox.runtime / "mpx" / "rex" / "control").exists():
+            run([self.binary, "server", "stop"], self.sandbox.env, 30)
 
     def start_detached(self) -> None:
         self.cli("new-session", "-d")

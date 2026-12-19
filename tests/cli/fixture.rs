@@ -3,7 +3,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use clap::Parser;
-use mpx::cli::{Cli, main_entry, run_cli};
+use mpx::cli::{Cli, run_cli};
 use mpx::client::Client;
 use mpx::protocol::{NodeInfo, SessionInfo};
 
@@ -35,15 +35,22 @@ pub struct Fixture {
 }
 
 impl Fixture {
-    /// Starts the daemon (through `main_entry`) and returns once it answers `has-session`.
+    /// Starts an isolated legacy session and returns once it answers `has-session`.
     pub fn start() -> Self {
         let dir = tempfile::tempdir().expect("temp dir");
         std::fs::write(dir.path().join("config.toml"), "").expect("config file");
         let mut fixture = Self { dir, daemon: None };
         let (tx, rx) = mpsc::channel();
-        let argv = fixture.argv(&["daemon"]);
+        let endpoint = fixture.endpoint();
+        let state = fixture.state_dir();
         std::thread::spawn(move || {
-            let _ = tx.send(main_entry(argv));
+            let result = runtime().block_on(mpx::daemon::run_daemon(
+                &endpoint,
+                "t",
+                &state,
+                mpx::config::Config::default(),
+            ));
+            let _ = tx.send(i32::from(result.is_err()));
         });
         fixture.daemon = Some(rx);
         fixture.wait_ready();
@@ -145,7 +152,7 @@ impl Drop for Fixture {
         if self.daemon.is_none() {
             return;
         }
-        let _ = run_command(self, &["kill-server"]);
+        let _ = run_command(self, &["kill-session"]);
         if let Some(rx) = self.daemon.take() {
             let _ = rx.recv_timeout(TIMEOUT);
         }

@@ -148,7 +148,7 @@ pub enum Command {
         count: usize,
     },
     Detach,
-    KillServer,
+    KillSession,
     /// Send the prefix key itself to the active pane.
     SendPrefix,
     /// Re-read the config file into the TUI and the session's daemon.

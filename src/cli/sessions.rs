@@ -1,4 +1,3 @@
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -13,7 +12,6 @@ use super::resolve::{
 use super::{Cli, Commands, SessionCommands};
 use crate::client::{Client, Handshake};
 use crate::config::home_dir;
-use crate::daemon::run_daemon;
 use crate::import_tmux::convert;
 use crate::ipc;
 use crate::session_log;
@@ -22,7 +20,6 @@ use crate::tui::app::{AppOptions, AttachOpts};
 use crate::tui::run_tui;
 use crate::tui::status::{clock_hms, local_utc_offset};
 
-const SPAWN_RETRIES: u32 = 1000;
 const SHUTDOWN_POLLS: u32 = 20;
 
 pub async fn run_cli(cli: Cli) -> Result<i32, String> {
@@ -109,20 +106,10 @@ async fn new_session(mut r: Resolved, detach: bool, force: bool) -> Result<i32, 
     r.no_restore = true;
     r.config.session.restore = false;
     if detach {
-        prepare_local_session(&r).await?;
+        ensure_client(&r).await?;
         return Ok(0);
     }
     attach(&r, None, force, AttachOpts::default()).await
-}
-
-async fn prepare_local_session(r: &Resolved) -> Result<(), String> {
-    ensure_client(r).await?;
-    if r.endpoint == ipc::endpoint_in(&r.socket_dir, &r.session)
-        && let Err(err) = crate::rex::cli::ensure_local_server(&r.socket_dir).await
-    {
-        eprintln!("mpx: could not start the shared server: {err}");
-    }
-    Ok(())
 }
 
 pub(super) async fn dispatch(command: Commands, r: Resolved) -> Result<i32, String> {
@@ -138,13 +125,7 @@ pub(super) async fn dispatch(command: Commands, r: Resolved) -> Result<i32, Stri
 
 async fn session_command(command: SessionCommands, r: Resolved) -> Result<i32, String> {
     match command {
-        SessionCommands::Daemon => {
-            run_daemon(&r.endpoint, &r.session, &r.state_dir, r.config)
-                .await
-                .map_err(|e| e.to_string())?;
-            Ok(0)
-        }
-        SessionCommands::KillServer => kill_server(&r).await,
+        SessionCommands::KillSession => kill_session(&r).await,
         SessionCommands::Attach {
             target,
             force,
@@ -164,7 +145,7 @@ async fn session_command(command: SessionCommands, r: Resolved) -> Result<i32, S
             ..
         } => Err(format!(
             "new-session -t {group}: session groups are not supported: each session owns its panes \
-             in its own daemon, so windows cannot share windows with another session"
+             and cannot share windows with another session"
         )),
         SessionCommands::NewSession { detach, force, .. } => new_session(r, detach, force).await,
         SessionCommands::ListSessions { json } => list_sessions(&r, json).await,
@@ -178,28 +159,21 @@ async fn session_command(command: SessionCommands, r: Resolved) -> Result<i32, S
     }
 }
 
-/// Connects to the session, starting its daemon when it is not running.
+/// Connects to the session, asking the server to open it if it does not exist yet.
 pub async fn ensure_client(r: &Resolved) -> Result<Client, String> {
     match probe(&r.endpoint).await {
         Probe::Ready(client) => return Ok(client),
         Probe::Incompatible(pid) => return Err(incompatible(&r.endpoint, pid)),
         Probe::Down => {}
     }
-    // Only IpcListener::bind may reclaim a stale socket. It verifies the
-    // type and owner of the path before removing it.
-    let log_from = daemon_log_len(&r.state_dir);
-    spawn_daemon(r)?;
-    for _ in 0..SPAWN_RETRIES {
-        tokio::time::sleep(Duration::from_millis(2)).await;
-        if let Probe::Ready(client) = probe(&r.endpoint).await {
-            return Ok(client);
-        }
+    if r.endpoint != ipc::endpoint_in(&r.socket_dir, &r.session) {
+        return Err(format!(
+            "no session running at custom endpoint {}",
+            r.endpoint
+        ));
     }
-    Err(format!(
-        "Could not connect to mpx daemon at '{}'{}",
-        r.endpoint,
-        daemon_failure(&r.state_dir, log_from)
-    ))
+    crate::rex::cli::open_native(r).await?;
+    connect_running(&r.endpoint).await
 }
 
 /// Runs `call` on a client connected for the session. A failed call is reported as `cmd: error`;
@@ -252,7 +226,7 @@ fn incompatible(endpoint: &str, pid: Option<u32>) -> String {
     let who = pid.map_or_else(String::new, |pid| format!(" (pid {pid})"));
     format!(
         "the mpx daemon on {endpoint}{who} is from an incompatible mpx version; \
-         stop it with `mpx kill-server` for this session (its panes close), then run mpx again"
+         stop it using the mpx version that started it, then run mpx again"
     )
 }
 
@@ -287,139 +261,12 @@ fn default_tmux_conf() -> Option<PathBuf> {
     .find(|p| p.is_file())
 }
 
-/// Arguments that make an auto-spawned daemon serve this session with the same endpoint, config and
-/// state directory as this command.
-pub fn daemon_args(r: &Resolved) -> Vec<OsString> {
-    let mut args: Vec<OsString> = vec![
-        "--session".into(),
-        r.session.as_str().into(),
-        "--endpoint".into(),
-        r.endpoint.as_str().into(),
-        "--state-dir".into(),
-        r.state_dir.as_os_str().to_owned(),
-    ];
-    if let Some(path) = &r.config_path {
-        args.push("-f".into());
-        args.push(path.as_os_str().to_owned());
-    }
-    if r.no_restore {
-        args.push("--no-restore".into());
-    }
-    args.push("daemon".into());
-    args
-}
-
-/// Match only the exact argument sequence emitted by `daemon_args`.
-/// A resident daemon needn't build clap's command tree a second time.
-/// Delegate anything ambiguous (including flags in value positions) to clap.
-pub(super) fn daemon_process(argv: &[String]) -> Option<Cli> {
-    let [_, s, session, e, endpoint, d, dir, tail @ .., command] = argv else {
-        return None;
+async fn kill_session(r: &Resolved) -> Result<i32, String> {
+    let shutdown_error = match probe(&r.endpoint).await {
+        Probe::Ready(mut client) => client.shutdown().await.err(),
+        Probe::Incompatible(pid) => return Err(incompatible(&r.endpoint, pid)),
+        Probe::Down => return Err(format!("no session running on {}", r.endpoint)),
     };
-    if command != "daemon" || s != "--session" || e != "--endpoint" || d != "--state-dir" {
-        return None;
-    }
-    let value = |s: &String| !s.is_empty() && !s.starts_with('-');
-    if ![session, endpoint, dir].into_iter().all(value) {
-        return None;
-    }
-    let (tail, no_restore) = match tail {
-        [rest @ .., flag] if flag == "--no-restore" => (rest, true),
-        _ => (tail, false),
-    };
-    let config = match tail {
-        [] => None,
-        [flag, path] if flag == "-f" && value(path) => Some(path.into()),
-        _ => return None,
-    };
-    Some(Cli {
-        session: Some(session.clone()),
-        endpoint: Some(endpoint.clone()),
-        state_dir: Some(dir.into()),
-        config,
-        no_restore,
-        idempotency_key: None,
-        command: Some(Commands::Session(SessionCommands::Daemon)),
-    })
-}
-
-fn open_daemon_log(state_dir: &Path) -> Result<std::fs::File, String> {
-    std::fs::create_dir_all(state_dir).map_err(|e| format!("{}: {e}", state_dir.display()))?;
-    let path = session_log::log_path(state_dir);
-    std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&path)
-        .map_err(|e| format!("{}: {e}", path.display()))
-}
-
-/// The daemon's log length, so what it writes after a spawn can be found.
-fn daemon_log_len(state_dir: &Path) -> u64 {
-    std::fs::metadata(session_log::log_path(state_dir)).map_or(0, |m| m.len())
-}
-
-/// Why an auto-spawned daemon did not answer: the last line it logged since `from`, else where its
-/// log is.
-fn daemon_failure(state_dir: &Path, from: u64) -> String {
-    let path = session_log::log_path(state_dir);
-    let written = std::fs::read(&path).ok().and_then(|bytes| {
-        bytes
-            .get(from as usize..)
-            .map(|b| String::from_utf8_lossy(b).into_owned())
-    });
-    match written
-        .as_deref()
-        .and_then(|text| text.lines().rev().find(|line| !line.trim().is_empty()))
-    {
-        Some(line) => format!(": {}", line.trim()),
-        None => format!(" (see {})", path.display()),
-    }
-}
-
-fn spawn_daemon(r: &Resolved) -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let log = open_daemon_log(&r.state_dir)?;
-    let mut cmd = std::process::Command::new(exe);
-    cmd.args(daemon_args(r))
-        .env_remove("MPX_PANE")
-        .env_remove("MPX_ENDPOINT")
-        .env_remove("TMUX")
-        .stdin(std::process::Stdio::null())
-        .stdout(log.try_clone().map_err(|e| e.to_string())?)
-        .stderr(log);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
-        cmd.creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS);
-    }
-    // Its own session, without a controlling terminal: closing the terminal that started it sends
-    // SIGHUP to that terminal's processes, which would otherwise take the daemon and every pane.
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        // SAFETY: setsid is async-signal-safe and touches nothing shared with the parent.
-        unsafe {
-            cmd.pre_exec(|| {
-                libc::setsid();
-                Ok(())
-            });
-        }
-    }
-    cmd.spawn()
-        .map(|_| ())
-        .map_err(|e| format!("Failed to auto-spawn mpx daemon: {e}"))
-}
-
-async fn kill_server(r: &Resolved) -> Result<i32, String> {
-    let mut shutdown_error = None;
-    match probe(&r.endpoint).await {
-        Probe::Ready(mut client) => shutdown_error = client.shutdown().await.err(),
-        Probe::Incompatible(Some(pid)) => terminate(pid)?,
-        Probe::Incompatible(None) => return Err(incompatible(&r.endpoint, None)),
-        Probe::Down => return Err(format!("no server running on {}", r.endpoint)),
-    }
     for _ in 0..SHUTDOWN_POLLS {
         if matches!(probe(&r.endpoint).await, Probe::Down) {
             break;
@@ -430,30 +277,9 @@ async fn kill_server(r: &Resolved) -> Result<i32, String> {
         return Ok(0);
     }
     let reason = shutdown_error.map_or_else(String::new, |e| format!(": {e}"));
-    Err(format!("server on {} is still running{reason}", r.endpoint))
-}
-
-/// Stops a daemon that cannot be asked to shut down, such as one from another mpx version.
-#[cfg(unix)]
-fn terminate(pid: u32) -> Result<(), String> {
-    if pid == std::process::id() {
-        return Err("refusing to stop this process: it serves the session itself".to_string());
-    }
-    let pid = libc::pid_t::try_from(pid).map_err(|e| e.to_string())?;
-    // SAFETY: kill(2) only signals; the pid is the peer of the session socket we just talked to.
-    if unsafe { libc::kill(pid, libc::SIGTERM) } != 0 {
-        return Err(format!(
-            "could not stop daemon pid {pid}: {}",
-            std::io::Error::last_os_error()
-        ));
-    }
-    Ok(())
-}
-
-#[cfg(not(unix))]
-fn terminate(pid: u32) -> Result<(), String> {
     Err(format!(
-        "the daemon (pid {pid}) is from an incompatible mpx version; stop that process manually"
+        "session on {} is still running{reason}",
+        r.endpoint
     ))
 }
 
@@ -552,11 +378,11 @@ async fn attach(
     if target.no_restore && matches!(probe(&target.endpoint).await, Probe::Ready(_)) {
         return Err(format!(
             "session '{}' is already running; --no-restore only applies when it starts \
-             (stop it first with `mpx kill-server -s {}`)",
+             (stop it first with `mpx kill-session -s {}`)",
             target.session, target.session
         ));
     }
-    prepare_local_session(&target).await?;
+    ensure_client(&target).await?;
     // Keep the terminal's frame buffers and event loop out of the
     // dispatch future used by every short command and idle daemon.
     Box::pin(run_tui(

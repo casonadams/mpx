@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
-use tracing_subscriber::fmt::writer::BoxMakeWriter;
 
 use crate::session_log::{self, SessionLog};
 
@@ -17,11 +16,12 @@ mod sessions;
 mod windows;
 pub use buffers::{capture_line, capture_spec};
 
+pub(crate) use resolve::load_config;
 pub use resolve::{
     DEFAULT_SESSION, LEGACY_DEFAULT_SESSION, Resolved, nested_attach_refused, next_free_session,
     parse_env_pairs, resolve, resolve_idempotency_key, wait_condition, wait_exit_code,
 };
-pub use sessions::{RestoreOutcome, apply_key, daemon_args, restore_session, run_cli};
+pub use sessions::{RestoreOutcome, apply_key, restore_session, run_cli};
 pub use windows::{
     PaneCommands, PaneMoveCommands, ResizeCommands, RespawnCommands, WindowCommands,
     WindowLinkCommands, WindowOrderCommands,
@@ -56,26 +56,14 @@ pub fn main_entry_with_gui(
     }
 }
 
-/// A daemon with logging on logs at `info`, everything else at `error`. Logs go to `log` when
-/// given (the session log, for a daemon whose stderr is no terminal), else to stderr.
-fn init_tracing(verbose: bool, log: Option<SessionLog>) {
-    let level = if verbose {
-        tracing_subscriber::filter::LevelFilter::INFO
-    } else {
-        tracing_subscriber::filter::LevelFilter::ERROR
-    };
+fn init_tracing() {
     let filter = tracing_subscriber::EnvFilter::builder()
-        .with_default_directive(level.into())
+        .with_default_directive(tracing_subscriber::filter::LevelFilter::ERROR.into())
         .from_env_lossy();
-    let to_file = log.is_some();
-    let writer = match log {
-        Some(log) => BoxMakeWriter::new(log),
-        None => BoxMakeWriter::new(std::io::stderr),
-    };
     let _ = tracing_subscriber::fmt()
-        .with_writer(writer)
         .with_env_filter(filter)
-        .with_ansi(!to_file && std::io::IsTerminal::is_terminal(&std::io::stderr()))
+        .with_writer(std::io::stderr)
+        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()))
         .try_init();
 }
 
@@ -108,17 +96,12 @@ async fn entry(mut argv: Vec<String>, gui: crate::rex::cli::GuiLauncher<'_>) -> 
     }
 }
 
-/// `run_cli` for the `mpx` process itself. With the config's `logging` on, its logs and panics go
-/// to the session's log; a daemon whose stderr is no terminal logs there instead of to stderr,
-/// which then is that log already.
 async fn run_process(cli: Cli) -> Result<i32, String> {
     let (command, target) = sessions::prepare(cli)?;
     let log = session_log::enabled_log_path(target.config.logging, &target.state_dir)
         .map(SessionLog::new);
     let terminal = std::io::IsTerminal::is_terminal(&std::io::stderr());
-    let daemon = matches!(command, Commands::Session(SessionCommands::Daemon));
-    let to_log = (daemon && !terminal).then(|| log.clone()).flatten();
-    init_tracing(daemon && log.is_some(), to_log);
+    init_tracing();
     if let Some(log) = log {
         panic_log::install_panic_log(log, terminal);
     }
@@ -132,9 +115,6 @@ impl Cli {
     /// clap build just that part of the grammar. Fall back to the full tree
     /// for help, errors, and when a flag value looked like a command name.
     pub fn parse_process(argv: Vec<String>) -> Result<Self, clap::Error> {
-        if let Some(daemon) = sessions::daemon_process(&argv) {
-            return Ok(daemon);
-        }
         let name = argv.iter().skip(1).find(|s| Commands::has_subcommand(s));
         let parser = match name {
             None => Some(Arguments::<SessionCommands>::command()),
@@ -201,9 +181,6 @@ pub enum SplitDirection {
 #[derive(Subcommand, Debug)]
 #[command(defer = true)]
 pub enum SessionCommands {
-    /// Start the mpx background daemon
-    Daemon,
-
     /// Recreate the session's windows, panes and agents from its last snapshot
     Restore,
 
@@ -214,9 +191,8 @@ pub enum SessionCommands {
         file: Option<PathBuf>,
     },
 
-    /// Stop the session's daemon (tmux kill-server)
-    #[command(name = "kill-server", aliases = ["stop", "kill-session"])]
-    KillServer,
+    /// End the selected session and its panes
+    KillSession,
 
     /// Attach the interactive full-screen TUI to a session
     Attach {

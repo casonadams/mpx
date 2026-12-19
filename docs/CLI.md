@@ -10,7 +10,7 @@ mpx [OPTIONS] [COMMAND]
 
 Use [the server, desktop and SSH guide](REX.md) for `mpx server`, `mpx tui`, `mpx gui`, `mpx hosts` and Rex-compatible scripts. Prefix an overlapping command with `mpx rex` or use `mpx -S HOST` for the Rex grammar. For instance, `mpx rex run -s dev --wait -- cargo check` runs in a shared session. `mpx api list`, `mpx api describe METHOD` and `mpx api call METHOD JSON` expose the server interface. Use `mpx events` to follow events and `mpx cp` for file transfer.
 
-Plain `mpx`, `mpx attach`, and `mpx new-session` start or reuse the account's shared server for local sessions on standard sockets. The server stays running when you detach. Set `REX_AUTOSTART=0` to skip automatic startup. Custom session sockets outside the standard location are not shared automatically.
+Plain `mpx` and the desktop and Rex clients use one mpx server per account and runtime directory. The server owns new native sessions and stays running when you detach. Set `REX_AUTOSTART=0` to require a running server instead of starting it automatically. Existing per-session daemons from an older build can still be attached and discovered until they exit; new sessions are not started that way.
 
 On macOS and Linux, `mpx server start` and `mpx server status` show the local socket and suggested SSH addresses for the local network and, when detected, Tailscale. Use the full SSH address in [Rex on iOS](REX.md#connect-the-rex-mobile-app-over-ssh), not the same-device socket. The addresses do not verify reachability or SSH access. The JSON output includes them under `connection_addresses`.
 
@@ -28,7 +28,7 @@ Get help without starting a server with `mpx rex help` or `mpx window focus --he
 | --- | --- |
 | `mpx server start [--state-dir DIR] [--log-format json] [--log-level LEVEL] [--log-max-size SIZE]` | Start a detached server and record lifecycle events. |
 | `mpx server logs [--state-dir DIR] [-n N] [--all] [--follow]` | Read the last 200 lines by default. Choose either `-n N` or `--all`. Follow across log rotation until shutdown. |
-| `mpx server stop [--if-idle]` | Stop a local server. `--if-idle` protects active sessions and other clients. |
+| `mpx server stop [--if-idle]` | Stop the local server and end its running sessions. `--if-idle` refuses if sessions or other clients are active. |
 | `mpx block call -s dev -b editor modes` | Inspect the active input and display modes. |
 | `mpx block call -s dev -b editor format '{"format":"html","trim":true}'` | Capture the current screen with formatting. |
 
@@ -37,10 +37,10 @@ Get help without starting a server with `mpx rex help` or `mpx window focus --he
 ### Global Options
 
 - `-s, --session <NAME>`: Target session. Default: `$MPX_SESSION`, then `0`, as tmux names its first session.
-- `--endpoint <PATH>`: Daemon socket or Named Pipe. Default: `$MPX_ENDPOINT` when `-s` is not given, else the session socket. A socket path of 104 bytes or more on macOS (108 elsewhere) is refused with an error, so a very long session name must be shortened.
+- `--endpoint <PATH>`: Connect to an existing session socket or named pipe. Defaults to `$MPX_ENDPOINT` when `-s` is not given, otherwise the selected session's socket. Starting a new session requires the standard socket location.
 - `-f, --config <FILE>`: Load this config file instead of the default location (see [CONFIG.md](CONFIG.md)). Like tmux `-f`, it goes before the command.
 - `--state-dir <DIR>`: Durable state directory of the session's daemon (snapshots). Default: the session's directory under the state directory.
-- `--no-restore`: Start the session empty instead of restoring its saved layout. Only applies when the session's daemon is not running yet; `mpx attach` refuses it for a running session (stop that with `mpx kill-server` first).
+- `--no-restore`: Start the session empty instead of restoring its saved layout. Only applies when the session's daemon is not running yet; `mpx attach` refuses it for a running session (stop that with `mpx kill-session` first).
 - `--idempotency-key <KEY>`: Run this command's mutating request at most once per key. A retry with the same key returns the first result instead of acting twice. Applies to `run`, `split`, `new-window`, `send`, `send-keys`, `paste`, `kill`, `kill-window`, `rename-window`, `rename-session`. Keys are kept for 10 minutes.
 - `-h, --help` / `-V, --version`.
 
@@ -56,8 +56,8 @@ Commands that take a pane accept its name or its stable id `%N` (tmux style). TU
 
 | Command | Description |
 | :--- | :--- |
-| `mpx` / `mpx attach [-t session] [-d] [-x] [-r] [--force]` | Start the daemon if needed and attach the TUI. `-d` detaches the session's other clients first. `-x` does the same and, on Unix, sends SIGHUP to the parent process of each client it detaches (the shell that started it, as tmux's `attach -x`); on other systems it only detaches. `-r` attaches read-only: keys, paste and mouse reports do not reach panes; only navigation, copy mode, overlays and detach are allowed. Refuses to nest inside an mpx pane unless `--force`. |
-| `mpx new-session [-d] [-s name]` (`new`) | Create a session with no restored state: the next free number (`1`, `2`, ...) unless `-s` names it; `duplicate session` if it is already running. `-d` creates it without attaching. `-t` (session groups) is refused: each session owns its panes in its own daemon, so windows cannot be shared between sessions. |
+| `mpx` / `mpx attach [-t session] [-d] [-x] [-r] [--force]` | Open or create the session on the server and attach the TUI. `-d` detaches the session's other clients first. `-x` does the same and, on Unix, sends SIGHUP to the parent process of each client it detaches (the shell that started it, as tmux's `attach -x`); on other systems it only detaches. `-r` attaches read-only: keys, paste and mouse reports do not reach panes; only navigation, copy mode, overlays and detach are allowed. Refuses to nest inside an mpx pane unless `--force`. |
+| `mpx new-session [-d] [-s name]` (`new`) | Create a session with no restored state: the next free number (`1`, `2`, ...) unless `-s` names it; `duplicate session` if it is already running. `-d` creates it without attaching. `-t` (session groups) is refused: each session owns its panes and cannot share windows with another session. |
 | `mpx list-clients [-t session] [-F format]` (`lsc`) | One line per attached client across sessions, or the clients of `-t`. Format variables: `client_name`, `client_tty`, `client_width`, `client_height`, `client_session`, `client_readonly`, `client_created`, `client_activity`, `session_attached` (clients of the client's session). Default `#{client_name}: #{client_session} [WxH]`. |
 | `mpx detach-client [-t client] [-a]` | Detach `client`, or with `-a` the other clients of its session. Without `-t` the most recently active client is detached. Pick a session first with `mpx -s name detach-client`. |
 | `mpx refresh-client [-t client] [-C WxH] [-S]` | Redraw clients (all when `-t` is absent). `-C` gives the client a size for the window-size policy until its terminal reports a new size. `-S` is accepted; the whole client is redrawn either way. |
@@ -65,7 +65,7 @@ Commands that take a pane accept its name or its stable id `%N` (tmux style). TU
 | `mpx list-sessions` (`ls`) `[--json]` | List sessions with window and pane counts. |
 | `mpx has-session [-t session]` | Exit 0 if the session's daemon answers, 1 otherwise. |
 | `mpx rename-session [-t target] <name>` (`rename`) | Rename a session. |
-| `mpx kill-server` (`stop`, `kill-session`) | Kill every pane and stop the daemon process. |
+| `mpx kill-session [-s name]` | End one session and its panes. The server and other sessions stay running. |
 | `mpx restore` | Recreate the session's windows and panes from its last snapshot (see [Session restore](#session-restore)). |
 | `mpx import-tmux [FILE]` | Print an mpx `config.toml` fragment converted from a tmux config (default: `~/.tmux.conf`, else `$XDG_CONFIG_HOME/tmux/tmux.conf` or `~/.config/tmux/tmux.conf`). Writes no files. See [Importing tmux config](#importing-tmux-config). |
 
@@ -221,7 +221,7 @@ Linking across sessions is refused. Each session is its own daemon with its own 
 | `mpx set-hook -R HOOK` | Run the hook's commands now, for the active pane. |
 | `mpx show-hooks` | Print every hook command as `HOOK COMMAND`, by hook name and then in order. |
 
-Hooks run in the daemon when their event happens, with the event's pane as the target of formats (`#{hook}` is the hook name, `#{hook_pane}` the pane's id). Hooks are kept in memory: they last as long as the session's daemon does, so set them again after `mpx kill-server`. Events:
+Hooks run in the daemon when their event happens, with the event's pane as the target of formats (`#{hook}` is the hook name, `#{hook_pane}` the pane's id). Hooks are kept in memory: they last as long as the session's daemon does, so set them again after `mpx kill-session`. Events:
 
 - `after-new-window`, `after-split-window`, `after-kill-pane`: after the window or pane is made or killed by a client request.
 - `after-select-window`, `after-select-pane`: after a request that changes the selected window or pane.
@@ -231,7 +231,7 @@ Hooks run in the daemon when their event happens, with the event's pane as the t
 - `alert-silence`: a background window has been quiet for `monitor-silence` seconds (once, until it produces output again).
 - `window-linked`, `window-unlinked`: a window is made, or removed, by a client's request, or when its last pane exits. A hook's own requests fire neither.
 - `after-new-session`: the session's daemon starts with a fresh session, not one restored from its snapshot. Hooks live in the daemon's memory and are set after it starts, so this runs only for hooks that are already set when it starts.
-- `session-closed`: `mpx kill-server` (or a terminal's kill) is starting the shutdown. The hooks run as the daemon shuts down, so one that takes longer may not finish.
+- `session-closed`: `mpx kill-session` (or a terminal's kill) is starting the shutdown. The hooks run as the daemon shuts down, so one that takes longer may not finish.
 
 Not supported: window and pane hooks (`set-hook -w`, `-t`; a hook applies to the whole session), which fail with an error. A command a hook runs does not fire hooks itself.
 
@@ -251,9 +251,9 @@ State files are owner-only on unix: they are created `0600` in a `0700` director
 
 While `restore` is on, it also saves each running terminal pane's newest output (up to 2 MB) under `scrollback/` in the session's state directory: with every snapshot and at most every 5 seconds while panes write. A restored pane shows that output, as text and colors, above its new process's output, so scrollback, copy mode and `capture-pane` reach it. Output written after the last save is lost on a reboot or power loss. The files hold whatever the panes printed; `restore = false` stops saving them and deletes them at the next save.
 
-Earlier versions named the default session `main`. The first plain `mpx` moves a saved `main` state to `0`, unless a `main` daemon is still running; stop it with `mpx kill-server -s main` first.
+Earlier versions named the default session `main`. The first plain `mpx` moves a saved `main` state to `0`, unless a `main` daemon is still running; stop it with `mpx kill-session -s main` first.
 
-- **Whenever a session's daemon starts** (`mpx`, or any command that auto-starts it), it restores the last saved layout, whether the previous run ended in a crash, a reboot, or `kill-server`. Disable with `restore = false`.
+- **Whenever a session's daemon starts** (`mpx`, or any command that auto-starts it), it restores the last saved layout, whether the previous run ended in a crash, a reboot, or `kill-session`. Disable with `restore = false`.
 - **For a brand new state**, start with `mpx --no-restore`. The old snapshot is replaced as soon as the new session saves.
 - `mpx restore` replays the snapshot on demand, for example when `restore = false` (without saved output, which `restore = false` does not keep).
 
@@ -271,7 +271,7 @@ Panes restore in their recorded working directory (`cwd`):
 
 ## tmux Compatibility
 
-mpx does not install or impersonate a `tmux` binary. Its CLI uses tmux's command names where they overlap (`new-session`, `list-sessions`, `attach`, `send-keys`, `kill-server`, `has-session`, ...), key bindings follow tmux, and `mpx import-tmux` converts a tmux config. To type `tmux` for those commands, `alias tmux=mpx`; anything mpx does not have is an error. Scripts and tools that call `tmux` for other commands, or that read `$TMUX`, do not work with mpx.
+mpx does not install or impersonate a `tmux` binary. Its CLI uses tmux's command names where they overlap (`new-session`, `list-sessions`, `attach`, `send-keys`, `kill-session`, `has-session`, ...), key bindings follow tmux, and `mpx import-tmux` converts a tmux config. Use `mpx server stop` to stop the whole server; the old mpx `kill-server` command is no longer accepted. To type `tmux` for supported commands, `alias tmux=mpx`. Scripts and tools that call `tmux` for other commands, or that read `$TMUX`, do not work with mpx.
 
 ### Formats
 

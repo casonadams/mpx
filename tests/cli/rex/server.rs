@@ -25,28 +25,79 @@ async fn plain_mpx_shares_the_native_session_and_reuses_the_listener() {
                 "stty raw -echo; printf READY; exec cat",
             ])
             .await;
-        assert!(!root.join("mpx/rex/control").exists());
+        assert!(root.join("mpx/rex/control").exists());
         crate::cli::attach::drive(root, vec![]).await;
 
+        cleanup.native(&["-s", "second", "new-session", "-d"]).await;
+        let server = cleanup.shared(&["server", "status", "--json"]).await;
+        let sessions = cleanup.shared(&["ls", "--json"]).await;
+        for name in ["0", "second"] {
+            let socket = mpx::ipc::endpoint_in(&root.join("mpx"), name);
+            let mut client = mpx::client::Client::connect(&socket).await.unwrap();
+            assert_eq!(
+                u64::from(client.info().await.unwrap().pid),
+                server["pid"].as_u64().unwrap()
+            );
+            assert!(
+                sessions["sessions"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|s| s["label"] == name && s["mpx_native_socket"] == socket)
+            );
+        }
+        cleanup.native(&["-s", "second", "kill-session"]).await;
+        let remaining = cleanup.shared(&["ls", "--json"]).await;
+        assert_eq!(remaining["sessions"].as_array().unwrap().len(), 1);
+        assert_eq!(remaining["sessions"][0]["label"], "0");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn restarting_the_server_closes_and_restores_its_native_sessions() {
+    let dir = tempfile::Builder::new()
+        .prefix("rx")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let root = dir.path();
+    let ep = format!("unix://{}/mpx/rex/control", root.display());
+    let cleanup = NativeStartup {
+        root,
+        endpoint: &ep,
+    };
+    timeout(LIMIT, async {
+        let mut server = isolated_cli(root).args(["server", "run"]).spawn().unwrap();
+        let target = rex::remote::Endpoint::parse(&ep).unwrap();
+        while target.dial(false).await.is_err() {
+            assert!(
+                server.try_wait().unwrap().is_none(),
+                "server exited before listening"
+            );
+            tokio::task::yield_now().await;
+        }
+        cleanup
+            .native(&["new-window", "--pty", "--", "/bin/cat"])
+            .await;
         let before = cleanup.shared(&["server", "status", "--json"]).await;
         let sessions = cleanup.shared(&["ls", "--json"]).await;
-        assert_eq!(sessions["sessions"][0]["label"], "0");
+        cleanup.native(&["server", "stop"]).await;
+        assert!(server.wait().await.unwrap().success());
+        assert!(!root.join("mpx/0.sock").exists());
+        cleanup.native(&["server", "start"]).await;
+        let restarted = cleanup.shared(&["server", "status", "--json"]).await;
+        assert_ne!(before["instance_id"], restarted["instance_id"]);
+        let restored = cleanup.shared(&["ls", "--json"]).await;
         assert_eq!(
-            sessions["sessions"][0]["mpx_native_socket"],
-            mpx::ipc::endpoint_in(&root.join("mpx"), "0")
+            restored["sessions"][0]["session_id"],
+            sessions["sessions"][0]["session_id"]
         );
-
-        cleanup.native(&["-s", "second", "new-session", "-d"]).await;
-        let after = cleanup.shared(&["server", "status", "--json"]).await;
-        assert_eq!(before["instance_id"], after["instance_id"]);
-        let sessions = cleanup.shared(&["ls", "--json"]).await;
-        assert!(
-            sessions["sessions"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|s| s["label"] == "second")
-        );
+        let mut native =
+            mpx::client::Client::connect(&mpx::ipc::endpoint_in(&root.join("mpx"), "0"))
+                .await
+                .unwrap();
+        assert_eq!(native.info().await.unwrap().windows, 1);
     })
     .await
     .unwrap();
@@ -75,14 +126,6 @@ impl Drop for NativeStartup<'_> {
         let _ = Fixture::command_at(self.root, self.endpoint, &["server", "stop"])
             .as_std_mut()
             .output();
-        for session in ["0", "second"] {
-            if self.root.join(format!("mpx/{session}.sock")).exists() {
-                let _ = isolated_cli(self.root)
-                    .args(["-s", session, "kill-server"])
-                    .as_std_mut()
-                    .output();
-            }
-        }
     }
 }
 

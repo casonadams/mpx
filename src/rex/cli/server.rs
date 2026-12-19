@@ -211,7 +211,7 @@ pub async fn run(a: &Args, endpoint: &Endpoint) -> Result<()> {
         Some(path) if path.ends_with(".lua") => crate::config::Config::default(),
         Some(path) => crate::config::Config::load_file(Path::new(path))?,
         None if custom => crate::config::Config::default(),
-        None => crate::config::Config::load()?,
+        None => crate::cli::load_config(None).map_err(Error::bad)?,
     };
     let home = std::env::home_dir().unwrap_or(std::env::current_dir()?);
     super::terminfo::configure(&home, &mut config.session.default_terminal)?;
@@ -327,7 +327,8 @@ fn launch(a: &Args, endpoint: &Endpoint, env: &[(String, String)]) -> Result<std
     .env_remove("MPX_SESSION")
     .env_remove("MPX_PANE")
     .env_remove("MPX_PANE_ID")
-    .env_remove("MPX_ENDPOINT");
+    .env_remove("MPX_ENDPOINT")
+    .env_remove("TMUX");
     for &key in SERVER_FLAGS {
         for value in a.flags.get(key).into_iter().flatten() {
             cmd.arg(format!("--{key}={value}"));
@@ -359,12 +360,39 @@ fn launch(a: &Args, endpoint: &Endpoint, env: &[(String, String)]) -> Result<std
     Ok(cmd.spawn()?)
 }
 
-pub(crate) async fn ensure_local_server(socket_dir: &Path) -> Result<()> {
+pub(crate) async fn open_native(target: &crate::cli::Resolved) -> std::result::Result<(), String> {
+    let local = default_endpoint(&target.socket_dir);
+    let mut args = Args::default();
     if std::env::var("REX_AUTOSTART").as_deref() == Ok("0") {
-        return Ok(());
+        args.flags.insert("autostart".into(), vec!["false".into()]);
     }
-    connect(&Args::default(), &default_endpoint(socket_dir)).await?;
-    Ok(())
+    let state_dir = std::path::absolute(&target.state_dir).map_err(|e| e.to_string())?;
+    let config = target
+        .config_path
+        .as_ref()
+        .map(std::path::absolute)
+        .transpose()
+        .map_err(|e| e.to_string())?;
+    let request = serde_json::json!({
+        "name": target.session,
+        "fresh": target.no_restore,
+        "settings": {
+            "state_dir": state_dir.to_str().ok_or("session state path is not UTF-8")?,
+            "config": config.as_deref().map(|p| p.to_str().ok_or("session config path is not UTF-8")).transpose()?,
+        },
+    });
+    let (mut control, _) = open(&args, &[local], "cli", true)
+        .await
+        .map_err(|e| e.message)?;
+    let result = control.call("session.mpx_open_native", request).await;
+    control.close().await;
+    result.map(|_| ()).map_err(|e| {
+        if e.code == "method_not_found" {
+            "the running mpx server is too old to start native sessions; restart it with the new mpx build".into()
+        } else {
+            e.message
+        }
+    })
 }
 
 pub async fn connect(a: &Args, ep: &Endpoint) -> Result<Transport> {

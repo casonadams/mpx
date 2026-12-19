@@ -19,7 +19,7 @@ Choose an archive from a release that includes the shared workspace. Verify its 
 
 Use `.tar.gz` on macOS and Linux or `.zip` on Windows. Keep the workspace archive's `mpx` and `mpx-gui` together. The portable build runs `mpx gui` directly. On Linux, GTK 4.14 or newer is required for `mpx-gui` and for every invocation of the portable build. The CLI and server archives work on headless systems.
 
-For [Start at Login](DESKTOP.md#start-at-login), use the workspace archive. On macOS it includes `mpx.app` and `mpx-gui` links to its executable. Keep the app with that link or move the app to `/Applications`, where `mpx gui` can find it by name. On Linux and Windows use the desktop launcher. The portable executable starts in command-line mode when invoked without arguments. It does not install a separate `rex` command for SSH.
+For the [server tray and Start at Login](DESKTOP.md#start-at-login), use the workspace archive. Open `mpx.app` on macOS or `mpx-gui` on Linux and Windows without arguments. Keep the app with the archive's `mpx-gui` link or move it to `/Applications`, where `mpx gui` can find it to open a graphical workspace. The portable executable starts in command-line mode when invoked without arguments. It does not install a separate `rex` command for SSH.
 
 On Linux, check `uname -m` on the host to choose `aarch64` or `x86_64`. Both GNU/Linux builds use glibc.
 

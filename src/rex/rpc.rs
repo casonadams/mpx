@@ -122,6 +122,7 @@ impl Host {
             }
             "session.bootstrap" => self.bootstrap(c, p).await,
             "session.create" => self.create_session(p).await,
+            "session.mpx_open_native" => self.open_native(p).await,
             "session.move" => {
                 let sid = required(p, "session_id")?;
                 self.attached(c, sid).await?;

@@ -84,7 +84,7 @@ impl App {
                 count,
             } => self.copy_command(target, action, count).await,
             Command::Detach => Flow::Quit,
-            Command::KillServer => self.kill_server().await,
+            Command::KillSession => self.kill_session().await,
             Command::ReloadConfig => self.reload_config().await,
             Command::OpenTree => self.open_overlay(Overlay::tree()).await,
             Command::OpenHelp => self.open_help().await,

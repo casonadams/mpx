@@ -123,7 +123,7 @@ fn tab_extends_to_common_prefix_of_several_commands() {
     assert_eq!(
         p.text(),
         "kill-",
-        "kill-pane, kill-server and kill-window share only this"
+        "kill-pane, kill-session and kill-window share only this"
     );
     let mut p = typed("swap-p");
     p.complete(COMMAND_NAMES);
@@ -155,11 +155,11 @@ fn tab_cycles_through_matches_and_backtab_reverses() {
     p.complete(COMMAND_NAMES);
     assert_eq!(p.text(), "kill-pane");
     p.complete(COMMAND_NAMES);
-    assert_eq!(p.text(), "kill-server");
+    assert_eq!(p.text(), "kill-session");
     p.complete(COMMAND_NAMES);
     assert_eq!(p.text(), "kill-window");
     p.complete_prev(COMMAND_NAMES);
-    assert_eq!(p.text(), "kill-server");
+    assert_eq!(p.text(), "kill-session");
 }
 
 fn question(label: &str, initial: &str) -> Question {

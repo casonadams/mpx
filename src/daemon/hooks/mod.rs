@@ -148,7 +148,7 @@ fn run_command<'a>(tx: &'a Tx, ctx: &'a Context, command: Command) -> Run<'a> {
                 .await
             }
             Command::SetSynchronize { all, on } => pane::set_synchronize(tx, all, on).await,
-            Command::KillServer => {
+            Command::KillSession => {
                 ask_actor(tx, SESSION_GONE, |reply| SessionMsg::Shutdown { reply })
                     .await
                     .map(drop)

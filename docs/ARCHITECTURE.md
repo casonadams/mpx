@@ -1,6 +1,6 @@
 # Architecture & Design
 
-Each mpx session has a Rust daemon with its own state and private socket. A standalone session runs in its own process. The shared server hosts several daemons in the same process so the desktop, terminal and SSH clients can use the same sessions.
+One mpx server process owns all newly started sessions for an account and runtime directory. Each session has its own actor, snapshot and private socket. The desktop, terminal and SSH clients use the same pane processes. Sessions already running in a legacy independent daemon are discovered without moving their panes.
 
 The native CLI and tmux-style TUI use newline-delimited JSON (`src/protocol/`) over a Unix socket or Windows named pipe. When both sides negotiate `BinaryStream`, subscriptions switch to length-prefixed frames (`src/wire.rs`). The output frames carry raw bytes. Other events carry JSON. Within the shared server, a local client calls the same request dispatcher and receives events through a bounded channel. Separate daemons still use their sockets.
 
@@ -73,8 +73,8 @@ While a pane is in copy mode, or is not shown, the TUI applies none of its `Outp
 
 State that outlives the daemon lives in the state directory (`$XDG_STATE_HOME/mpx/<session>/`). The runtime directory holds only the socket.
 
-- **Session snapshot** (`snapshot.json`): windows, layout split trees, focus, sticky window names, the session environment, and each running pane's command, live working directory, user environment, and resume rule. It is saved atomically (temp file + rename), debounced, after every change, and marked clean on `kill-server`.
-  - If the daemon starts and finds a snapshot (after a crash, a reboot or `kill-server`), it restores the layout before accepting clients, unless `restore = false` or the daemon was started with `--no-restore`.
+- **Session snapshot** (`snapshot.json`): windows, layout split trees, focus, sticky window names, the session environment, and each running pane's command, live working directory, user environment, and resume rule. It is saved atomically (temp file + rename), debounced, after every change, and marked clean on `kill-session`.
+  - If the daemon starts and finds a snapshot (after a crash, a reboot or `kill-session`), it restores the layout before accepting clients, unless `restore = false` or the daemon was started with `--no-restore`.
   - PTY panes re-run their command in their last directory. Panes matching `[[resume]]` rules expand their resume command or fallback (e.g. `claude --resume {id}`, `omp --restore {id}`, `nvim -c 'silent! source Session.vim'`).
   - `mpx restore` restores on demand.
 - **Pane scrollback** (`scrollback/<pane>`, while `restore` is on): each running PTY pane's newest output (`RING_CAPACITY`, from a line start) with its screen size. The session hands it to a writer thread with every snapshot save and every 5 seconds, for panes that wrote since; files are written atomically, and a save deletes the files of panes not in the snapshot (all of them while `restore` is off). On restore the saved output is replayed into a screen at its saved size and captured as text with colors and joined wrapped lines, which the new pane's log and screen start with, so the old program's modes, queries and alternate screen do not reach the new one.

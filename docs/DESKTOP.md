@@ -1,6 +1,6 @@
 # mpx desktop
 
-Open **mpx.app** or run `mpx gui`. Click a pane to focus it. The highlighted edge and the dimensions in the toolbar follow the focused terminal. A **tab** in the desktop app is a **window** in the CLI.
+Open **mpx.app** (macOS) or run `mpx-gui` without arguments to manage the local server from the tray. Use `mpx` for the native terminal or run `mpx gui` to open a graphical workspace. In that workspace, a **tab** is a **window** in the CLI.
 
 ![mpx with Vim, a build and Git status in one tab](desktop.png)
 
@@ -86,10 +86,9 @@ python3 desktop/package-macos.py desktop/target/release/mpx-gui
 Keep the app bundle in a stable location such as Applications. The source build puts it in `target/desktop/mpx.app`. On Linux and Windows, launch `mpx-gui` from the workspace archive. The [portable build](INSTALL.md#native-desktop-and-ssh-server) supports tray controls with `mpx gui`. Use the desktop launcher for OS login registration.
 
 1. Click the mpx icon in the menu bar or system tray.
-2. Turn on **Start at Login** to open mpx when you sign in. If macOS asks for approval, allow it in System Settings under Login Items, then choose **Refresh Status**.
-3. Optionally enable **Start in Menu Bar** on macOS or **Start in Tray** elsewhere. A normal launch now starts the local server in the background. Choose **Open Workspace** whenever you want a window. An explicit host or session opens a window even with this setting on.
+2. Turn on **Start at Login** to start or reuse the local server when you sign in, without opening a workspace. If macOS asks for approval, allow it in System Settings under Login Items, then choose **Refresh Status**.
 
-Both switches start off. Login starts the app in your user session. It does not run a system service before login. On a Linux server, [socket activation](REX.md#linux-socket-activation) can run independently of the desktop. `--autostart=false` or `REX_AUTOSTART=0` suppresses implicit server startup.
+Start at Login is off by default and runs in your user session, not before login. On a Linux server, [socket activation](REX.md#linux-socket-activation) can run independently of the desktop. `--autostart=false` or `REX_AUTOSTART=0` suppresses implicit server startup.
 
 ### Bring the workspace forward
 
@@ -105,17 +104,17 @@ Under **Quick Terminal appearance**, choose **Custom** for a separate toolbar an
 
 ### Manage the server
 
-Open **Settings → Server** or click the tray icon to check the **local** mpx server, even while viewing an SSH host. Both show its version and session count. Choose **Manage Local Server…** in the tray to go straight to this page, even with all windows closed. Settings also shows whether the server and desktop API versions match. The icon's status circle is filled while the server is running. Choose **Start Local Server** if needed. On macOS or Linux, **Copy Rex SSH Address** gives you the full address for [Rex on iOS](REX.md#connect-the-rex-mobile-app-over-ssh).
+Click the tray icon to see the local server's version and session count. **Copy Local Socket** copies the same-device address. On macOS and Linux, **Copy Rex SSH Address** copies the full address for [Rex on iOS](REX.md#connect-the-rex-mobile-app-over-ssh). For a Tailscale address, run `mpx server status`. The server tray does not attach to a session or open a terminal window. In an explicit graphical workspace, **Settings → Server** shows additional diagnostics.
 
 | Action | What happens |
 | --- | --- |
 | Close the window | The viewer detaches. The tray and the server remain available. |
 | Open Workspace | Bring the existing window forward or open a fresh viewer. |
-| Quit mpx | Exit the desktop and remove its icon. The separate server keeps running. |
+| Quit Tray | Remove the tray icon. The separate server keeps running. |
 | Stop Local Server | Review the session names in Settings or confirm the count in the tray. **This disconnects all clients and ends running sessions.** |
-| Restart Local Server | Review the sessions in Settings. **All clients disconnect and running programs end.** The desktop waits for the old server to finish saving and starts a replacement. |
+| Review Restart… | Review the affected sessions in the tray before confirming. **All clients disconnect and running programs end.** The tray waits for the old server to finish saving and starts a replacement. |
 
-**Restart Local Server** appears on updated, detached mpx servers using the default launch options. A different state directory, changed session list or replaced server cancels the request. For a service, custom launch options or an older server, use the original startup method. After a restart, choose **Local** to reconnect. The server can restore saved layouts, but programs may start in fresh shells.
+**Review Restart…** appears on updated, detached mpx servers using the default launch options. A different state directory, changed session list or replaced server cancels the request. For a service, custom launch options or an older server, use the original startup method. After a restart, choose **Local** to reconnect. The server can restore saved layouts, but programs may start in fresh shells.
 
 ## Themes and panes
 

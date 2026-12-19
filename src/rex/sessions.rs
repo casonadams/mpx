@@ -84,33 +84,53 @@ impl Host {
         ))
     }
 
-    async fn start(&self, saved: Saved, restoring: bool) -> Result<(Session, Observer)> {
+    fn session_options(
+        &self,
+        saved: &Saved,
+    ) -> Result<(
+        crate::config::Config,
+        std::path::PathBuf,
+        daemon::SessionMode,
+    )> {
+        Ok(if let Some(native) = &saved.native {
+            let config = match &native.config {
+                Some(path) => crate::config::Config::load_file(path)?,
+                None => crate::cli::load_config(None).map_err(Error::bad)?,
+            };
+            (
+                config,
+                native.state_dir.clone(),
+                daemon::SessionMode::Native,
+            )
+        } else {
+            let mut config = self.opts.config.clone();
+            config.session.restore = self.opts.restore;
+            config.resume.clear();
+            config.window.renumber_windows = true;
+            (
+                config,
+                self.session_dir(&saved.ids.id),
+                daemon::SessionMode::Shared {
+                    durable: self.opts.restore,
+                    restore: super::resume::Restore {
+                        rules: self.rules.subscribe(),
+                        search: self.opts.search.clone(),
+                        shell: self.opts.shell.clone(),
+                        endpoint: self.opts.endpoint(),
+                        home: self.opts.home.clone(),
+                    },
+                },
+            )
+        })
+    }
+
+    async fn start(&self, saved: Saved, fresh: bool) -> Result<(Session, Observer)> {
         let endpoint = ipc::endpoint_in(&self.opts.socket_dir, &saved.name);
         ipc::check_endpoint(&endpoint)?;
+        let (mut config, dir, mode) = self.session_options(&saved)?;
+        config.session.restore &= self.opts.restore && !fresh;
         let listener = IpcListener::bind(&endpoint)?;
-        let mut config = self.opts.config.clone();
-        config.session.restore = self.opts.restore;
-        // Native resume rules can re-run an arbitrary fallback command.
-        // Workspace blocks use Rex's separate trust settings.
-        config.resume.clear();
-        config.window.renumber_windows = true;
-        let state = DaemonState::boot(
-            saved.label,
-            endpoint.clone(),
-            config,
-            self.session_dir(&saved.ids.id),
-            daemon::SessionMode::Shared {
-                durable: self.opts.restore,
-                restore: super::resume::Restore {
-                    rules: self.rules.subscribe(),
-                    search: self.opts.search.clone(),
-                    shell: self.opts.shell.clone(),
-                    endpoint: self.opts.endpoint(),
-                    home: self.opts.home.clone(),
-                },
-            },
-        )
-        .await;
+        let state = DaemonState::boot(saved.label, endpoint.clone(), config, dir, mode).await;
         let task = tokio::spawn(daemon::serve_bound(
             listener,
             state.clone(),
@@ -126,23 +146,86 @@ impl Host {
                 saved.ids,
             )
             .await;
-        if result.is_err() {
-            task.abort();
-            if restoring {
-                tracing::warn!("could not connect to restored session")
+        match result {
+            Ok((mut session, observer)) => {
+                session.native = saved.native;
+                Ok((session, observer))
+            }
+            Err(error) => {
+                task.abort();
+                Err(error)
             }
         }
-        result
     }
 
     pub async fn load(self: &Arc<Self>) -> Result<()> {
         for saved in self.files()? {
-            if let Ok((session, observer)) = self.start(saved, true).await {
-                self.publish(session, observer).await;
+            match self.start(saved, false).await {
+                Ok((session, observer)) => self.publish(session, observer).await,
+                Err(e) => tracing::warn!("could not restore mpx session: {e}"),
             }
         }
         self.discover().await;
         Ok(())
+    }
+
+    pub(super) async fn open_native(self: &Arc<Self>, p: &Value) -> Result<Value> {
+        use super::persist::{NativeSettings, valid_native_name};
+        use serde::Deserialize;
+
+        let name = super::required(p, "name")?;
+        let fresh = super::flag(p, "fresh", false)?;
+        let native =
+            NativeSettings::deserialize(&p["settings"]).map_err(|e| Error::bad(e.to_string()))?;
+        if !valid_native_name(name)
+            || !native.state_dir.is_absolute()
+            || native.config.as_ref().is_some_and(|p| !p.is_absolute())
+        {
+            return Err(Error::bad("invalid native session name or settings path"));
+        }
+        let _guard = self.creating.lock().await;
+        if *self.stop.borrow() {
+            return Err(Error::conflict("server is stopping"));
+        }
+        let endpoint = ipc::endpoint_in(&self.opts.socket_dir, name);
+        let all = self.all().await;
+        for existing in &all {
+            let session = existing.lock().await;
+            if session.endpoint == endpoint {
+                return if fresh {
+                    Err(Error::conflict(format!(
+                        "session '{name}' is already running"
+                    )))
+                } else {
+                    Ok(json!({"session_id":session.ids.id}))
+                };
+            }
+            if session
+                .native
+                .as_ref()
+                .is_some_and(|s| s.state_dir == native.state_dir)
+            {
+                return Err(Error::conflict("session state directory is in use"));
+            }
+        }
+        let count = all.len() + self.closed.lock().await.session_count() + 1;
+        self.opts
+            .limits
+            .check(count, 0, 0, self.block_count().await)?;
+        let saved = Saved {
+            name: name.into(),
+            label: name.into(),
+            ids: Identity::default(),
+            native: Some(native),
+        };
+        let (mut session, observer) = self.start(saved, fresh).await?;
+        if let Err(e) = self.save(&session).await {
+            let _ = session.client.shutdown().await;
+            return Err(e);
+        }
+        let result = json!({"session_id":session.ids.id});
+        self.publish(session, observer).await;
+        Ok(result)
     }
 
     pub async fn create_session(self: &Arc<Self>, p: &Value) -> Result<Value> {
@@ -197,7 +280,17 @@ impl Host {
         } else {
             generated
         };
-        let (mut session, observer) = self.start(Saved { name, label, ids }, false).await?;
+        let (mut session, observer) = self
+            .start(
+                Saved {
+                    name,
+                    label,
+                    ids,
+                    native: None,
+                },
+                false,
+            )
+            .await?;
         let mut windows = Vec::new();
         for creation in plans {
             match session.create(creation).await {

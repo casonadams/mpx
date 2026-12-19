@@ -122,14 +122,14 @@ fn home() -> String {
         <article class="card">
           <h3>SSH</h3>
           <p>On macOS and Linux, plain <code>mpx</code> can open another mpx host without leaving the native terminal interface. Press <kbd>Ctrl-b</kbd>, <kbd>s</kbd>, then <kbd>Ctrl-g</kbd>. Press <kbd>a</kbd> and paste a full SSH address from <code>mpx server status</code> on the host. No remote <code>rex</code> binary is needed.</p>
-          <p>Plain <code>mpx</code> starts or reuses the shared server. For Rex on iOS, run <code>mpx server status</code> on the host and copy a <strong>Local network</strong> or <strong>Tailscale</strong> SSH address into <strong>Add Remote Host</strong>. Keep the socket path; the same-device Unix socket does not work on a phone.</p>
+          <p>Plain <code>mpx</code> starts or reuses the same server as Rex. Use <code>mpx kill-session</code> to end one session or <code>mpx server stop</code> to stop the server and its sessions. For Rex on iOS, run <code>mpx server status</code> on the host and copy a <strong>Local network</strong> or <strong>Tailscale</strong> SSH address into <strong>Add Remote Host</strong>. Keep the socket path; the same-device Unix socket does not work on a phone.</p>
           <a href="{SOURCE}/REX.md#connect-the-rex-mobile-app-over-ssh">Set up Rex mobile and check compatibility</a>
         </article>
       </div>
     </section>
     <section id="install" class="section card">
       <h2>Install mpx</h2>
-      <p>Install the CLI on macOS or Linux with Homebrew. Choose the server archive for an SSH host that needs the <code>rex</code> command. The workspace archive adds the desktop launcher, including <code>mpx.app</code> on Mac for Start at Login. The portable archive combines <code>mpx gui</code>, the CLI and the server in one executable. Both desktop builds require GTK 4.14+ on Linux.</p>
+      <p>Install the CLI on macOS or Linux with Homebrew. Choose the server archive for an SSH host that needs the <code>rex</code> command. The workspace archive adds a server tray with Start at Login: open <code>mpx.app</code> on Mac or <code>mpx-gui</code> on Linux and Windows. Use <code>mpx gui</code> to open the graphical workspace. The portable archive combines the CLI, server and graphical workspace in one executable. Both desktop builds require GTK 4.14+ on Linux.</p>
       <pre class="quick-install"><code>brew install casonadams/tap/mpx</code></pre>
       <p>With the workspace build, create a session and open it in the terminal. Press <kbd>Ctrl-b</kbd> then <kbd>d</kbd> to detach before running the last command.</p>
       <pre class="quick-install"><code>mpx rex new dev --window Shell

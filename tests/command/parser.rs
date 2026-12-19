@@ -152,12 +152,12 @@ fn kill_commands_take_optional_targets() {
 }
 
 #[test]
-fn kill_server_is_wrapped_in_confirm() {
+fn kill_session_is_wrapped_in_confirm() {
     match ok("qa") {
-        Command::Confirm { then, .. } => assert_eq!(*then, Command::KillServer),
+        Command::Confirm { then, .. } => assert_eq!(*then, Command::KillSession),
         other => panic!("expected Confirm, got {other:?}"),
     }
-    assert!(matches!(ok("kill-server"), Command::Confirm { .. }));
+    assert!(matches!(ok("kill-session"), Command::Confirm { .. }));
 }
 
 #[test]
@@ -690,7 +690,7 @@ fn every_name_parse_dispatches_on_is_listed_for_completion() {
         choose-client choose-tree clock-mode command-palette command-prompt confirm confirm-before \
         copy-mode delete-buffer deleteb detach detach-client display display-menu display-message \
         display-panes display-popup displayp find-window findw help if-shell join-pane joinp \
-        kill-pane kill-server kill-window last-pane last-window link-window linkw list-buffers \
+        kill-pane kill-session kill-window last-pane last-window link-window linkw list-buffers \
         list-clients list-keys load-buffer loadb lsb lsc mark-pane menu move-pane move-window movep \
         movew new new-window next-layout next-pane next-session next-window palette paste \
         paste-buffer pasteb popup prev-session prev-window previous-window q qa quit refresh \

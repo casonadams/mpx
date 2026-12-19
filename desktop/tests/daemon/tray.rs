@@ -33,6 +33,7 @@ impl LoginItemBackend for Login {
 struct AppProps {
     dir: Prop<String>,
     foreground: Prop<bool>,
+    server_only: Prop<bool>,
 }
 
 #[component]
@@ -44,6 +45,7 @@ fn MenuApp(props: AppProps, _cx: Scope<NoEvent>) -> impl IntoElement {
             local: Endpoint::Local(format!("{dir}/run/control")),
             autostart: false,
             foreground: props.foreground.get(),
+            server_only: props.server_only.get(),
             #[cfg(unix)]
             ssh_target: || "dev@studio.local".into(),
         },
@@ -76,10 +78,20 @@ fn MenuApp(props: AppProps, _cx: Scope<NoEvent>) -> impl IntoElement {
 }
 
 fn launch(dir: &Path, foreground: bool, login: Option<Arc<Login>>) -> Headless {
+    launch_mode(dir, foreground, false, login)
+}
+
+fn launch_mode(
+    dir: &Path,
+    foreground: bool,
+    server_only: bool,
+    login: Option<Arc<Login>>,
+) -> Headless {
     let dir = dir.display().to_string();
     let mut config = EngineConfig::new(Root::new::<MenuApp>(move || AppProps {
         dir: dir.clone().into(),
         foreground: foreground.into(),
+        server_only: server_only.into(),
     }));
     config.environment.os = Os::MacOs;
     config.login_item = login.map(|l| l as Arc<dyn LoginItemBackend>);
@@ -332,17 +344,44 @@ async fn tray_refuses_a_replaced_server_or_a_new_session_and_never_autostarts_on
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn hidden_menu_manages_the_local_listener_and_copies_its_address_without_a_window() {
+async fn server_only_tray_manages_the_listener_and_never_opens_a_workspace() {
     tokio::time::timeout(Duration::from_millis(1650), async {
         let temp = tempfile::tempdir_in("/tmp").unwrap();
         let mut server = super::sessions::start(temp.path()).await;
         let root = temp.path().to_owned();
         std::fs::create_dir(root.join("desktop")).unwrap();
-        std::fs::write(root.join("desktop/tray.json"), br#"{"start_hidden":true}"#).unwrap();
+        std::fs::write(
+            root.join("desktop/tray.json"),
+            br#"{"global_shortcut":true}"#,
+        )
+        .unwrap();
         server.client.close().await;
         tokio::task::spawn_blocking(move || {
-            let mut app = launch(&root, false, None);
+            let login = Arc::new(Login::default());
+            let mut app = launch_mode(&root, false, true, Some(login));
+            app.reopen().unwrap();
             assert!(app.window_ids().unwrap().is_empty());
+            for action in [
+                "Open Workspace",
+                "New Window",
+                "Quick Terminal",
+                "Settings…",
+                SHORTCUT,
+            ] {
+                assert!(item(app.screen(), action).is_none(), "{action}");
+            }
+            assert!(registration(app.screen()).is_none());
+            choose(&mut app, "Start at Login");
+            app.wait_until("registered", WAIT, |s| {
+                item(s, "Start at Login").is_some_and(|a| a.enabled && a.checked == Some(true))
+            })
+            .unwrap();
+            choose(&mut app, "Copy Local Socket");
+            let socket = format!("unix://{}", server.listen);
+            app.wait_until("local socket copied", WAIT, |s| {
+                s.clipboard() == Some(socket.as_str())
+            })
+            .unwrap();
             choose(&mut app, "Refresh Status");
             choose(&mut app, "Copy Rex SSH Address");
             let address = format!("ssh://dev@studio.local{}", server.listen);
@@ -357,6 +396,9 @@ async fn hidden_menu_manages_the_local_listener_and_copies_its_address_without_a
             })
             .unwrap_or_else(|e| panic!("{e}: {:?}", menu(app.screen())));
             assert!(app.window_ids().unwrap().is_empty());
+            choose(&mut app, "Quit Tray");
+            app.wait(Duration::from_millis(25)).unwrap();
+            assert!(app.quit());
         })
         .await
         .unwrap();

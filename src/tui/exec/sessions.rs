@@ -22,7 +22,7 @@ impl App {
         }
     }
 
-    pub(super) async fn kill_server(&mut self) -> Flow {
+    pub(super) async fn kill_session(&mut self) -> Flow {
         let _ = self.client.shutdown().await;
         Flow::Quit
     }

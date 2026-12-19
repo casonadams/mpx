@@ -206,7 +206,7 @@ fn cells_arg(name: &str, raw: &str) -> Result<u16, String> {
 
 /// A window index for a link or resize flag: `N` or `:N` of the session the prompt runs in, or
 /// `session:N` of `session` (`None` when the session is not known here). Any other session is
-/// refused: each session runs in its own daemon, so its windows cannot be shared with this one.
+/// refused: each session owns its windows, so they cannot be shared with this one.
 pub fn window_target(raw: &str, session: Option<&str>) -> Result<usize, String> {
     let index = match raw.rsplit_once(':') {
         Some((name, _)) if !name.is_empty() && session != Some(name) => {
@@ -222,7 +222,7 @@ pub fn window_target(raw: &str, session: Option<&str>) -> Result<usize, String> 
 
 fn other_session(raw: &str) -> String {
     format!(
-        "window {raw} is in another session: each session runs in its own daemon, so its windows cannot be shared with this one (see docs/ARCHITECTURE.md)"
+        "window {raw} is in another session: each session owns its windows, so they cannot be shared with this one (see docs/ARCHITECTURE.md)"
     )
 }
 

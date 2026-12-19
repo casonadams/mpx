@@ -30,7 +30,7 @@ Run `mise run desktop` or use the [Cargo build instructions](docs/REX.md#build-f
 For a single executable, run `mise run portable`, then `./desktop/target/release/mpx gui`. It also runs CLI, TUI and server commands. On a Mac, use [mpx.app](docs/DESKTOP.md#start-at-login) for the system login item.
 
 ```sh
-mpx                     # opens the native terminal and starts or reuses the shared server
+mpx                     # opens a terminal session on the same server used by Rex
 mpx server status       # shows the SSH address on macOS and Linux
 mpx server logs -n 10   # local server diagnostics
 mpx rex new dev --window Shell
@@ -54,7 +54,7 @@ On Mac, press `Cmd-K` to switch sessions, `Cmd-P` to jump to a tab or pane, and 
 - **Insert a file.** Choose **Insert File**, drop local files, or paste a clipboard image into a terminal. [Review the host and filenames](docs/DESKTOP.md#insert-files-from-this-device) before uploading. The quoted paths appear in the terminal and you decide when to press Return.
 - **Adjust the interface.** Choose [window materials and motion](docs/DESKTOP.md#window-materials-and-motion) in Settings. On Mac try Glass with a separate look for Quick Terminal.
 - **Open a quick terminal.** Choose [Quick Terminal](docs/DESKTOP.md#quick-terminal) in the tray. Under **Settings → Interface**, choose its host and set a global shortcut. Use **Browse** in the [path dialogs](docs/DESKTOP.md#browse-a-directory-on-the-connected-host) to pick files and directories on that host.
-- **Run in the background.** Use the [menu bar or system tray](docs/DESKTOP.md) to reopen the workspace, manage the local server and choose startup behavior. Turn on **Global Shortcut** to show or hide mpx from any app with Ctrl-Cmd-M on Mac or Ctrl-Alt-M on Linux and Windows. Closing the window leaves sessions running. In mpx.app, [background alerts](docs/DESKTOP.md#background-alerts) can bring you back to a reporting pane.
+- **Run in the background.** Open `mpx.app` (macOS) or the desktop launcher without arguments for the [server tray](docs/DESKTOP.md#manage-the-server). Start, stop or restart the shared server, copy its address, and enable **Start at Login** without opening a terminal window. Use `mpx` to work in the terminal or `mpx gui` to open the graphical workspace.
 - **Manage local tools.** Use [Settings → Server](docs/DESKTOP.md#manage-the-server) to check, stop or restart the local server and [Settings → Integrations](docs/REX.md#local-agents) to review setup for Claude Code, Codex, OpenCode or Pi.
 - **Connect a phone.** Open `mpx` on the macOS or Linux SSH host, then run `mpx server status` to get its address. Copy the **Local network** or **Tailscale** SSH address into **Add Remote Host** in Rex on iOS. Keep the socket path so you reach the same server. See [SSH setup](docs/REX.md#connect-the-rex-mobile-app-over-ssh).
 - **Work with panes.** Use Ctrl-b `%` or `"` to split, Ctrl-b Ctrl-Arrow to grow a pane, Ctrl-b `[` to search and copy, and Ctrl-b `d` to detach. See [shared workspace keys](docs/KEYBINDINGS.md#shared-workspace-controls) for moves, mouse selection, links and undo.
@@ -128,7 +128,7 @@ With the mouse, a left click focuses a pane, a middle click pastes the top paste
 
 Several terminals can attach to one session. `Prefix D` (`choose-client`) lists every attached client and detaches the one you pick. From the shell, `mpx list-clients` lists the attached clients across sessions, `mpx detach-client -t CLIENT` detaches one, and `mpx refresh-client -C 120x40` gives a client a size. `mpx attach -r` attaches read-only: keys, paste and mouse reports stay out of the panes, while navigation, copy mode and detach still work. `mpx attach -d` detaches the session's other clients first, and `mpx attach -x` does the same and, on Unix, sends SIGHUP to their parent processes (the shells they were started from, as tmux does).
 
-The window is laid out for the clients the `window_size` option names: `latest` (the default) follows the most recently active client, `smallest` lays it out so every client sees all of it, `largest` for the biggest client, and `manual` uses `default_size`. `mpx resize-window -x 100 -y 30` gives a window a size of its own, which overrides that for the window until it is resized again. `mpx link-window` shows a window at a second index of the same session, and `mpx unlink-window` removes one index; the panes are shared. Linking a window of another session, and session groups (`new-session -t`), are refused: each session owns its panes in its own daemon, so windows cannot be shared between sessions.
+The window is laid out for the clients the `window_size` option names: `latest` (the default) follows the most recently active client, `smallest` lays it out so every client sees all of it, `largest` for the biggest client, and `manual` uses `default_size`. `mpx resize-window -x 100 -y 30` gives a window a size of its own, which overrides that for the window until it is resized again. `mpx link-window` shows a window at a second index of the same session, and `mpx unlink-window` removes one index; the panes are shared. Linking a window of another session, and session groups (`new-session -t`), are refused: windows belong to one session.
 
 On macOS and Linux, `mpx attach` lets the daemon draw eligible full-width panes directly on your local terminal. `mpx tui` can do the same for one focused pane when it connects directly to a server running the same mpx executable. The daemon can also deliver plain, unbound keystrokes to the focused pane. Paste, shortcuts and mouse input stay with the TUI. Interactive overlays, side-by-side splits and remote sessions use client rendering. Set `MPX_DAEMON_RENDER=0` with either command to keep all input and drawing in the client.
 
@@ -138,7 +138,7 @@ On macOS and Linux, `mpx attach` lets the daemon draw eligible full-width panes 
 
 For sessions created through the Rex API, `mpx server` restores layouts with fresh shells and can restart verified foreground programs. See [shared server resume rules](docs/CONFIG.md#resuming-a-program-after-server-restart).
 
-For native sessions, the daemon continuously and atomically snapshots your workspace. Every time a session starts (a plain `mpx` after a crash, a reboot or `mpx kill-server`), it brings back:
+For native sessions, the server continuously and atomically snapshots your workspace. When it reopens a native session after a crash, a reboot or `mpx kill-session`, it brings back:
 - All windows, split layouts, and pane proportions.
 - Each pane's active working directory (`cwd`).
 - Each terminal pane's recent output (its newest ~2 MB), so scrollback and copy mode show what was there. It is written to the state directory every few seconds, so a reboot or power loss can lose the last seconds of output. `restore = false` turns this off and deletes the saved output.

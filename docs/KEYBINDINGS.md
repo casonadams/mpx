@@ -136,7 +136,7 @@ Vim-style command line on the status row. Supports tab-completion, history (`Up`
 | `rename-window NAME` | `renamew` | Rename active window |
 | `kill-pane [-t TARGET]` | `killp` | Close pane |
 | `kill-window [-t INDEX]` | `killw` | Close window |
-| `kill-server` | `qa` | Terminate session daemon |
+| `kill-session` | `qa` | End the session and its panes |
 | `select-pane [-t TARGET] [-Z] [-m\|-M] \| -L/-R/-U/-D` | `selectp` | Move pane focus (`-Z` keeps a zoomed window zoomed) |
 | `select-pane [-t TARGET] -d\|-e` | `selectp` | Turn a pane's input off (`-d`: keys sent to it are dropped) or back on (`-e`) |
 | `resize-pane -L/-R/-U/-D [N]`, `resize-pane -Z` | `resizep` | Resize / zoom |

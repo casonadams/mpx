@@ -25,6 +25,7 @@ pub struct Options {
     pub local: Endpoint,
     pub path: PathBuf,
     pub foreground: bool,
+    pub server_only: bool,
     pub autostart: bool,
     #[cfg(unix)]
     pub ssh_target: fn() -> String,
@@ -63,6 +64,7 @@ pub(crate) struct App {
     check: Stored<u64>,
     busy: Signal<bool>,
     notice: Signal<String>,
+    restart_review: Signal<Option<Review>>,
     alerts: attention::Alerts,
 }
 
@@ -71,7 +73,8 @@ pub fn application<E: IntoElement>(
     content: impl Fn() -> E + 'static,
 ) -> impl IntoElement {
     let preferences = preferences::read::<Preferences>(&options.path).unwrap_or_default();
-    let open = options.foreground || !preferences.start_hidden;
+    let server_only = options.server_only;
+    let open = !server_only && (options.foreground || !preferences.start_hidden);
     let start = !open && options.autostart;
     let app = App {
         root: Owner::current(),
@@ -86,24 +89,12 @@ pub fn application<E: IntoElement>(
         check: stored(0),
         busy: signal(false),
         notice: signal(String::new()),
+        restart_review: signal(None),
         alerts: attention::Alerts::new(),
     };
     desktop::set_quit_mode(QuitMode::Explicit);
-    desktop::on_reopen(move || app.show());
-    app.listen_for_banners();
-    if preferences.global_shortcut {
-        app.enable_shortcut();
-    }
-    if !preferences.quick_shortcut.is_empty() {
-        let bindings = app
-            .options
-            .with(|o| crate::commands::Overrides::load(&o.path.with_file_name("shortcuts.json")));
-        match bindings.global_key(&preferences.quick_shortcut) {
-            Ok(key) => app.register_quick(key),
-            Err(_) => app
-                .notice
-                .set("Choose another Quick Terminal shortcut.".into()),
-        }
+    if !server_only {
+        app.enable_workspace(&preferences);
     }
     effect(move || app.render());
     spawn(async move {
@@ -111,8 +102,9 @@ pub fn application<E: IntoElement>(
         if start {
             app.run(Request::Start);
         } else {
-            // Give a foreground workspace a chance to start its own server.
-            timer(Duration::from_millis(450)).await;
+            if open {
+                timer(Duration::from_millis(450)).await;
+            }
             app.run(Request::Inspect);
         }
         loop {
@@ -124,6 +116,25 @@ pub fn application<E: IntoElement>(
 }
 
 impl App {
+    fn enable_workspace(self, preferences: &Preferences) {
+        desktop::on_reopen(move || self.show());
+        self.listen_for_banners();
+        if preferences.global_shortcut {
+            self.enable_shortcut();
+        }
+        if !preferences.quick_shortcut.is_empty() {
+            let bindings = self.options.with(|o| {
+                crate::commands::Overrides::load(&o.path.with_file_name("shortcuts.json"))
+            });
+            match bindings.global_key(&preferences.quick_shortcut) {
+                Ok(key) => self.register_quick(key),
+                Err(_) => self
+                    .notice
+                    .set("Choose another Quick Terminal shortcut.".into()),
+            }
+        }
+    }
+
     fn show(self) {
         if let Some(window) = self.windows.last() {
             window.focus();
@@ -146,6 +157,7 @@ impl App {
         // pointer. An explicit command supersedes any pending inspection.
         let inspection = matches!(request, Request::Inspect);
         if !inspection {
+            self.restart_review.set(None);
             self.busy.set(true);
         }
         let check = self.check.get().wrapping_add(1);
@@ -269,16 +281,19 @@ impl App {
         let uri = self
             .options
             .with(|o| o.local.phone_address(&(o.ssh_target)()));
+        match uri {
+            Ok(uri) => self.copy(uri, "Rex SSH address copied"),
+            Err(e) => self.notice.set(e.message),
+        }
+    }
+
+    fn copy(self, value: String, success: &'static str) {
         self.root.run(move || {
             spawn(async move {
-                let text = match uri {
-                    Ok(uri) => match set_clipboard(uri).await {
-                        ClipboardWrite::Failed => "Clipboard unavailable".into(),
-                        _ => "Rex SSH address copied".into(),
-                    },
-                    Err(e) => e.message,
-                };
-                self.notice.set(text);
+                self.notice.set(match set_clipboard(value).await {
+                    ClipboardWrite::Failed => "Clipboard unavailable".into(),
+                    _ => success.into(),
+                });
             });
         });
     }
@@ -300,18 +315,20 @@ impl App {
             items.push(MenuItem::new(short(&notice)).disabled(true));
         }
         items.push(MenuItem::separator());
-        items.push(MenuItem::new("Open Workspace").on_select(move || self.show()));
-        if let Some(item) = self.alerts.menu(self.windows) {
-            items.push(item);
+        let server_only = self.options.with(|o| o.server_only);
+        if !server_only {
+            self.workspace_actions(&mut items);
         }
-        items.push(MenuItem::new("Quick Terminal").on_select(move || self.toggle_quick()));
-        if self.windows.last().is_some() {
-            items.push(MenuItem::new("New Window").on_select(move || self.new_window()));
-        }
+        items.push(MenuItem::new("Copy Local Socket").on_select(move || {
+            self.copy(self.options.with(|o| o.local.uri()), "Local socket copied");
+        }));
         if let Some(server) = running {
             #[cfg(unix)]
             items
                 .push(MenuItem::new("Copy Rex SSH Address").on_select(move || self.copy_address()));
+            if let Some(restart) = self.restart_item(server, busy) {
+                items.push(restart);
+            }
             let expected = server.clone();
             let confirm = expected.stop_label();
             items.push(
@@ -339,6 +356,36 @@ impl App {
                 .on_select(move || self.refresh()),
         );
         items.push(MenuItem::separator());
+        let login = self.login.get();
+        items.push(
+            MenuItem::new("Start at Login")
+                .disabled(login.is_none())
+                .checked(login.unwrap_or_default())
+                .on_select(move || self.toggle_login(login != Some(true))),
+        );
+        if !server_only {
+            self.workspace_preferences(&mut items);
+        }
+        items.push(MenuItem::separator());
+        let quit = if server_only { "Quit Tray" } else { "Quit mpx" };
+        items.push(MenuItem::new(quit).on_select(desktop::quit));
+        desktop::set_tray(
+            desktop::tray()
+                .icon(icon(running.is_some()))
+                .tooltip(title)
+                .menu(items),
+        );
+    }
+
+    fn workspace_actions(self, items: &mut Vec<MenuItem>) {
+        items.push(MenuItem::new("Open Workspace").on_select(move || self.show()));
+        if let Some(item) = self.alerts.menu(self.windows) {
+            items.push(item);
+        }
+        items.push(MenuItem::new("Quick Terminal").on_select(move || self.toggle_quick()));
+        if self.windows.last().is_some() {
+            items.push(MenuItem::new("New Window").on_select(move || self.new_window()));
+        }
         for (title, page) in [
             ("Manage Local Server…", crate::theme::Page::Server),
             ("Settings…", crate::theme::Page::Interface),
@@ -352,13 +399,10 @@ impl App {
                 self.show();
             }));
         }
-        let login = self.login.get();
-        items.push(
-            MenuItem::new("Start at Login")
-                .disabled(login.is_none())
-                .checked(login.unwrap_or_default())
-                .on_select(move || self.toggle_login(login != Some(true))),
-        );
+        items.push(MenuItem::separator());
+    }
+
+    fn workspace_preferences(self, items: &mut Vec<MenuItem>) {
         let background = if cfg!(target_os = "macos") {
             "Start in Menu Bar"
         } else {
@@ -382,18 +426,6 @@ impl App {
                 .checked(preferences.global_shortcut)
                 .disabled(self.shortcut.get().is_none())
                 .on_select(move || self.toggle_shortcut()),
-        );
-        items.push(MenuItem::separator());
-        items.push(MenuItem::new("Quit mpx").on_select(desktop::quit));
-        desktop::set_tray(
-            desktop::tray()
-                .icon(icon(running.is_some()))
-                .tooltip(if running.is_some() {
-                    title
-                } else {
-                    format!("mpx · {title}")
-                })
-                .menu(items),
         );
     }
 }

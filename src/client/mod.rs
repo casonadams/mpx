@@ -49,9 +49,9 @@ pub struct Client {
 fn unexpected(op: &str, resp: Response) -> String {
     match resp {
         // A daemon from an older mpx does not know the request.
-        Response::Error(e) if e.contains("unknown variant") => format!(
-            "{op} needs a newer daemon: restart this session (mpx kill-server, then mpx restore)"
-        ),
+        Response::Error(e) if e.contains("unknown variant") => {
+            format!("{op} needs a newer mpx server: restart the server with the current mpx build")
+        }
         Response::Error(e) => e,
         other => format!("Invalid response to {}: {:?}", op, other),
     }

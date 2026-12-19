@@ -101,7 +101,7 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        let _ = self.base().arg("kill-server").output();
+        let _ = self.base().args(["server", "stop"]).output();
     }
 }
 
@@ -148,7 +148,7 @@ fn has_session_follows_the_daemon_lifecycle() {
     assert_eq!(s.code(&["has-session"]), 1);
     s.spawn("p", &["sleep", "30"]);
     assert_eq!(s.code(&["has-session", "-t", s.name.as_str()]), 0);
-    assert_eq!(s.code(&["kill-server"]), 0);
+    assert_eq!(s.code(&["kill-session"]), 0);
     assert_eq!(s.code(&["has-session"]), 1);
 }
 
@@ -192,9 +192,9 @@ fn send_keys_literal_and_named_keys_reach_the_pane() {
 }
 
 #[test]
-fn kill_server_is_safe_without_a_daemon() {
+fn kill_session_is_safe_without_a_daemon() {
     let s = Session::new("kn");
-    assert_eq!(s.code(&["kill-server"]), 1);
+    assert_eq!(s.code(&["kill-session"]), 1);
 }
 
 #[test]

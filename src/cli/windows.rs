@@ -695,7 +695,7 @@ fn window_fit(largest: bool, smallest: bool) -> Option<WindowFit> {
 }
 
 /// A window index for a link, unlink or resize flag: `N`, or `session:N` naming this session. A
-/// window of another session is refused: each session runs in its own daemon, so its windows cannot
+/// window of another session is refused: each session owns its windows, so they cannot
 /// be shared.
 fn window_ref(raw: Option<String>, session: &str) -> Result<Option<usize>, String> {
     raw.map(|raw| window_target(&raw, Some(session)))

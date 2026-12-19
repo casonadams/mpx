@@ -1,6 +1,4 @@
-use std::path::{Path, PathBuf};
-
-use mpx::cli::{daemon_args, main_entry, resolve};
+use mpx::cli::main_entry;
 
 use super::fixture::{Fixture, run_command};
 
@@ -39,92 +37,8 @@ fn malformed_config_file_fails_before_the_command_runs() {
 #[test]
 fn state_dir_flag_is_where_the_daemon_keeps_its_snapshot() {
     let f = Fixture::start();
-    assert_eq!(run_command(&f, &["kill-server"]), 0);
+    assert_eq!(run_command(&f, &["kill-session"]), 0);
     assert!(f.state_dir().exists());
-}
-
-#[test]
-fn auto_spawned_daemon_serves_the_same_session_endpoint_config_and_state() {
-    let mut r = resolve(
-        Some("t"),
-        Some("/tmp/t.sock"),
-        None,
-        None,
-        Path::new("/unused"),
-    );
-    r.state_dir = PathBuf::from("/state/t");
-    let plain = daemon_args(&r);
-    assert_eq!(
-        plain,
-        [
-            "--session",
-            "t",
-            "--endpoint",
-            "/tmp/t.sock",
-            "--state-dir",
-            "/state/t",
-            "daemon"
-        ]
-        .map(std::ffi::OsString::from)
-    );
-    r.config_path = Some(PathBuf::from("/cfg/mpx.toml"));
-    let with_config = daemon_args(&r);
-    assert_eq!(
-        with_config[6..],
-        ["-f", "/cfg/mpx.toml", "daemon"].map(std::ffi::OsString::from)
-    );
-    r.no_restore = true;
-    assert_eq!(
-        daemon_args(&r)[8..],
-        ["--no-restore", "daemon"].map(std::ffi::OsString::from)
-    );
-}
-
-#[test]
-fn daemon_launch_preserves_the_explicit_config_and_restore_choice() {
-    use clap::Parser;
-    use mpx::cli::{Cli, Commands, SessionCommands};
-
-    let mut target = resolve(
-        Some("dev"),
-        Some("/unused/dev.sock"),
-        None,
-        None,
-        Path::new("/unused"),
-    );
-    target.state_dir = PathBuf::from("/state with spaces/dev");
-    for no_restore in [true, false] {
-        for config in [None, Some(PathBuf::from("/etc/example config.toml"))] {
-            target.config_path = config;
-            target.no_restore = no_restore;
-            let mut args = argv(&["mpx"]);
-            args.extend(
-                daemon_args(&target)
-                    .into_iter()
-                    .map(|a| a.into_string().unwrap()),
-            );
-            let parsed = Cli::parse_process(args.clone()).unwrap();
-            assert!(matches!(
-                parsed.command,
-                Some(Commands::Session(SessionCommands::Daemon))
-            ));
-            assert_eq!(parsed.session.as_deref(), Some("dev"));
-            assert_eq!(parsed.endpoint.as_ref(), Some(&target.endpoint));
-            assert_eq!(parsed.state_dir.as_ref(), Some(&target.state_dir));
-            assert_eq!(parsed.config, target.config_path);
-            assert_eq!(parsed.no_restore, no_restore);
-            let invalid = |args: Vec<String>| {
-                let regular = Cli::try_parse_from(&args).unwrap_err();
-                let fast = Cli::parse_process(args).unwrap_err();
-                assert_eq!(fast.kind(), regular.kind());
-            };
-            let mut extra = args.clone();
-            extra.insert(extra.len() - 1, "--unexpected".into());
-            invalid(extra);
-            args[2] = "--help".to_string();
-            invalid(args);
-        }
-    }
 }
 
 #[test]
@@ -160,7 +74,7 @@ fn a_session_name_too_long_for_a_socket_path_is_refused_before_any_daemon_starts
         .env("XDG_RUNTIME_DIR", dir.path())
         .env("MPX_STATE_DIR", dir.path().join("state"))
         .env_remove("MPX_ENDPOINT")
-        .args(["-s", &"s".repeat(200), "daemon"])
+        .args(["-s", &"s".repeat(200), "new-session", "-d"])
         .output()
         .expect("spawn");
     assert_eq!(out.status.code(), Some(1));

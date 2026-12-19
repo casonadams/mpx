@@ -78,7 +78,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "join-pane",
     "joinp",
     "kill-pane",
-    "kill-server",
+    "kill-session",
     "kill-window",
     "last-pane",
     "last-window",
@@ -345,12 +345,12 @@ fn dispatch(name: &str, args: &[String], scope: Scope) -> Result<Command, String
         "source-file" => script::source_file(name, args).map(Command::Script),
         "reload-config" => bare(name, args, Command::ReloadConfig),
 
-        "kill-server" | "qa" => bare(
+        "kill-session" | "qa" => bare(
             name,
             args,
             Command::Confirm {
-                prompt: "kill-server? (y/n)".to_string(),
-                then: Box::new(Command::KillServer),
+                prompt: "kill-session? (y/n)".to_string(),
+                then: Box::new(Command::KillSession),
             },
         ),
         "list-keys" | "help" => bare(name, args, Command::OpenHelp),
