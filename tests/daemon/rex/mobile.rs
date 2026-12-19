@@ -231,8 +231,59 @@ async fn mobile_bootstrap_one_use_ticket_snapshot_live_output_resize_and_resume(
     }).await.unwrap()
 }
 
+type TerminalWire = tokio_tungstenite::WebSocketStream<Box<dyn mpx::ipc::AsyncStream>>;
+
+async fn open_terminal_wire(endpoint: &Endpoint, hello: Vec<u8>) -> (TerminalWire, bytes::Bytes) {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::{
+        client_async,
+        tungstenite::{Message, client::IntoClientRequest},
+    };
+
+    let transport = endpoint.dial(false).await.unwrap();
+    let mut req = "ws://localhost/api/data".into_client_request().unwrap();
+    req.headers_mut()
+        .insert("Sec-WebSocket-Protocol", TERMINAL.parse().unwrap());
+    let (mut wire, _) = client_async(req, transport.stream).await.unwrap();
+    wire.send(Message::binary(hello)).await.unwrap();
+    let Message::Binary(reply) = wire.next().await.unwrap().unwrap() else {
+        panic!("expected terminal handshake");
+    };
+    (wire, reply)
+}
+
+async fn terminal_wire_until(wire: &mut TerminalWire, needle: &[u8]) -> Vec<u8> {
+    use futures_util::StreamExt;
+    use tokio_tungstenite::tungstenite::Message;
+
+    let mut bytes = Vec::new();
+    while !bytes.windows(needle.len()).any(|chunk| chunk == needle) {
+        match wire.next().await.unwrap().unwrap() {
+            Message::Binary(chunk) => bytes.extend_from_slice(&chunk),
+            Message::Ping(_) => (),
+            msg => panic!("unexpected terminal frame: {msg:?}"),
+        }
+    }
+    bytes
+}
+
+async fn suspend_terminal_wire(mut wire: TerminalWire, welcome: &[u8], count: usize) -> Vec<u8> {
+    assert_eq!((welcome.len(), welcome[0]), (32, 0x81));
+    // A local drop alone does not fence the server's writes to the replay tail.
+    wire.get_mut().shutdown().await.unwrap();
+    tokio::io::copy(wire.get_mut(), &mut tokio::io::sink())
+        .await
+        .unwrap();
+    let mut hello = vec![2];
+    hello.extend_from_slice(&welcome[1..17]);
+    hello.extend_from_slice(&(count as u64).to_le_bytes());
+    hello
+}
+
 #[tokio::test]
 async fn mobile_resume_restores_display_changes_before_text_or_requires_a_new_snapshot() {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+
     timeout(LIMIT, async {
         let dir = temp();
         let server = Server::start(dir.path(), false).await;
@@ -242,11 +293,13 @@ async fn mobile_resume_restores_display_changes_before_text_or_requires_a_new_sn
             .await
             .unwrap();
         let ticket = c.ticket(&sid, &bid, "terminal").await.unwrap();
-        let mut stream = Data::connect(&server.endpoint, &ticket, LIMIT)
+        let mut hello = vec![1];
+        URL_SAFE_NO_PAD.decode_vec(ticket, &mut hello).unwrap();
+        let (mut wire, welcome) = open_terminal_wire(&server.endpoint, hello).await;
+        let count = terminal_wire_until(&mut wire, b"\"type\":\"resize\"")
             .await
-            .unwrap();
-        bytes_until(&mut stream, b"\"type\":\"resize\"").await;
-        let sleeping = stream.suspend();
+            .len();
+        let resume = suspend_terminal_wire(wire, &welcome, count).await;
 
         // The user rotates the other device while no output is in flight.
         term(
@@ -259,13 +312,14 @@ async fn mobile_resume_restores_display_changes_before_text_or_requires_a_new_sn
         .await;
         term(&mut c, &sid, &bid, "set_theme", json!({"scheme":"dark"})).await;
         term(&mut c, &sid, &bid, "write", json!({"data":"after-rotate"})).await;
-        let mut stream = sleeping.resume(&server.endpoint, LIMIT).await.unwrap();
-        let wire = bytes_until(&mut stream, b"after-rotate").await;
-        let text = std::str::from_utf8(&wire).unwrap();
-        assert!(text.contains("\"cols\":39") && text.contains("\"cell_width_px\":9"));
-        assert!(text.contains("\"scheme\":\"dark\""));
+        let (mut wire, welcome) = open_terminal_wire(&server.endpoint, resume).await;
+        let replay = terminal_wire_until(&mut wire, b"after-rotate").await;
+        let text = std::str::from_utf8(&replay).unwrap();
+        let (metadata, _) = text.split_once("after-rotate").unwrap();
+        assert!(metadata.contains("\"cols\":39") && metadata.contains("\"cell_width_px\":9"));
+        assert!(metadata.contains("\"scheme\":\"dark\""));
         assert!(!text.contains("GHOSTSNP"));
-        let sleeping = stream.suspend();
+        let resume = suspend_terminal_wire(wire, &welcome, count + replay.len()).await;
 
         // Now the PTY writes at the old size and changes width again. The
         // retained bytes by themselves are no longer an unambiguous replay.
@@ -296,10 +350,11 @@ async fn mobile_resume_restores_display_changes_before_text_or_requires_a_new_sn
             json!({"columns":81,"rows":25}),
         )
         .await;
-        let Err(err) = sleeping.resume(&server.endpoint, LIMIT).await else {
-            panic!("accepted a stream missing its resize boundary");
-        };
-        assert!(err.message.contains("rejected (3)"), "{err}");
+        let (mut wire, reply) = open_terminal_wire(&server.endpoint, resume).await;
+        assert_eq!(&reply[..], &[0x82, 3], "expected a fresh snapshot");
+        tokio::io::copy(wire.get_mut(), &mut tokio::io::sink())
+            .await
+            .unwrap();
         let ticket = c.ticket(&sid, &bid, "terminal").await.unwrap();
         let mut fresh = Data::connect(&server.endpoint, &ticket, LIMIT)
             .await
