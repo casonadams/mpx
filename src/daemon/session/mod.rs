@@ -110,16 +110,8 @@ pub(super) enum SessionMsg {
         target: String,
         reply: Reply<Result<PaneHandle, String>>,
     },
-    PinResize {
-        target: String,
-        pin: ResizePin,
-        reply: Reply<Result<bool, String>>,
-    },
-    ReleaseResize {
-        target: String,
-        owner: String,
-        reply: Reply<Result<Option<(u16, u16)>, String>>,
-    },
+    ResizeViewer(ViewerSizeRequest, Reply<Result<Option<(u16, u16)>, String>>),
+    ResizeViewerClosed(Arc<()>),
     /// Starts a kill. `Some` is a running pane whose exit the caller waits for.
     Kill {
         target: String,
@@ -221,11 +213,19 @@ struct Entry {
     native_size: Option<(u16, u16)>,
 }
 
+pub(super) struct ViewerSizeRequest {
+    pub target: String,
+    pub owner: String,
+    pub change: crate::protocol::ViewerResize,
+    pub connection: Option<Arc<()>>,
+}
+
 #[derive(Clone)]
 pub(super) struct ResizePin {
     pub owner: String,
     pub size: (u16, u16),
     pub cell: (u16, u16),
+    connection: Option<Arc<()>>,
 }
 
 /// Where a new pane goes in the layout.
@@ -270,8 +270,8 @@ impl Next {
         match msg {
             SessionMsg::Req { req, .. } => format!("session request {}", debug_head(req)).into(),
             SessionMsg::Lookup { .. } => "session pane lookup".into(),
-            SessionMsg::PinResize { .. } => "session pin pane size".into(),
-            SessionMsg::ReleaseResize { .. } => "session release pane size".into(),
+            SessionMsg::ResizeViewer(..) => "session resize viewer".into(),
+            SessionMsg::ResizeViewerClosed(_) => "session release viewer sizes".into(),
             #[cfg(unix)]
             SessionMsg::DirectKeys { .. } => "session keyboard input".into(),
             SessionMsg::Kill { .. } => "session kill".into(),

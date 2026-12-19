@@ -3,7 +3,7 @@
 use super::host::Host;
 use super::session::Session;
 use super::{Error, Result};
-use crate::protocol::ResizeSource;
+use crate::protocol::{ResizeSource, ViewerResize};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -181,9 +181,10 @@ impl Host {
                 if let Some(size) = size {
                     self.apply_size(s, &id, size, None).await?;
                 } else if let Some(previous) = previous
-                    && let Some(daemon) = s.client.daemon()
-                    && let Some((cols, rows)) = daemon
-                        .release_resize(s.block(&id)?.target(), previous)
+                    && s.tree.viewer_resize
+                    && let Some((cols, rows)) = s
+                        .client
+                        .resize_viewer(s.block(&id)?.target(), previous, ViewerResize::Release)
                         .await?
                 {
                     let block = s.block(&id)?;
@@ -234,22 +235,33 @@ impl Host {
             cell: (w, h),
             ..
         } = size;
-        if caller.is_none() && b.cell.unwrap_or(super::DEFAULT_CELL) == size.cell {
-            let unchanged = match (s.client.daemon(), source.owner.as_ref()) {
-                (Some(daemon), Some(owner)) => {
-                    daemon
-                        .pin_resize(target.clone(), owner.clone(), (cols, rows), size.cell)
-                        .await?
-                }
-                _ => s.client.terminal_position(&target).await?.size == (cols, rows),
-            };
-            if unchanged {
+        let acknowledge = caller.is_some() || b.cell.unwrap_or(super::DEFAULT_CELL) != size.cell;
+        if s.tree.viewer_resize
+            && let Some(owner) = source.owner
+        {
+            let changed = s
+                .client
+                .resize_viewer(
+                    target,
+                    owner,
+                    ViewerResize::Apply {
+                        size: (cols, rows),
+                        cell: size.cell,
+                        acknowledge,
+                    },
+                )
+                .await?;
+            if changed.is_none() {
                 return Ok(());
             }
+        } else {
+            if !acknowledge && s.client.terminal_position(&target).await?.size == (cols, rows) {
+                return Ok(());
+            }
+            s.client
+                .resize_from(&target, cols, rows, Some(source))
+                .await?;
         }
-        s.client
-            .resize_from(&target, cols, rows, Some(source))
-            .await?;
         let b = s.block_mut(id)?;
         b.cell = Some(size.cell);
         let mut payload = json!({"columns":cols,"rows":rows,"cell_width_px":w,"cell_height_px":h,

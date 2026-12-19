@@ -57,6 +57,11 @@ pub enum Request {
         hangup: bool,
     },
     Node(NodeRequest),
+    ResizeViewer {
+        name: String,
+        owner: String,
+        change: ViewerResize,
+    },
     Pane(PaneRequest),
     Window(WindowRequest),
     Buffer(BufferRequest),
@@ -71,6 +76,16 @@ pub enum Request {
         policy: crate::keys::KeyPolicy,
     },
     StopDirectRender,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum ViewerResize {
+    Apply {
+        size: (u16, u16),
+        cell: (u16, u16),
+        acknowledge: bool,
+    },
+    Release,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -106,6 +121,7 @@ pub enum Response {
         size: (u16, u16),
     },
     TerminalPosition(super::TerminalPosition),
+    ViewerSize(Option<(u16, u16)>),
     TerminalSnapshot {
         #[serde(with = "snapshot_bytes")]
         data: Vec<u8>,

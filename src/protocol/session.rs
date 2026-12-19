@@ -10,6 +10,8 @@ pub struct SessionTree {
     pub instance: String,
     pub workspace: Workspace,
     pub panes: Vec<(String, super::PaneId)>,
+    #[serde(default)]
+    pub viewer_resize: bool,
 }
 
 /// One layout transaction. Leaves are either new pane names in `panes`

@@ -1,6 +1,77 @@
 use super::*;
 
 #[tokio::test]
+async fn a_phone_keeps_the_grid_of_an_imported_tui_pane_until_it_releases_ownership() {
+    use crate::daemon::support::{connect, pty, serve_session};
+
+    timeout(LIMIT, async {
+        let dir = temp();
+        let endpoint = serve_session(
+            &dir.path().join("s"),
+            "tui",
+            &dir.path().join("independent"),
+            Config::default(),
+        )
+        .await;
+        let mut native = connect(&endpoint).await;
+        native.spawn(pty("shell", "/bin/cat", &[])).await.unwrap();
+        native.resize_pane("shell", 78, 48).await.unwrap();
+
+        let server = Server::start(dir.path(), false).await;
+        let mut phone = server.control().await;
+        let reply = phone
+            .call("session.bootstrap", json!({"event_scope":"all"}))
+            .await
+            .unwrap();
+        let view = &reply["selected_session"]["view"];
+        let sid = view["session_id"].as_str().unwrap();
+        let block = view["windows"][0]["focused_block_id"].as_str().unwrap();
+        let claim = json!({"session_id":sid,"block_ids":[block]});
+
+        let request = json!({"columns":48,"rows":39,"cell_width_px":23,"cell_height_px":51});
+        term(&mut phone, sid, block, "resize", request).await;
+        phone
+            .call("session.own_block", claim.clone())
+            .await
+            .unwrap();
+        native.resize_pane("shell", 82, 46).await.unwrap();
+        native.resize_pane("shell", 80, 47).await.unwrap();
+        let size = term(&mut phone, sid, block, "size", json!({})).await;
+        assert_eq!(size["owner"], phone.welcome["client"]["id"]);
+        assert_eq!(
+            native.terminal_position("shell").await.unwrap().size,
+            (48, 39)
+        );
+
+        phone
+            .call("session.disown_block", claim.clone())
+            .await
+            .unwrap();
+        assert_eq!(
+            native.terminal_position("shell").await.unwrap().size,
+            (80, 47)
+        );
+
+        phone.call("session.own_block", claim).await.unwrap();
+        assert_eq!(
+            native.terminal_position("shell").await.unwrap().size,
+            (48, 39)
+        );
+        native.resize_pane("shell", 90, 35).await.unwrap();
+        server.finish().await;
+        loop {
+            if native.terminal_position("shell").await.unwrap().size == (90, 35) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        native.shutdown().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
 async fn imported_pty_streams_through_the_socket_and_outlives_the_control_server() {
     use crate::daemon::support::{connect, logs_until, pty, serve_session};
 

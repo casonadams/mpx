@@ -42,15 +42,11 @@ impl Session {
             SessionMsg::Lookup { target, reply } => {
                 let _ = reply.send(self.handle_of(&target));
             }
-            SessionMsg::PinResize { target, pin, reply } => {
-                let _ = reply.send(self.pin_resize(&target, pin).await);
+            SessionMsg::ResizeViewer(request, reply) => {
+                let _ = reply.send(self.resize_viewer(request).await);
             }
-            SessionMsg::ReleaseResize {
-                target,
-                owner,
-                reply,
-            } => {
-                let _ = reply.send(self.release_resize(&target, &owner).await);
+            SessionMsg::ResizeViewerClosed(connection) => {
+                self.release_viewer_sizes(&connection).await
             }
             #[cfg(unix)]
             SessionMsg::DirectKeys { keys, reply } => {
@@ -152,6 +148,7 @@ impl Session {
             Request::Script(req) => self.script_request(req).await,
             Request::Client(req) => self.client_request(req),
             Request::Shutdown
+            | Request::ResizeViewer { .. }
             | Request::Idempotent { .. }
             | Request::Subscribe { .. }
             | Request::DirectRender(_)

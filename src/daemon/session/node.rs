@@ -1,12 +1,13 @@
 //! Node requests: spawning, listing, input, screen, sizing, cwd, respawn and status of panes.
 
 use super::Placement;
-use super::answer::{connection_only, node_reply, reply, unit};
-use super::{ResizePin, Session};
+use super::answer::{connection_only, node_reply, not_found, reply, unit};
+use super::{Entry, ResizePin, Session, ViewerSizeRequest};
 use crate::keys::{KeyPolicy, TermModes, encode_key_names, wrap_paste};
 use crate::node::pane::{InputBuild, TermView};
-use crate::protocol::{NodeRequest, ResizeSource, Response};
+use crate::protocol::{NodeRequest, ResizeSource, Response, ViewerResize};
 use crate::vt::capture::CaptureSpec;
+use std::sync::Arc;
 
 impl Session {
     /// The client may have been detached, or switched focus, while the
@@ -173,86 +174,122 @@ impl Session {
         rows: u16,
         source: Option<ResizeSource>,
     ) -> Result<(), String> {
-        if let Some(bad) = [cols, rows]
-            .into_iter()
-            .find(|v| !(1..=MAX_PANE_SIZE).contains(v))
+        check_size((cols, rows), source.as_ref().map(|viewer| viewer.cell))?;
+        if let Ok(target) = self.target_name(name)
+            && let Some(pane) = self.nodes.get_mut(&target)
         {
-            return Err(format!("size {bad} out of range (1 to {MAX_PANE_SIZE})"));
-        }
-        if source
-            .as_ref()
-            .is_some_and(|s| matches!(s.cell, (0, _) | (_, 0)))
-        {
-            return Err("cell dimensions must be positive".into());
-        }
-        if self.shared_restore.is_some() {
-            let name = self.target_name(name)?;
-            if let Some(pane) = self.nodes.get_mut(&name) {
-                if let Some(viewer) = source.as_ref() {
-                    let pin = viewer.owner.as_ref().map(|owner| ResizePin {
-                        owner: owner.clone(),
-                        size: (cols, rows),
-                        cell: viewer.cell,
-                    });
-                    pane.handle.resize(cols, rows, source).await?;
-                    pane.resize_pin = pin;
-                    return Ok(());
-                }
+            if source.is_none() {
                 pane.native_size = Some((cols, rows));
-                if pane.resize_pin.is_some() {
-                    return Ok(());
-                }
-                return pane.handle.resize(cols, rows, None).await;
             }
+            if pane.resize_pin.is_some() {
+                return Ok(());
+            }
+            return pane.handle.resize(cols, rows, source).await;
         }
         self.handle_of(name)?.resize(cols, rows, source).await
     }
 
-    pub(super) async fn pin_resize(
+    pub(super) async fn resize_viewer(
         &mut self,
-        target: &str,
-        pin: ResizePin,
-    ) -> Result<bool, String> {
-        let name = self.target_name(target)?;
-        let Some(pane) = self.nodes.get_mut(&name) else {
-            return Ok(false);
-        };
-        // Compare and pin in the same daemon turn so a native resize cannot slip between them.
-        if pane.handle.info(false).await?.size != Some(pin.size) {
-            return Ok(false);
+        ViewerSizeRequest {
+            target,
+            owner,
+            change,
+            connection,
+        }: ViewerSizeRequest,
+    ) -> Result<Option<(u16, u16)>, String> {
+        let target = target.as_str();
+        match change {
+            ViewerResize::Apply {
+                size: size @ (cols, rows),
+                cell,
+                acknowledge,
+            } => {
+                check_size(size, Some(cell))?;
+                let name = self.target_name(target)?;
+                let pane = self.nodes.get_mut(&name).ok_or_else(|| not_found(target))?;
+                let emit = acknowledge || pane.handle.info(false).await?.size != Some(size);
+                if emit {
+                    pane.handle
+                        .resize(
+                            cols,
+                            rows,
+                            Some(ResizeSource {
+                                cell,
+                                owner: Some(owner.clone()),
+                            }),
+                        )
+                        .await?;
+                }
+                pane.resize_pin = Some(ResizePin {
+                    owner,
+                    size,
+                    cell,
+                    connection,
+                });
+                Ok(emit.then_some(size))
+            }
+            ViewerResize::Release => {
+                let Some(pane) = self
+                    .target_name(target)
+                    .ok()
+                    .and_then(|name| self.nodes.get_mut(&name))
+                else {
+                    return Ok(None);
+                };
+                if !pane.resize_pin.as_ref().is_some_and(|pin| {
+                    pin.owner == owner
+                        && match (&pin.connection, &connection) {
+                            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                            (None, None) => true,
+                            _ => false,
+                        }
+                }) {
+                    return Ok(None);
+                }
+                release_viewer_size(pane).await
+            }
         }
-        pane.resize_pin = Some(pin);
-        Ok(true)
     }
 
-    pub(super) async fn release_resize(
-        &mut self,
-        target: &str,
-        owner: &str,
-    ) -> Result<Option<(u16, u16)>, String> {
-        let Some(pane) = self
-            .target_name(target)
-            .ok()
-            .and_then(|name| self.nodes.get_mut(&name))
-        else {
-            return Ok(None);
-        };
-        if pane
-            .resize_pin
-            .as_ref()
-            .is_none_or(|pin| pin.owner != owner)
-        {
-            return Ok(None);
+    pub(super) async fn release_viewer_sizes(&mut self, connection: &Arc<()>) {
+        for (name, pane) in &mut self.nodes {
+            if pane
+                .resize_pin
+                .as_ref()
+                .and_then(|pin| pin.connection.as_ref())
+                .is_some_and(|holder| Arc::ptr_eq(holder, connection))
+                && let Err(error) = release_viewer_size(pane).await
+            {
+                tracing::warn!(%name, %error, "could not restore native pane size");
+            }
         }
-        pane.resize_pin = None;
-        if let Some(size @ (cols, rows)) = pane.native_size
-            && pane.handle.info(false).await?.size != Some(size)
-        {
-            pane.handle.resize(cols, rows, None).await?;
-            return Ok(Some(size));
-        }
-        Ok(None)
     }
+}
+
+async fn release_viewer_size(pane: &mut Entry) -> Result<Option<(u16, u16)>, String> {
+    pane.resize_pin = None;
+    if let Some(size @ (cols, rows)) = pane.native_size
+        && pane.handle.info(false).await?.size != Some(size)
+    {
+        pane.handle.resize(cols, rows, None).await?;
+        return Ok(Some(size));
+    }
+    Ok(None)
+}
+
+fn check_size(size: (u16, u16), cell: Option<(u16, u16)>) -> Result<(), String> {
+    let (cols, rows) = size;
+    if let Some(bad) = [cols, rows]
+        .into_iter()
+        .find(|v| !(1..=MAX_PANE_SIZE).contains(v))
+    {
+        return Err(format!("size {bad} out of range (1 to {MAX_PANE_SIZE})"));
+    }
+    if matches!(cell, Some((0, _) | (_, 0))) {
+        return Err("cell dimensions must be positive".into());
+    }
+    Ok(())
 }
 
 /// Largest size a pane's terminal may be resized to: every cell of its grid is kept in memory.

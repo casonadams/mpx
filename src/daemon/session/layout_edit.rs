@@ -14,6 +14,7 @@ impl Session {
     pub(super) fn snapshot_tree(&self) -> SessionTree {
         SessionTree {
             instance: self.instance.clone(),
+            viewer_resize: true,
             workspace: self.workspace.clone(),
             panes: self
                 .nodes

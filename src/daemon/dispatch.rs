@@ -21,6 +21,9 @@ async fn idempotent(state: &Arc<DaemonState>, key: String, req: Request) -> Resp
     if matches!(req, Request::Idempotent { .. } | Request::Subscribe { .. }) {
         return Response::Error("Idempotent requests cannot nest or stream".to_string());
     }
+    if matches!(req, Request::ResizeViewer { .. }) {
+        return Response::Error("Viewer resizing belongs to the active connection".into());
+    }
     if key.len() > MAX_KEY_LEN {
         return Response::Error(format!(
             "idempotency key is longer than {MAX_KEY_LEN} bytes"
@@ -76,6 +79,11 @@ impl Drop for IdemTicket {
 pub(super) async fn execute(state: &Arc<DaemonState>, req: Request) -> Response {
     match req {
         Request::Shutdown => shutdown(state).await,
+        Request::ResizeViewer {
+            name,
+            owner,
+            change,
+        } => state.resize_viewer(name, owner, change, None).await,
         Request::Node(NodeRequest::Kill { name }) => kill(state, &name).await,
         Request::Window(WindowRequest::Kill { index }) => kill_window(state, index).await,
         Request::Script(ScriptRequest::RunShell {

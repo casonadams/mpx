@@ -1,7 +1,7 @@
 use super::Client;
 use crate::protocol::{
     NodeInfo, NodeRequest, Request, ResizeSource, Response, SpawnOpts, TerminalOp,
-    TerminalPosition, WaitCondition, WaitOutcome,
+    TerminalPosition, ViewerResize, WaitCondition, WaitOutcome,
 };
 use crate::vt::capture::CaptureSpec;
 
@@ -191,6 +191,20 @@ impl Client {
             rows,
         });
         self.call_ok("ResizePane", req).await
+    }
+
+    pub(crate) async fn resize_viewer(
+        &mut self,
+        name: String,
+        owner: String,
+        change: ViewerResize,
+    ) -> Result<Option<(u16, u16)>, String> {
+        let req = Request::ResizeViewer {
+            name,
+            owner,
+            change,
+        };
+        request!(self, "ResizeViewer", req, Response::ViewerSize(size) => size)
     }
 
     /// Restarts a pane's process in place (`respawn-pane`); see `Request::Node(NodeRequest::Respawn)`.

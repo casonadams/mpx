@@ -26,11 +26,11 @@ use crate::node::now_ms;
 use crate::node::pacing::{Backlog, CloseOnDrop, Pacing};
 use crate::node::pane::{PaneHandle, ask_actor};
 use crate::node::sink::Sink;
-use crate::protocol::{DaemonMessage, Request, Response, ScriptRequest, StreamEvent};
+use crate::protocol::{DaemonMessage, Request, Response, ScriptRequest, StreamEvent, ViewerResize};
 use crate::wire;
 use idempotency::Claim;
 pub(crate) use session::exchange::{Landing, Parked};
-use session::{Filter, HookMsg, Origin, SessionMsg, Subscription};
+use session::{Filter, HookMsg, Origin, SessionMsg, Subscription, ViewerSizeRequest};
 
 pub(super) const KILL_GRACE: Duration = Duration::from_secs(2);
 pub(super) const SESSION_GONE: &str = "Session is unavailable";
@@ -157,29 +157,26 @@ impl DaemonState {
         &self.tx
     }
 
-    pub(crate) async fn pin_resize(
+    async fn resize_viewer(
         &self,
         target: String,
         owner: String,
-        size: (u16, u16),
-        cell: (u16, u16),
-    ) -> Result<bool, String> {
-        let pin = session::ResizePin { owner, size, cell };
-        self.ask(|reply| SessionMsg::PinResize { target, pin, reply })
-            .await?
-    }
-
-    pub(crate) async fn release_resize(
-        &self,
-        target: String,
-        owner: String,
-    ) -> Result<Option<(u16, u16)>, String> {
-        self.ask(|reply| SessionMsg::ReleaseResize {
+        change: ViewerResize,
+        connection: Option<Arc<()>>,
+    ) -> Response {
+        let request = ViewerSizeRequest {
             target,
             owner,
-            reply,
-        })
-        .await?
+            change,
+            connection,
+        };
+        match self
+            .ask(|reply| SessionMsg::ResizeViewer(request, reply))
+            .await
+        {
+            Ok(Ok(size)) => Response::ViewerSize(size),
+            Ok(Err(error)) | Err(error) => Response::Error(error),
+        }
     }
 
     async fn lookup(&self, target: &str) -> Result<PaneHandle, String> {
@@ -432,8 +429,25 @@ async fn wait_while_connected<S: AsyncStream>(
     }
 }
 
+struct ViewerConnection<'a> {
+    state: &'a DaemonState,
+    id: Option<Arc<()>>,
+}
+
+impl Drop for ViewerConnection<'_> {
+    fn drop(&mut self) {
+        if let Some(id) = self.id.take() {
+            let _ = self.state.tx.send(SessionMsg::ResizeViewerClosed(id));
+        }
+    }
+}
+
 pub async fn handle_client<S: AsyncStream>(state: Arc<DaemonState>, stream: S) {
     let mut framed = Framed::with_capacity(stream, wire::line_codec(), wire::INITIAL_CAPACITY);
+    let mut viewer = ViewerConnection {
+        state: &state,
+        id: None,
+    };
 
     while let Some(line_res) = framed.next().await {
         let line = match line_res {
@@ -462,7 +476,7 @@ pub async fn handle_client<S: AsyncStream>(state: Arc<DaemonState>, stream: S) {
             }
         };
 
-        if !handle_request(&state, &mut framed, req).await {
+        if !handle_request(&state, &mut framed, req, &mut viewer).await {
             break;
         }
     }
@@ -472,6 +486,7 @@ async fn handle_request<S: AsyncStream>(
     state: &Arc<DaemonState>,
     framed: &mut Framed<S, LinesCodec>,
     req: Request,
+    viewer: &mut ViewerConnection<'_>,
 ) -> bool {
     #[cfg(unix)]
     if let Request::DirectRender(target) = req {
@@ -485,6 +500,18 @@ async fn handle_request<S: AsyncStream>(
 
     let shutdown = matches!(req, Request::Shutdown);
     let response = match req {
+        Request::ResizeViewer {
+            name,
+            owner,
+            change,
+        } => {
+            let connection = Arc::clone(viewer.id.get_or_insert_with(|| Arc::new(())));
+            Some(
+                state
+                    .resize_viewer(name, owner, change, Some(connection))
+                    .await,
+            )
+        }
         Request::Script(ScriptRequest::WaitFor { .. }) => {
             wait_while_connected(state, framed, req).await
         }

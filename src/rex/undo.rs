@@ -200,10 +200,18 @@ impl Host {
             .ok_or_else(missing)?
             .0;
         s.hidden = true;
-        if let Some(daemon) = s.client.daemon() {
+        if s.tree.viewer_resize {
+            let s = &mut *s;
             for block in s.ids.blocks.values() {
                 if let Some(owner) = block.claims.owner()
-                    && let Err(error) = daemon.release_resize(block.target(), owner.into()).await
+                    && let Err(error) = s
+                        .client
+                        .resize_viewer(
+                            block.target(),
+                            owner.into(),
+                            crate::protocol::ViewerResize::Release,
+                        )
+                        .await
                 {
                     tracing::warn!(session = sid, block = %block.id, %error, "could not release pane size");
                 }
