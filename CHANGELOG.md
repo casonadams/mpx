@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.6.1](https://github.com/casonadams/mpx/compare/v0.6.0...v0.6.1) (2026-12-19)
+
+
+### Features
+
+* **cli:** start the shared server from native mpx ([53d0681](https://github.com/casonadams/mpx/commit/53d068174c841da877501208ee5c7f4353268b69))
+* **desktop:** add a local theme picker and match workspace colors ([517cf45](https://github.com/casonadams/mpx/commit/517cf456e42660f5789f3bb7a8cf676f417cde56))
+* **desktop:** align the Mac workspace, settings, and shortcuts with Rex ([5210412](https://github.com/casonadams/mpx/commit/5210412d6e19226108ca93283a112c23dce63906))
+* **desktop:** bundle walh-shell themes ([2def78f](https://github.com/casonadams/mpx/commit/2def78f3f2dbec8636b3b46ea77455d9aa2fc737))
+* **rex:** show labeled connection addresses ([adc8a99](https://github.com/casonadams/mpx/commit/adc8a993789e337de0d535320a31c358ca00d80d))
+* **tui:** attach to remote mpx from the native host picker ([5f1cca9](https://github.com/casonadams/mpx/commit/5f1cca9ddd19066bbb7301a832a8f972c54c9212))
+* **workspace:** polish desktop tabs, activity and clipboard sharing ([1b0a0a9](https://github.com/casonadams/mpx/commit/1b0a0a96873bc2c2e63f74490b5e161d9e5b0dfa))
+
+
+### Bug Fixes
+
+* **ci:** stabilize PTY and focus regression tests ([6a7cc08](https://github.com/casonadams/mpx/commit/6a7cc087c775521a4355a261102b97c0a306f22f))
+* **ci:** wait for the interactive shell before checking PTY input ([11a01e9](https://github.com/casonadams/mpx/commit/11a01e94c2306512ac18027ef1f19edb163b8ec9))
+* **desktop:** keep Enter in the active picker and stabilize pane tests ([8d3b2bb](https://github.com/casonadams/mpx/commit/8d3b2bb46533b89a648e66172f20da406ce95ef8))
+* **desktop:** keep Enter working while split panes take focus ([3d13f06](https://github.com/casonadams/mpx/commit/3d13f065720d17a49b165a63b2488fc550b2d4c6))
+* **desktop:** match the bundled Walh terminal palettes ([758fb63](https://github.com/casonadams/mpx/commit/758fb634dcab3e3c023c6b94d7b719c779ff9d75))
+* **desktop:** preview themes in running panes and restore input on startup ([c14f18a](https://github.com/casonadams/mpx/commit/c14f18a5e56551c9f373b20466c274db4bda1b27))
+* **desktop:** wait for tray focus and stabilize native CI ([1e66af4](https://github.com/casonadams/mpx/commit/1e66af4f1d11bda85f930bcd7f0c7467acc2813e))
+* **rex:** balance default splits across clients ([2c058fc](https://github.com/casonadams/mpx/commit/2c058fc5a89300e84565ba2b257446129434f80e))
+* **rex:** keep mobile resize ownership in standalone TUI sessions ([9a10bf6](https://github.com/casonadams/mpx/commit/9a10bf6ad4e2eb1ec659dd370fdf8010cd433abb))
+* **rex:** preserve mobile pane size while native viewers are attached ([246692e](https://github.com/casonadams/mpx/commit/246692e8e62f3d2cd179e2bce2ed8d94aafb707e))
+* **shell:** fall back to the account login shell ([4b9f3f8](https://github.com/casonadams/mpx/commit/4b9f3f83dba490c1f5a62f83cbd4f0555119761e))
+
 ## [0.6.0](https://github.com/casonadams/mpx/compare/v0.5.0...v0.6.0) (2026-12-16)
 
 
