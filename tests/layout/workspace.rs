@@ -54,6 +54,32 @@ fn split_percent_gives_new_pane_that_share() {
 }
 
 #[test]
+fn default_splits_balance_each_axis_without_moving_custom_dividers() {
+    for direction in [Direction::Horizontal, Direction::Vertical] {
+        for (first, second, expected) in [
+            (None, None, [30, 30, 30]),
+            (Some(25), None, [68, 11, 11]),
+            (None, Some(25), [46, 33, 11]),
+        ] {
+            let mut ws = main_tab_ws();
+            ws.split_pane(Some("pane1"), "pane2".into(), direction, first, true)
+                .unwrap();
+            ws.split_pane(Some("pane2"), "pane3".into(), direction, second, true)
+                .unwrap();
+            let sizes: Vec<_> = ws
+                .compute_layout(92, 92)
+                .into_iter()
+                .map(|(_, rect, _)| match direction {
+                    Direction::Horizontal => rect.width,
+                    Direction::Vertical => rect.height,
+                })
+                .collect();
+            assert_eq!(sizes, expected, "{direction:?}: {first:?}, {second:?}");
+        }
+    }
+}
+
+#[test]
 fn split_unknown_target_is_an_error() {
     let mut ws = main_tab_ws();
     assert!(

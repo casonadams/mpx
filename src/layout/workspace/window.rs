@@ -1,5 +1,6 @@
 use super::Window;
 use crate::layout::geometry::Rect;
+use crate::layout::insertion::Insertion;
 use crate::layout::tree::{Direction, Divider, LayoutNode, LayoutPreset, Side, preset_tree};
 
 impl Window {
@@ -45,8 +46,8 @@ impl Window {
         self.root.as_ref().is_some_and(|r| r.has_leaf(name))
     }
 
-    /// Splits `target` (or the focused pane, or the first pane). `percent` is the share the new
-    /// pane takes; the new pane is placed right of / below the target.
+    /// Splits `target` (or the focused pane, or the first pane). An explicit `percent` is the
+    /// share the new pane takes; otherwise balance dividers that were already even.
     pub fn split_at(
         &mut self,
         target: Option<&str>,
@@ -60,15 +61,35 @@ impl Window {
             self.focused = Some(node_name);
             return true;
         };
-        let leaves = root.all_leaves();
-        let anchor = target
-            .map(str::to_string)
-            .or_else(|| self.focused.clone())
-            .or_else(|| leaves.first().cloned());
-        let Some(anchor) = anchor else { return false };
-        let ratio = percent.map_or(0.5, |p| 1.0 - f32::from(p.clamp(1, 99)) / 100.0);
-        if !root.split_leaf_with(&anchor, node_name.clone(), dir, ratio) {
-            return false;
+        let first;
+        let anchor = match target.or(self.focused.as_deref()) {
+            Some(anchor) => anchor,
+            None => {
+                first = root
+                    .leaves()
+                    .next()
+                    .expect("a layout has a leaf")
+                    .to_owned();
+                &first
+            }
+        };
+        if let Some(p) = percent {
+            let ratio = 1.0 - f32::from(p.clamp(1, 99)) / 100.0;
+            if !root.split_leaf_with(anchor, node_name.clone(), dir, ratio) {
+                return false;
+            }
+        } else {
+            if !root.has_leaf(anchor) {
+                return false;
+            }
+            Insertion {
+                first: anchor,
+                last: anchor,
+                direction: dir,
+                before: false,
+                ratio: None,
+            }
+            .apply(root, LayoutNode::leaf(node_name.clone()));
         }
         self.zoomed = false;
         if focus {

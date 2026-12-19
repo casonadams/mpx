@@ -1,6 +1,59 @@
 use super::*;
 
 #[tokio::test]
+async fn phone_splits_balance_the_same_native_layout_without_a_desktop() {
+    use crate::daemon::support::{connect, pty, serve_session};
+
+    timeout(LIMIT, async {
+        let dir = temp();
+        let endpoint = serve_session(
+            &dir.path().join("s"),
+            "native",
+            &dir.path().join("independent"),
+            Config::default(),
+        )
+        .await;
+        let mut native = connect(&endpoint).await;
+        native.spawn(pty("shell", "/bin/cat", &[])).await.unwrap();
+        let server = Server::start(dir.path(), false).await;
+        let mut phone = server.control().await;
+        let reply = phone
+            .call("session.bootstrap", json!({"event_scope":"all"}))
+            .await
+            .unwrap();
+        let view = &reply["selected_session"]["view"];
+        let sid = &view["session_id"];
+        let mut anchor = view["windows"][0]["focused_block_id"].clone();
+        for _ in 0..2 {
+            let created = phone
+                .call(
+                    "session.new_split",
+                    json!({
+                        "session_id":sid,"anchor_id":anchor,"side":"after",
+                        "direction":"horizontal","layout":cat()
+                    }),
+                )
+                .await
+                .unwrap();
+            anchor = created["block_ids"][0].clone();
+        }
+        let (panes, _, _) = native.layout(92, 30).await.unwrap();
+        let widths: Vec<_> = panes.into_iter().map(|(_, rect, _)| rect.width).collect();
+        assert_eq!(widths, [30, 30, 30]);
+        let view = phone
+            .call("session.view", json!({"session_id":sid}))
+            .await
+            .unwrap();
+        assert_eq!(view["mpx_balanced_splits"], true);
+        phone.close().await;
+        server.finish().await;
+        native.shutdown().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
 async fn a_phone_keeps_the_grid_of_an_imported_tui_pane_until_it_releases_ownership() {
     use crate::daemon::support::{connect, pty, serve_session};
 
@@ -147,7 +200,6 @@ async fn a_respawn_with_the_same_pane_id_replaces_the_screen_and_restarts_proces
         let Some(Update::State(board)) = updates.recv().await else {
             panic!("missing imported session");
         };
-        assert!(!board.server_balances_splits);
         let sid = &board.identity.session;
         let bid = &board.panes[0].item.id;
         c.call("session.attach", json!({"session_id":sid}))

@@ -111,9 +111,7 @@ impl Session {
             direction,
             ratio,
             before,
-            balance: creating
-                && self.client.daemon().is_some()
-                && (p["ratio"].is_null() || p["ratio"].as_f64() == Some(0.)),
+            balance: creating && (p["ratio"].is_null() || p["ratio"].as_f64() == Some(0.)),
         })
     }
 

@@ -108,7 +108,7 @@ fn home() -> String {
       <div class="cards">
         <article class="card">
           <h3>Terminal</h3>
-          <p>Press <kbd>Ctrl-b</kbd> then <kbd>%</kbd> to split the pane. Use <kbd>Ctrl-Space</kbd> or <code>:palette</code> in <code>mpx tui</code> to search by session, window or command.</p>
+          <p>Press <kbd>Ctrl-b</kbd> then <kbd>%</kbd> to split the pane. Default splits balance rows and columns without moving manually sized dividers. Use <kbd>Ctrl-Space</kbd> or <code>:palette</code> in <code>mpx tui</code> to search by session, window or command.</p>
           <a href="{SOURCE}/KEYBINDINGS.md#shared-workspace-controls">Learn the keys</a>
         </article>
         <article class="card">

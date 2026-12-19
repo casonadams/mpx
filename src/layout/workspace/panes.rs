@@ -44,7 +44,7 @@ impl Workspace {
             return;
         }
         if let Some(win) = self.active_window_mut() {
-            win.split_at(None, node_name, dir, None, focus);
+            win.split_at(None, node_name, dir, Some(50), focus);
         }
     }
 
@@ -90,7 +90,7 @@ impl Workspace {
         let to = self.window_of(target).unwrap_or(from);
         let joined = self
             .window_at_mut(to)
-            .is_some_and(|w| w.split_at(Some(target), src.to_string(), dir, None, !detach));
+            .is_some_and(|w| w.split_at(Some(target), src.to_string(), dir, Some(50), !detach));
         if !joined {
             return Err("Split target not found".to_string());
         }

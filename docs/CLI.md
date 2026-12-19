@@ -199,6 +199,8 @@ Timeout exits with `124`, matching coreutils `timeout`.
 
 `-s` is the session flag, so the commands that take a source pane or window spell it `--source` (as `swap-pane` always has). Window indices are the daemon's, starting at 0, as `select-window` uses them.
 
+Default splits balance adjacent panes where the dividers were already even. Manually sized dividers stay in place, and `-l PERCENT` sizes only the split pane.
+
 ### Shared windows
 
 A window can show at several indices of the same session: `link-window` adds an index that shows the window, `unlink-window` removes one. The panes belong to the window, so every index shows the same panes; a pane killed at one index is gone from all of them, and killing the window (`kill-window`, or the last pane exiting) removes every index. `renumber-windows` (on by default) renumbers the indices after an unlinked one, as it does after a killed window. The window's manual size (`resize-window`) applies at every index.
