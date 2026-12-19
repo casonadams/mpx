@@ -80,7 +80,7 @@ jobs:
           RUST_TEST_THREADS: ${{ runner.os == 'Windows' && '4' || '8' }}
 
   desktop:
-    name: "NSH desktop on ${{ matrix.os }}"
+    name: "Server tray on ${{ matrix.os }}"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -107,8 +107,8 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev
 
-      - name: Build the native app
-        run: cargo build --locked --manifest-path desktop/Cargo.toml --features portable --bins
+      - name: Build the tray app
+        run: cargo build --locked --manifest-path desktop/Cargo.toml --bin mpx-gui
 
       - name: Verify packaged macOS server entry point
         if: runner.os == 'macOS'
@@ -116,12 +116,10 @@ jobs:
           python3 desktop/package-macos.py desktop/target/debug/mpx-gui
           target/desktop/mpx.app/Contents/MacOS/mpx rex version --json | jq -e '.rex_version | startswith("mpx-")'
 
-      - name: Test the desktop without opening a window
-        # Each headless session also runs its own Tokio runtime, server and PTYs.
-        # Avoid oversubscribing the hosted runners during the short UI deadlines.
+      - name: Test the tray
         env:
           RUST_TEST_THREADS: "2"
-        run: cargo test --manifest-path desktop/Cargo.toml --locked --features portable --tests
+        run: cargo test --manifest-path desktop/Cargo.toml --locked --tests
 
-      - name: Check the desktop adapter
-        run: cargo clippy --manifest-path desktop/Cargo.toml --locked --features portable --all-targets
+      - name: Check the tray
+        run: cargo clippy --manifest-path desktop/Cargo.toml --locked --all-targets

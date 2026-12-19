@@ -1,6 +1,8 @@
 //! Only a user-initiated review enumerates local sessions. Recheck the
 //! reviewed IDs on the same connection that will send the stop request.
 use super::*;
+use crate::tray::App;
+use nsh_core::prelude::*;
 use std::time::Duration;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -134,7 +136,7 @@ impl App {
                     self.notice.set(String::new());
                     self.root.run(move || {
                         spawn(async move {
-                            let task = crate::state::runtime()
+                            let task = crate::tray::runtime()
                                 .spawn(async move { Review::prepare(&local, server, true).await });
                             let result = task.await.unwrap_or_else(|e| Err(e.to_string()));
                             match result {
@@ -147,69 +149,6 @@ impl App {
                 }),
         };
         Some(action)
-    }
-
-    pub(super) fn review_server(
-        self,
-        server: Running,
-        restart: bool,
-        pending: Signal<Option<(Running, bool)>>,
-    ) -> View {
-        let local = self.options.with(|o| o.local.clone());
-        let review = signal(None);
-        spawn(async move {
-            let task = crate::state::runtime()
-                .spawn(async move { Review::prepare(&local, server, restart).await });
-            review.set(Some(task.await.unwrap_or_else(|e| Err(e.to_string()))));
-        });
-        let warning = "All devices will disconnect and running sessions will end.";
-        view()
-            .gap(px(8.))
-            .child(text(warning).text_size(px(13.)).text_color(paint(DANGER)))
-            .child(dynamic(move || {
-                let mut summary = view().gap(px(6.));
-                let cancel = button("Cancel", false, move || pending.set(None));
-                let mut actions = view()
-                    .items_start()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap(px(6.))
-                    .child(cancel);
-                match review.get() {
-                    Some(Ok(plan)) => {
-                        if restart {
-                            let hint = "mpx will start a new server with this app’s environment. Reopen Local after it starts.";
-                            summary = summary.child(text(hint).text_size(px(13.)).text_color(paint(TEXT)));
-                        }
-                        for name in plan.names() {
-                            let name = if crate::controls::displayable_path(name) {
-                                name.to_owned()
-                            } else {
-                                name.escape_debug().to_string()
-                            };
-                            summary = summary.child(text(name).text_size(px(13.)).text_color(paint(TEXT)));
-                        }
-                        let apply = button(plan.confirm_label(), true, move || {
-                            let current = pending.with_untracked(|action| {
-                                action.as_ref().is_some_and(|(s, r)| *s == plan.server && *r == plan.restart)
-                            });
-                            if current {
-                                pending.set(None);
-                                self.run(Request::Confirmed(plan.clone()));
-                            }
-                        });
-                        actions = actions.child(apply.bg(paint(DANGER)));
-                    }
-                    Some(Err(message)) => {
-                        summary = summary.child(text(message).text_size(px(13.)).text_color(paint(DANGER)));
-                    }
-                    None => {
-                        let loading = text("Checking local sessions…").text_size(px(13.));
-                        summary = summary.child(loading.text_color(paint(MUTED)));
-                    }
-                }
-                summary.child(actions)
-            }))
     }
 }
 

@@ -138,7 +138,14 @@ fn listing_uses_full_ids_for_scripts_and_strips_controls_from_display_names() {
 fn command_help_is_specific_to_the_resource_and_rejects_unsafe_typos() {
     let help = |words: &[&str]| mpx::rex::cli::usage(&Args::parse(&v(words)).unwrap());
     let root = help(&["help"]).unwrap().unwrap();
-    assert!(root.contains("gui") && root.contains("tui"));
+    for removed in ["gui", "tui"] {
+        assert!(
+            !root
+                .lines()
+                .any(|line| line.split_whitespace().next() == Some(removed))
+        );
+        assert!(help(&[removed]).is_err());
+    }
     let block = help(&["block"]).unwrap().unwrap();
     assert!(block.contains("stream") && block.contains("send-key"));
     assert!(!block.contains("server start"));

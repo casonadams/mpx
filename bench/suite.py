@@ -438,10 +438,8 @@ def measure_logs(client: PtyClient, name: str) -> dict[str, float]:
 
 
 def sample_logs(engine_cls, binary: str) -> dict[str, float]:
-    """Compare both TUI paths to the same tmux sample, including final paint."""
-    result = sample_typing(engine_cls, binary, logs=True)
-    workspace = result if engine_cls is TmuxEngine else workspace_echo(binary, logs=True)
-    return {**result, **{f"workspace_{key}": value for key, value in workspace.items()}}
+    """Compare terminal clients, including final paint."""
+    return sample_typing(engine_cls, binary, logs=True)
 
 
 def sample_typing(engine_cls, binary: str, *, logs: bool = False) -> dict[str, float]:
@@ -491,55 +489,6 @@ def measure_echo(client: PtyClient, name: str, split: Callable[[], None]) -> dic
     return results
 
 
-def sample_workspace(engine_cls, binary: str) -> dict[str, float]:
-    """Same key-to-echo workload through the shared server and workspace TUI."""
-    if engine_cls is TmuxEngine:
-        sample = sample_typing(engine_cls, binary)
-    else:
-        sample = workspace_echo(binary)
-    return {k.replace("typing_", "workspace_"): v for k, v in sample.items()}
-
-
-def workspace_echo(binary: str, *, logs: bool = False) -> dict[str, float]:
-    sandbox = Sandbox()
-    server = client = None
-    path = sandbox.root / "control"
-    endpoint = f"unix://{path}"
-    base = [binary, "-S", endpoint, "--autostart=false"]
-    try:
-        server = subprocess.Popen(
-            [binary, "server", "run", "--listen", endpoint, "--state-dir", str(sandbox.state), "--restore=false"],
-            env=sandbox.env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-        )
-        deadline = time.monotonic() + STARTUP_TIMEOUT
-        while not path.is_socket():
-            if server.poll() is not None or time.monotonic() >= deadline:
-                raise BenchError("shared workspace server failed to start")
-            time.sleep(0.005)
-        run(base + ["new", SESSION, "--shell=none", "--", sys.executable, "-I", "-c", LOGS if logs else ECHO], sandbox.env)
-        client = PtyClient(base + ["tui", "-s", SESSION], sandbox.env, marker=b"typing-ready")
-        client.wait_marker(STARTUP_TIMEOUT)
-        if logs:
-            return measure_logs(client, "mpx tui")
-
-        def split() -> None:
-            run(base + ["split", "-s", SESSION, "--split", "right", "--focus=false",
-                        "--shell=none", "--", "yes"], sandbox.env)
-
-        return measure_echo(client, "mpx tui", split)
-    finally:
-        if client is not None:
-            client.close()
-        if server is not None and server.poll() is None:
-            server.terminate()
-            try:
-                server.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                server.kill()
-                server.wait(timeout=2)
-        sandbox.close()
-
-
 def sample_spawn(engine_cls, binary: str) -> dict[str, float]:
     sandbox = Sandbox()
     eng = engine_cls(binary, sandbox)
@@ -574,16 +523,9 @@ METRICS = [
     ("typing_idle_p95", "Keypress to screen, idle p95", 3, "ms"),
     ("typing_busy", "Keypress to screen, busy split median", 3, "ms"),
     ("typing_busy_p95", "Keypress to screen, busy split p95", 3, "ms"),
-    ("workspace_idle", "Shared server TUI, idle median", 3, "ms"),
-    ("workspace_idle_p95", "Shared server TUI, idle p95", 3, "ms"),
-    ("workspace_busy", "Shared server TUI, busy split median", 3, "ms"),
-    ("workspace_busy_p95", "Shared server TUI, busy split p95", 3, "ms"),
     ("logs_plain", "50k plain lines to last visible line", 1, "ms"),
     ("logs_styled", "50k colored lines to last visible line", 1, "ms"),
     ("logs_unicode", "50k colored UTF-8 lines to last visible line", 1, "ms"),
-    ("workspace_logs_plain", "Shared server TUI, 50k plain lines", 1, "ms"),
-    ("workspace_logs_styled", "Shared server TUI, 50k colored lines", 1, "ms"),
-    ("workspace_logs_unicode", "Shared server TUI, 50k colored UTF-8 lines", 1, "ms"),
 ]
 
 PLAIN = "plain"  # result column for the engine-independent flood baseline
@@ -597,9 +539,7 @@ GROUPS = [
     ("latency", ["list_total", "list_per_call"], sample_latency, True),
     ("spawn", ["spawn_50", "list_many"], sample_spawn, True),
     ("typing", ["typing_idle", "typing_idle_p95", "typing_busy", "typing_busy_p95"], sample_typing, True),
-    ("workspace", ["workspace_idle", "workspace_idle_p95", "workspace_busy", "workspace_busy_p95"], sample_workspace, True),
-    ("logs", ["logs_plain", "logs_styled", "logs_unicode", "workspace_logs_plain",
-              "workspace_logs_styled", "workspace_logs_unicode"], sample_logs, True),
+    ("logs", ["logs_plain", "logs_styled", "logs_unicode"], sample_logs, True),
 ]
 
 

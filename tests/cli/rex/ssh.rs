@@ -188,63 +188,6 @@ async fn ssh_command_named_rex_starts_one_server_and_honors_no_autostart() {
 }
 
 #[tokio::test]
-async fn interactive_ssh_uses_private_channels_and_can_attach_on_a_single_channel_host() {
-    timeout(LIMIT, async {
-        let f = Fixture::start().await;
-        let sid = f
-            .json(&[
-                "new",
-                "work",
-                "--shell=none",
-                "--json",
-                "--",
-                "/bin/sh",
-                "-c",
-                "stty raw -echo; printf READY; exec cat",
-            ])
-            .await;
-        let root = f.dir.path();
-        f.ssh("single");
-        let args = [
-            "tui",
-            "-S",
-            "ssh://build",
-            "-s",
-            "work",
-            "--autostart=false",
-        ]
-        .map(String::from)
-        .to_vec();
-        crate::cli::attach::drive(root, args).await;
-        let data = f
-            .run(
-                &[
-                    "capture",
-                    "-s",
-                    sid["session_id"].as_str().unwrap(),
-                    "--trim",
-                ],
-                0,
-            )
-            .await;
-        assert_eq!(data.matches("READY-key-paste").count(), 1);
-        let trace = std::fs::read_to_string(root.join("routes")).unwrap();
-        let routes = trace.lines().collect::<Vec<_>>();
-        let path = Path::new(routes[0].strip_prefix("yes ").unwrap());
-        assert!(path.starts_with(root));
-        assert_eq!(routes[1].strip_prefix("no "), path.to_str());
-        assert_eq!(routes[2], "no none");
-        assert!(
-            !path.parent().unwrap().exists(),
-            "private master directory leaked on detach"
-        );
-        f.close().await;
-    })
-    .await
-    .unwrap()
-}
-
-#[tokio::test]
 async fn desktop_ssh_helper_serves_private_channels_and_revokes_them_on_parent_eof() {
     use std::os::unix::fs::PermissionsExt;
     timeout(LIMIT, async {

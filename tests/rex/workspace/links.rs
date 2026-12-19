@@ -1,5 +1,3 @@
-use super::*;
-
 #[test]
 fn external_link_confirmation_shows_the_real_destination_and_ignores_non_web_schemes() {
     use mpx::rex::workspace::Link;
@@ -91,65 +89,6 @@ fn a_link_chooser_is_bounded_even_with_many_unique_destinations() {
     assert_eq!(urls.len(), 512);
     assert_eq!(urls[0], "https://example.org/549");
     assert_eq!(urls[511], "https://example.org/38");
-}
-
-#[test]
-fn links_picker_keeps_the_displayed_urls_stable_and_never_opens_a_browser() {
-    use mpx::vt::VtScreen;
-    let mut a = app();
-    let mut monitor = VtScreen::live(100, 24);
-    let open = |a: &mut App| {
-        prefix(a, ':');
-        a.event(Event::Paste("links".into()));
-        assert!(matches!(key(a, K::Enter), Action::None));
-    };
-    open(&mut a);
-    assert_eq!(a.mode, Mode::Normal);
-    assert!(a.notice.contains("No links"));
-    a.feed(
-        "block:A",
-        b"\x1b]8;;https://example.org/elsewhere\x07other\x1b]8;;\x07",
-    );
-    a.feed(
-        "block:B",
-        b"\x1b]8;;https://example.org/history\x07wrong.org\x1b]8;;\x07\r\n",
-    );
-    for _ in 0..55 {
-        a.feed("block:B", b"more\r\n");
-    }
-    a.feed(
-        "block:B",
-        b"\x1b]8;;https://example.org/visible\x07here\x1b]8;;\x07",
-    );
-    monitor.feed(&a.frame().unwrap());
-    open(&mut a);
-    monitor.feed(&a.frame().unwrap());
-    let lines = monitor.snapshot();
-    assert!(lines.contains("Terminal links"));
-    assert!(!lines.contains("elsewhere") && !lines.contains("wrong.org"));
-    assert!(lines.find("/visible").unwrap() < lines.find("/history").unwrap());
-    key(&mut a, K::Char('/'));
-    a.event(Event::Paste("HISTORY".into()));
-    monitor.feed(&a.frame().unwrap());
-    assert!(!monitor.snapshot().contains("/visible"));
-    a.feed(
-        "block:B",
-        b"\x1b]8;;https://example.org/history2\x07race\x1b]8;;\x07",
-    );
-    assert!(matches!(key(&mut a,K::Enter),Action::Yank(url) if url=="https://example.org/history"));
-    assert_eq!(a.mode, Mode::Normal);
-    open(&mut a);
-    key(&mut a, K::Char('j'));
-    assert!(
-        matches!(key(&mut a,K::Char('y')),Action::Yank(url) if url=="https://example.org/visible")
-    );
-    open(&mut a);
-    let mut board = Board::bootstrap(&reply(), None).unwrap();
-    for p in &mut board.panes {
-        p.focused = !p.focused;
-    }
-    assert!(a.view("Local", board, false));
-    assert_eq!(a.mode, Mode::Normal);
 }
 
 #[test]

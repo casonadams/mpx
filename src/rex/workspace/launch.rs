@@ -1,6 +1,6 @@
-//! Shared target selection before either UI opens its first stream.
+//! Target selection and read-only discovery for a Rex workspace.
 use super::{Endpoint, Result, cli};
-use crate::rex::hosts::{Profile, Profiles};
+use crate::rex::hosts::Profiles;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Launch {
@@ -11,41 +11,6 @@ pub struct Launch {
 }
 
 impl Launch {
-    pub fn from_args(args: &cli::Args, profiles: &mut Profiles) -> Result<Self> {
-        let mut launch = Self::new(
-            args,
-            cli::default_endpoint(&crate::ipc::socket_dir()),
-            args.server_override().as_deref(),
-            std::env::var("REX_AUTOSTART").as_deref() != Ok("0"),
-        )?;
-        launch.use_account(profiles, args)?;
-        Ok(launch)
-    }
-
-    /// Keep a named account route for this launch only. The slash
-    /// distinguishes it from any editable device label, even after a save.
-    pub fn use_account(&mut self, profiles: &mut Profiles, args: &cli::Args) -> Result<()> {
-        let endpoints = &args.account;
-        if endpoints.is_empty() || self.resolve(profiles, &self.host).is_ok() {
-            return Ok(());
-        }
-        if endpoints.len() > 32
-            || self.host.trim().is_empty()
-            || self.host.chars().count() > 64
-            || self.host.contains(char::is_control)
-            || Endpoint::direct(&self.host)?.is_some()
-        {
-            return Err(super::Error::bad("invalid account host"));
-        }
-        self.host = format!("Rex / {}", self.host);
-        profiles.account = Some(Profile {
-            label: self.host.clone(),
-            endpoints: endpoints.iter().map(Endpoint::uri).collect(),
-            icon: String::new(),
-        });
-        Ok(())
-    }
-
     /// A local socket override can stand in for the local server. A remote
     /// override is an initial selection, never a replacement for Local.
     pub fn new(

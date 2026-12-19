@@ -172,7 +172,7 @@ These tmux options are applied by the terminal UI.
 | `wrap-search on\|off` | `wrap_search`. | `on` |
 | `escape-time N` | Stored and reported only: mpx reads Escape without a delay. | `500` (no effect) |
 | `focus-events on\|off` | `focus_events`. Panes that asked for focus reports (DEC 1004) always hear focus move between panes; the outer terminal's own focus in and out reaches the active pane only while this is on. | `off` |
-| `extended-keys on\|always\|off` | `extended_keys`. Modified keys go to panes as CSI u or xterm modifyOtherKeys sequences: `on` when a pane asked for them (kitty `CSI > flags u` or `CSI > 4 ; n m`), `always` regardless (modifyOtherKeys level 2 unless the pane asked for kitty), `off` never. The kitty flags a pane sets shape its encoding: `1` disambiguates Ctrl and Alt keys, Enter, Tab, Backspace and Esc as CSI u; `2` adds the event-type field (`:2` repeat, `:3` release) to CSI keys; `4` adds the shifted key (`97:65`); `8` sends every key, text keys included, as CSI u; `16` adds the associated text as a third field (`97;;97u` for `a`, `97;2;65u` for `A`, as the kitty spec's text-as-code-points examples). With extended keys enabled, local `mpx attach` requests flag `1` and ignores releases. Shared `mpx tui` requests flags `1` and `2` and forwards supported releases for keys it sent to the focused pane. Text keys are sent as text unless flag `8` is set. Sixel and kitty graphics are not supported. | `off` |
+| `extended-keys on\|always\|off` | `extended_keys`. Modified keys go to panes as CSI u or xterm modifyOtherKeys sequences: `on` when a pane asked for them (kitty `CSI > flags u` or `CSI > 4 ; n m`), `always` regardless (modifyOtherKeys level 2 unless the pane asked for kitty), `off` never. The kitty flags a pane sets shape its encoding: `1` disambiguates Ctrl and Alt keys, Enter, Tab, Backspace and Esc as CSI u; `2` adds the event-type field (`:2` repeat, `:3` release) to CSI keys; `4` adds the shifted key (`97:65`); `8` sends every key, text keys included, as CSI u; `16` adds the associated text as a third field (`97;;97u` for `a`, `97;2;65u` for `A`, as the kitty spec's text-as-code-points examples). With extended keys enabled, local `mpx attach` requests flag `1` and ignores releases. Text keys are sent as text unless flag `8` is set. Sixel and kitty graphics are not supported. | `off` |
 | `xterm-keys on\|off` | `xterm_keys`. With `on`, function and cursor keys keep their modifiers (`CSI 1;5A` for Ctrl-Up). `off` sends them without modifiers. | `on` |
 | `set-titles on\|off` | `set_titles`. Sets the outer terminal's title from `set-titles-string` whenever it changes, and restores the title it had on exit. | `off` |
 | `set-titles-string FORMAT` | `set_titles_string`: a format for the outer terminal's title, expanded for the active pane (`#S`, `#W`, `#{pane_title}`, ...). Control characters are dropped. | `#S:#I:#W - "#T"` (same as tmux) |
@@ -238,7 +238,7 @@ With this, `sp -d` at the `:` prompt, in a key binding, in a hook, or in a file 
 
 ## Local terminal rendering
 
-On macOS and Linux the local `mpx attach` client lets the daemon draw full-width PTY panes when it can open the same terminal and the current layout and styles allow it. Overlays, side-by-side splits and clients already sharing a busy renderer draw locally. When standard input and output are the same raw terminal, the client can lend the daemon an input descriptor for unbound printable ASCII keys. Read-only clients and synchronized panes keep input in the TUI. Use `MPX_DAEMON_RENDER=0 mpx attach` to turn off both direct input and rendering. This option has no effect on `mpx tui`, `mpx gui` or SSH connections.
+On macOS and Linux the local `mpx attach` client lets the daemon draw full-width PTY panes when it can open the same terminal and the current layout and styles allow it. Overlays, side-by-side splits and clients already sharing a busy renderer draw locally. When standard input and output are the same raw terminal, the client can lend the daemon an input descriptor for unbound printable ASCII keys. Read-only clients and synchronized panes keep input in the TUI. Use `MPX_DAEMON_RENDER=0 mpx attach` to turn off both direct input and rendering. This option has no effect on SSH connections.
 
 ## Options at run time
 
@@ -258,7 +258,7 @@ A file that does not parse, or a `bind`/`prefix` that does not resolve, is rejec
 
 Normal mpx settings live in TOML. The [Rex-compatible server](REX.md) reads its optional Lua script from `$XDG_CONFIG_HOME/mpx/init.lua` (default `~/.config/mpx/init.lua`, Windows `%APPDATA%\mpx\init.lua`). It ignores `REX_CONFIG` and other applications’ configuration folders. `MPX_CONFIG` selects the TOML file only. Pass `--config PATH.lua` to `mpx server run` to select a Lua file, or `--config PATH.toml` to use explicit native settings without loading Lua. A custom listener starts with default native settings unless given a file.
 
-If you previously shared a Rex script, put only the actions and bindings you want in mpx’s `init.lua`. The new default takes effect the next time the server starts. An already running server keeps its original path on reload. Desktop themes need no script.
+If you previously shared a Rex script, put only the actions and bindings you want in mpx’s `init.lua`. The new default takes effect the next time the server starts. An already running server keeps its original path on reload.
 
 ```sh
 mpx config check --config ./init.lua --json
@@ -268,13 +268,13 @@ mpx actions --json
 mpx do -s dev -b Shell -e 'return rex.block():size()' --json
 ```
 
-`config check` parses the specified file locally. `config reload` asks the connected server to reload its own file. The script runtime implements a subset of Rex Lua, including actions, bindings, layouts, timers and block calls. For example, add the following to `init.lua` to use Ctrl-g to zoom a pane in both `mpx tui` and `mpx gui`.
+`config check` parses the specified file locally. `config reload` asks the connected server to reload its own file. The script runtime implements a subset of Rex Lua, including actions, bindings, layouts, timers and block calls. For example, add the following to `init.lua` to bind Ctrl-g to zoom a pane for compatible Rex clients.
 
 ```lua
 rex.bind("ctrl+g", "pane.zoom")
 ```
 
-Run `mpx config reload` to update both clients without reconnecting. The clients apply the selected server's bindings while a terminal has focus. The terminal must be able to send the key combination and the desktop skips system-reserved keys. Both clients ignore unsupported conditions. Use `:do NAME` after the TUI prefix or search the desktop command palette to invoke an action the server advertises.
+Run `mpx config reload` to reload the server script. Compatible Rex clients apply the selected server's bindings.
 
 ### Declaring hosts for Rex clients
 
@@ -290,7 +290,7 @@ rex.host {
 
 Use a unique `host:` UUID for each server. To retain an existing Rex identity, copy its ID from `rex api call hosts.list` before migrating. Omitting the ID gives a stable, case-insensitive label-based ID specific to mpx. Saved account edits override declarations. Removing a declared host hides it across reloads without editing the file.
 
-An action invoked with `client.action` can address another server that the calling client explicitly offers in `servers`. Use `rex.servers()` to list those labels and `rex.server(label)` for that server’s API. The requesting client performs the call and answers through `client.reply`. Declaring a host alone never authorizes or starts a connection. mpx’s own desktop and TUI have one active server per workspace.
+An action invoked with `client.action` can address another server that the calling client explicitly offers in `servers`. Use `rex.servers()` to list those labels and `rex.server(label)` for that server’s API. The requesting client performs the call and answers through `client.reply`. Declaring a host alone never authorizes or starts a connection.
 
 ### Resuming a program after server restart
 
@@ -320,7 +320,7 @@ Use `rex.bindings{mode="nav"}` to get the current file's bindings for a mode in 
 
 ### Ask for input from a Lua action
 
-The [Rex prompt API](https://www.superlogical.com/rex/docs/customize/custom-ui) lets a server action ask for a line of text or offer a list. For example, add the following to `init.lua`, reload the configuration and choose **Name this session** from either command palette.
+The [Rex prompt API](https://www.superlogical.com/rex/docs/customize/custom-ui) lets a server action ask a compatible Rex client for a line of text or offer a list. For example, add the following to `init.lua` and reload the configuration:
 
 ```lua
 rex.action{
@@ -346,43 +346,4 @@ For server-managed terminals, `REX_TERM` overrides `default_terminal` at startup
 
 Only run trusted scripts. `mpx do` can run local commands via `rex.exec` and issue commands in the targeted session.
 
-Use `MPX_REX_SERVER` for the default workspace endpoint. `mpx hosts` stores device-local profiles under the mpx state directory, separate from the server's host directory. SSH uses the system client and its existing key and known-hosts configuration.
-
-## Desktop preferences
-
-Open [Settings](DESKTOP.md#themes-and-panes) with `Cmd-,` on Mac or `Ctrl-Shift-,` on Linux and Windows. Preferences live under `desktop/` in the mpx state directory. Check `MPX_STATE_DIR`, then `$XDG_STATE_HOME/mpx`. The usual fallback is `~/.local/state/mpx` on macOS and Linux or `%LOCALAPPDATA%\mpx\state` on Windows.
-
-| File | Settings |
-| --- | --- |
-| `font.json` | [Terminal family and size](REX.md#change-the-desktop-terminal-font) plus an optional ordered `fallbacks` list. The default is system monospace at 14 pt. |
-| `appearance.json` | `all_hosts`, `theme`, light and dark `variants`, `cursor`, `auto_balance`, `focus_follows_mouse`, `dim_inactive` and the `interface`, `terminal` and `notifications` groups. |
-| `startup.json` | [Local terminal and SSH settings](DESKTOP.md#local-terminals-and-ssh-agents) on macOS and Linux. `folder` sets the new session directory, `command` sets the local executable and its arguments, and `agent_socket` selects an SSH agent. Empty strings restore the defaults. |
-| `themes.json` | Up to 64 [custom themes](DESKTOP.md#edit-a-theme), including Ghostty, iTerm and TOML color values. mpx ignores commands and includes. The input limit is 256 KiB per file. |
-| `shortcuts.json` | Device-local overrides keyed by the command names in **Shortcuts**. A saved chord replaces the defaults for the command. An empty string removes the binding. Resetting removes the override. |
-| `tray.json` | `start_hidden` and `global_shortcut` start off. `quick_host`, `quick_shortcut`, `quick_window` and `keep_quick_open` control [Quick Terminal](DESKTOP.md#quick-terminal). **Start at Login** is stored by the operating system. |
-
-[Integrations](REX.md#local-agents) reviews changes to local guides and agent startup hooks. The guide stores the session naming choice. These files belong to the local account and are separate from the mpx state directory. Changing `MPX_STATE_DIR` leaves their locations unchanged.
-
-[Change theme](DESKTOP.md#choose-a-theme) lists built-ins, saved palettes and local files under `$XDG_CONFIG_HOME/mpx/themes/` (default `~/.config/mpx/themes/`, Windows `%APPDATA%\mpx\themes\`). The picker refreshes when it opens. A selection saves colors to this device. Neither the server nor a connected phone needs access to these files.
-
-System appearance uses Daylight in light mode and Graphite in dark mode. Pick separate palettes in **Themes**. Paper, Midnight, Dusk, High contrast, Tomorrow Dark and Tomorrow Light are also available. A saved explicit theme remains selected after upgrade. The initial cursor is `block`. Alternatives are `bar` and `underline`. New profiles balance panes on a split or close and dim inactive panes. Hover focus is off. Saved choices take precedence.
-
-**Change session** starts on the current host. Set `all_hosts` to `true` to check saved servers whenever you open it. This can start SSH connections.
-
-**Interface** controls tab position, sidebar width, working directory labels, pane density and padding, header and toolbar visibility, focus styling and gestures.
-
-- On Mac, `glass` enables a [native backdrop](DESKTOP.md#window-materials-and-motion) and `transparency` adjusts the tint from 0 to 70 percent. Classic is the default. Set `quick.custom` to give Quick Terminal its own `toolbar`, `compact`, `glass` and `transparency`.
-- `motion` accepts `snappy` (default), `natural` or `off`. Set `fade_border` to `false` for instant focus changes. Reduce Motion pauses both effects.
-- `fill_tabs` gives tabs equal widths. `sidebar_icons` accepts 0–3 icons and `strip_icons` accepts 0–5. `numbered_tabs` gives tab numbers priority.
-- `icon_color` accepts `always`, `active_panes`, `active_tabs` or `never`. `shell_icon` uses `default`, `theme` or `accent`. `tint` extends the terminal palette to the interface.
-- `close_session` defaults to `false`. Enable it to [end a session on the last desktop close](DESKTOP.md#closing-the-last-tab). `undo_time` accepts `off`, `15s`, `30s` or `minute` (default).
-
-**Terminal** controls line spacing, colors, cursor shape, blink, copy on select, prefix hints and Mac Option behavior. Choose `custom` for `blink` to use `blink_ms` between 100 and 2000 milliseconds. The last interval is kept when choosing another speed. `prefer_generated` gives generated titles priority over terminal titles. `recent_paths` suggests up to six recent insertions for the current host. The list stays in memory in each window.
-
-**Notifications** filters reports and tab activity. `position` defaults to `top_right`. Choose `top` or `bottom` with `_left`, `_center` or `_right`. `attention` and the Mac options `badge`, `sounds`, `system`, `terminal` and `previews` start off. `volume` defaults to 50 percent. Use **Settings → Notifications** to grant permission for [program activity or terminal messages](DESKTOP.md#background-alerts) in Notification Center. Enabling previews can reveal message text on the lock screen.
-
-In `tray.json`, `quick_window.edge` accepts `free` (default), `top`, `right`, `bottom` or `left`. A pinned window uses the active display unless `primary` is true. Its `width` and `height` are percentages of usable space, each from 20 to 100. The defaults are 75 and 45.
-
-Startup paths must be absolute. Keep passwords and tokens out of the startup command. The desktop stores it as plain text. A custom agent socket applies to new SSH connections from this app. It leaves the system configuration and existing connections unchanged.
-
-Use the [shortcut editor](KEYBINDINGS.md#native-desktop) to check collisions. A connected server’s keymap takes priority. Shortcut changes here leave the server, TUI and other clients alone. Use **General** or the [tray](DESKTOP.md#start-at-login) for startup and the global workspace shortcut. Use **General → Reload settings** after editing fonts, appearance, startup defaults, themes or shortcuts on disk. The desktop checks shortcut conflicts before applying the changes to open windows. Unreadable preference files fall back to defaults at startup.
+Use `MPX_REX_SERVER` for the default server endpoint. `mpx hosts` stores device-local profiles under the mpx state directory, separate from the server's host directory. SSH uses the system client and its existing key and known-hosts configuration.

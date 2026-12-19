@@ -6,24 +6,23 @@
 
 ## Native desktop and SSH server
 
-The [source build guide](REX.md#build-from-source) covers the NSH desktop app, the headless server and the optional `rex` command for SSH logins. The package manager commands below install the published CLI. New features in this checkout may be ahead of those packages.
+The [source build guide](REX.md#build-from-source) covers the server tray, headless server and optional `rex` command for SSH logins. The package manager commands below install the published CLI. New features in this checkout may be ahead of those packages.
 
 Choose an archive from a release that includes the shared workspace. Verify its checksum against `SHA256SUMS` and unpack it into a separate directory.
 
 | Archive | Contents | Platforms |
 | --- | --- | --- |
-| `mpx-<version>-<target>` | `mpx` for the CLI, TUI and server | macOS, Linux, Windows |
+| `mpx-<version>-<target>` | `mpx` for the CLI, terminal and server | macOS, Linux, Windows |
 | `mpx-server-<version>-<target>` | `mpx` and the `rex` command used by SSH clients | macOS, Linux |
-| `mpx-workspace-<version>-<target>` | `mpx`, `rex` and the NSH desktop app `mpx-gui` | macOS, Linux, Windows |
-| `mpx-portable-<version>-<target>` | A single `mpx` with the desktop, CLI, TUI and server | macOS, Linux, Windows |
+| `mpx-workspace-<version>-<target>` | CLI plus tray: `mpx`, `rex` and `mpx-gui` | macOS, Linux, Windows |
 
-Use `.tar.gz` on macOS and Linux or `.zip` on Windows. Keep the workspace archive's `mpx` and `mpx-gui` together. The portable build runs `mpx gui` directly. On Linux, GTK 4.14 or newer is required for `mpx-gui` and for every invocation of the portable build. The CLI and server archives work on headless systems.
+Use `.tar.gz` on macOS and Linux or `.zip` on Windows. The CLI and server archives work on headless systems. On Linux, GTK 4.14 or newer is required for the tray.
 
-For the [server tray and Start at Login](DESKTOP.md#start-at-login), use the workspace archive. Open `mpx.app` on macOS or `mpx-gui` on Linux and Windows without arguments. Keep the app with the archive's `mpx-gui` link or move it to `/Applications`, where `mpx gui` can find it to open a graphical workspace. The portable executable starts in command-line mode when invoked without arguments. It does not install a separate `rex` command for SSH.
+For the [server tray and Start at Login](DESKTOP.md#start-at-login), use the workspace archive. Open `mpx.app` on macOS or `mpx-gui` on Linux and Windows. The tray can start its server without a separate `mpx` on PATH.
 
 On Linux, check `uname -m` on the host to choose `aarch64` or `x86_64`. Both GNU/Linux builds use glibc.
 
-For [Rex on iOS](REX.md#connect-the-rex-mobile-app-over-ssh), start mpx and copy the full SSH address from `mpx server status` or **Connect phone**. The socket path selects the running server. Only put the bundled `rex` command on the SSH login's PATH if you want connections without a socket path to find mpx by default. Keep any existing Rex installation intact.
+For [Rex on iOS](REX.md#connect-the-rex-mobile-app-over-ssh), start mpx and copy the full SSH address from `mpx server status`. The socket path selects the running server. Only put the bundled `rex` command on the SSH login's PATH if you want connections without a socket path to find mpx by default. Keep any existing Rex installation intact.
 
 ## Package Managers
 
@@ -83,7 +82,7 @@ Find your target in the table, then choose an [archive](#native-desktop-and-ssh-
 
 ## Building Locally from Git
 
-The CLI and server require Rust 1.95 or later (`cargo` and `rustc`). For the [NSH desktop](REX.md#build-from-source), use Rust 1.97 or later.
+The CLI and server require Rust 1.95 or later (`cargo` and `rustc`). For the [tray](REX.md#build-from-source), use Rust 1.97 or later.
 
 ```bash
 git clone https://github.com/casonadams/mpx.git

@@ -1,4 +1,5 @@
 use super::*;
+use mpx::rex::hosts::Profiles;
 
 #[test]
 fn a_replacement_session_or_server_with_the_same_label_cannot_take_input() {
@@ -57,34 +58,6 @@ fn a_replacement_session_or_server_with_the_same_label_cannot_take_input() {
 }
 
 #[test]
-fn host_picker_filters_sessions_and_edits_profiles_without_running_text() {
-    let mut a = app();
-    assert!(matches!(prefix(&mut a, 's'), Action::Discover));
-    key(&mut a, K::Char('/'));
-    for c in "STUDIO".chars() {
-        key(&mut a, K::Char(c));
-    }
-    assert!(a.choices().iter().all(|c| c.peer == "studio"));
-    key(&mut a, K::Down);
-    assert!(
-        matches!(key(&mut a,K::Enter),Action::Select(c) if c.peer=="studio"&&c.session.as_deref()==Some("session:A"))
-    );
-    key(&mut a, K::Char('a'));
-    a.event(Event::Paste("lab = user@host:2222".into()));
-    assert!(
-        matches!(key(&mut a,K::Enter),Action::Save(None,p) if p.endpoints==["ssh://user@host:2222"])
-    );
-    key(&mut a, K::Char('e'));
-    assert!(a.text.contains("studio"));
-    assert!(matches!(key(&mut a,K::Enter),Action::Save(Some(old),_) if old=="studio"));
-    key(&mut a, K::Char('x'));
-    assert!(matches!(key(&mut a,K::Char('y')),Action::Forget(s) if s=="studio"));
-    key(&mut a, K::Char('n'));
-    key(&mut a, K::Char('B'));
-    assert!(matches!(key(&mut a,K::Enter),Action::Send(h,Command::New(n)) if h=="studio"&&n=="B"));
-}
-
-#[test]
 fn browsing_reconnects_and_saved_forwards_are_read_only_until_selected() {
     use mpx::rex::{hosts::Profile, remote::Endpoint, workspace::Connect};
     let ssh = Endpoint::Ssh("ssh://me@lab".into());
@@ -111,66 +84,7 @@ fn browsing_reconnects_and_saved_forwards_are_read_only_until_selected() {
 }
 
 #[test]
-fn an_account_host_is_read_only_for_this_launch_and_never_shadows_device_hosts() {
-    use mpx::rex::{cli::Args, hosts::Profile, remote::Endpoint, workspace::Launch};
-    let args = Args::desktop(
-        [
-            "-NSDocumentRevisionsDebugMode",
-            "YES",
-            "-S",
-            "orion",
-            "--mpx-account-endpoint=ssh://dev@first",
-            "--mpx-account-endpoint=ssh://dev@second",
-            "--session=dev tools",
-            "--autostart=false",
-        ]
-        .map(String::from),
-    )
-    .unwrap();
-    let local = Endpoint::Local("local".into());
-    let mut launch = Launch::new(&args, local.clone(), None, true).unwrap();
-    let mut profiles = Profiles::default();
-    launch.use_account(&mut profiles, &args).unwrap();
-    assert_eq!(launch.session.as_deref(), Some("dev tools"));
-    assert!(!launch.autostart);
-    assert_eq!(launch.host, "Rex / orion");
-    assert_eq!(
-        launch.resolve(&profiles, &launch.host).unwrap().1,
-        [
-            Endpoint::Ssh("ssh://dev@first".into()),
-            Endpoint::Ssh("ssh://dev@second".into())
-        ]
-    );
-    assert_eq!(json!(profiles), json!({"hosts":[]}));
-    let mut app = App::new(&Default::default(), profiles, (90, 25)).unwrap();
-    app.index = app
-        .choices()
-        .iter()
-        .position(|c| c.peer == launch.host)
-        .unwrap();
-    let mut terminal = mpx::vt::VtScreen::live(90, 25);
-    for c in ['e', 'x'] {
-        key(&mut app, K::Char(c));
-        assert_eq!(app.mode, Mode::Picker);
-        terminal.feed(&app.frame().unwrap());
-        assert!(terminal.snapshot().contains("Only saved device hosts"));
-    }
-    let mut profiles = Profiles::default();
-    profiles
-        .put(None, Profile::from_fields("Orion", "device").unwrap())
-        .unwrap();
-    let mut launch = Launch::new(&args, local, None, true).unwrap();
-    launch.use_account(&mut profiles, &args).unwrap();
-    assert_eq!(
-        launch.resolve(&profiles, &launch.host).unwrap(),
-        ("Orion".into(), vec![Endpoint::Ssh("ssh://device".into())])
-    );
-    assert!(profiles.account.is_none());
-    assert!(Args::desktop(["--mpx-account-endpoint=ssh://--bad".to_owned()]).is_err());
-}
-
-#[test]
-fn both_clients_select_explicit_hosts_and_never_label_a_remote_override_as_local() {
+fn explicit_hosts_never_label_a_remote_override_as_local() {
     use mpx::rex::{cli::Args, hosts::Profile, remote::Endpoint, workspace::Launch};
     let local = Endpoint::Local("my-pipe".into());
     let mut profiles = Profiles::default();
@@ -180,7 +94,7 @@ fn both_clients_select_explicit_hosts_and_never_label_a_remote_override_as_local
             Profile::new("Builder", &["dev@build".into()], "").unwrap(),
         )
         .unwrap();
-    let args = Args::parse(&["tui".into(), "-s".into(), "work".into()]).unwrap();
+    let args = Args::parse(&["ls".into(), "-s".into(), "work".into()]).unwrap();
     let launch = Launch::new(&args, local.clone(), Some("builder"), false).unwrap();
     assert_eq!(
         launch.resolve(&profiles, &launch.host).unwrap(),
@@ -196,7 +110,7 @@ fn both_clients_select_explicit_hosts_and_never_label_a_remote_override_as_local
     assert!(!launch.autostart);
     assert_eq!(launch.session.as_deref(), Some("work"));
     let args = Args::parse(&[
-        "gui".into(),
+        "ls".into(),
         "--server=alice@server:2200".into(),
         "work".into(),
         "--autostart=true".into(),
@@ -218,11 +132,11 @@ fn both_clients_select_explicit_hosts_and_never_label_a_remote_override_as_local
 fn a_local_socket_override_is_used_by_default_and_yields_to_an_explicit_server() {
     use mpx::rex::{cli::Args, remote::Endpoint, workspace::Launch};
     let local = Endpoint::Local("/tmp/mpx/control".into());
-    let args = Args::parse(&["gui".into()]).unwrap();
+    let args = Args::parse(&["ls".into()]).unwrap();
     let override_path = Some("unix:///tmp/other");
     let launch = Launch::new(&args, local.clone(), override_path, true).unwrap();
     assert_eq!(launch.local, Endpoint::Local("/tmp/other".into()));
-    let args = Args::parse(&["tui".into(), "-S".into(), "Local".into()]).unwrap();
+    let args = Args::parse(&["ls".into(), "-S".into(), "Local".into()]).unwrap();
     assert_eq!(
         Launch::new(&args, local.clone(), override_path, true)
             .unwrap()

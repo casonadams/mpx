@@ -51,12 +51,6 @@ impl Local {
         !self.refused && self.returned.is_none() && self.decoder.idle()
     }
 
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(super) async fn lend_display(&mut self, socket: &UnixStream) -> io::Result<()> {
-        self.returned = Some(terminal::lend(socket, self.tty.get_ref()).await?);
-        Ok(())
-    }
-
     pub(super) async fn lend(
         &mut self,
         client: &mut crate::client::Client,

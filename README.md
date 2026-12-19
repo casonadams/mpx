@@ -5,7 +5,7 @@
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Documentation](https://img.shields.io/badge/docs-casonadams.github.io%2Fmpx-blue)](https://casonadams.github.io/mpx/)
 
-mpx is a Rust terminal multiplexer with tmux keys, a native [NSH](https://nsh.dev/) desktop app, and a server that speaks the Rex control and terminal protocols. Use the same sessions from the command line, a terminal, or a desktop window.
+mpx is a Rust terminal multiplexer with tmux keys, a server that speaks the Rex control and terminal protocols, and an optional server tray. Use the same sessions from the command line, a terminal, or Rex on another device.
 
 **Local by default.** The server listens on a private Unix socket or Windows named pipe. A remote connection uses SSH when you select a host. mpx has no telemetry.
 
@@ -23,44 +23,20 @@ mpx is a Rust terminal multiplexer with tmux keys, a native [NSH](https://nsh.de
 
 ## Shared workspaces
 
-![mpx on macOS with a session sidebar, Vim on the left and build output and Git status on the right](docs/desktop.png)
-
-Run `mise run desktop` or use the [Cargo build instructions](docs/REX.md#build-from-source) for the desktop and the optional `rex` command. From the checkout, use `./target/release/mpx` in the examples below. The regular CLI includes `mpx tui` and the server.
-
-For a single executable, run `mise run portable`, then `./desktop/target/release/mpx gui`. It also runs CLI, TUI and server commands. On a Mac, use [mpx.app](docs/DESKTOP.md#start-at-login) for the system login item.
+Run `mise run desktop` or use the [Cargo build instructions](docs/REX.md#build-from-source) to build the CLI, optional `rex` command, and tray.
 
 ```sh
-mpx                     # opens a terminal session on the same server used by Rex
-mpx server status       # shows the SSH address on macOS and Linux
-mpx server logs -n 10   # local server diagnostics
+mpx                        # open a terminal session
+mpx server status          # show the SSH address on macOS and Linux
+mpx server logs -n 10      # local server diagnostics
 mpx rex new dev --window Shell
-mpx block ls -s dev -w Shell -q  # full pane IDs for scripts
-mpx tui -s dev         # Ctrl-b d detaches
-mpx gui -s dev         # opens the same session in the native desktop app
+mpx block ls -s dev -w Shell -q
+mpx attach -t dev          # Ctrl-b d detaches
 ```
 
-On Mac, press `Cmd-K` to switch sessions, `Cmd-P` to jump to a tab or pane, and `Cmd-Shift-P` to run a command such as **Split below**. Use `Cmd-,` for [Settings](docs/DESKTOP.md#themes-and-panes). On Linux and Windows the [desktop shortcuts](docs/KEYBINDINGS.md#native-desktop) start with Ctrl-Shift. In `mpx tui`, use `Ctrl-Space` or Ctrl-b `:palette` to search sessions and commands together.
+On macOS and Linux, open `mpx`, press Ctrl-b `s`, then Ctrl-g to manage remote hosts. Add the full SSH address from `mpx server status` on the host and select its session. For Rex on iOS, enter that same address in **Add Remote Host**. See [SSH setup](docs/REX.md#connect-the-rex-mobile-app-over-ssh).
 
-- **Move between hosts.** Use `mpx hosts add build user@host`, then `mpx -S build ls`. Choose **Find sessions on all hosts** on the desktop or Ctrl-b `s` in the TUI. Searching saved hosts leaves their sessions unattached. Forgetting the active host returns you to host selection.
-- **Use a Rex host.** For a name saved through `rex hosts` or [declared in Lua](docs/CONFIG.md#declaring-hosts-for-rex-clients), run `mpx rex tui -S build` or `mpx rex gui -S build`. A device profile with the same name takes precedence. `rex` and `mpx rex` honor `REX_SERVER`. Plain `mpx tui` and `mpx gui` ignore it.
-- **Change the terminal font.** Open **Settings → Terminal → Change font** to search installed monospaced fonts, preview the family and size, then choose **Apply**. The app remembers your choice on this device. You can also set cursor shape and blink speed under **Terminal**. Use the [desktop shortcuts](docs/KEYBINDINGS.md#native-desktop) to adjust or reset the size.
-- **Customize colors.** Run [Change theme](docs/DESKTOP.md#choose-a-theme) and look for Nord, Gruvbox, Catppuccin, or the rest of the built-in walh-shell collection. Hover or use the arrows to preview in running panes. Press **Return** to apply or **Esc** to cancel. Add custom themes in `~/.config/mpx/themes/` or under **Settings → Themes**.
-- **Choose a shell or SSH agent.** On macOS and Linux, mpx can use the host account's login shell when `$SHELL` is unset. Use **Terminal** for [local startup overrides](docs/DESKTOP.md#local-terminals-and-ssh-agents) and **Remote Hosts** to choose an SSH agent socket.
-- **Adjust the workspace.** Click a terminal to focus it. On Mac, `Cmd-Return` splits along the longer edge and focuses the new pane so you can type a command and press Return immediately. `Cmd-Shift-Return` toggles zoom. Splits in the active tab balance automatically, including splits made from a phone. Dragged dividers keep their proportions. Use **Settings → Shortcuts** to assign keys for balancing panes or fitting the active terminal to this device.
-- **Move your work.** Right-click a pane to move it to a new or existing tab. Move a tab to another session or [its own window](docs/DESKTOP.md#work-in-two-windows) without restarting its programs. On Mac, `Cmd-Shift-N` opens another viewer and `Cmd-Y` offers Quick Look for visible links and local paths.
-- **Keep tabs at the top.** New workspaces show top tabs without a sidebar. Choose **Settings → Interface → Tab position** for a left or right sidebar with grouped hosts and sessions.
-- **Split evenly across devices.** Default splits in plain `mpx` and Rex balance rows and columns without changing manually sized dividers or needing a desktop app.
-- **Find active work.** Press `Cmd-.` on Mac or `Ctrl-Shift-.` on Linux and Windows to filter or jump to a reporting pane from the top-right Activity popover.
-- **Insert a file.** Choose **Insert File**, drop local files, or paste a clipboard image into a terminal. [Review the host and filenames](docs/DESKTOP.md#insert-files-from-this-device) before uploading. The quoted paths appear in the terminal and you decide when to press Return.
-- **Adjust the interface.** Choose [window materials and motion](docs/DESKTOP.md#window-materials-and-motion) in Settings. On Mac try Glass with a separate look for Quick Terminal.
-- **Open a quick terminal.** Choose [Quick Terminal](docs/DESKTOP.md#quick-terminal) in the tray. Under **Settings → Interface**, choose its host and set a global shortcut. Use **Browse** in the [path dialogs](docs/DESKTOP.md#browse-a-directory-on-the-connected-host) to pick files and directories on that host.
-- **Run in the background.** Open `mpx.app` (macOS) or the desktop launcher without arguments for the [server tray](docs/DESKTOP.md#manage-the-server). Start, stop or restart the shared server, copy its address, and enable **Start at Login** without opening a terminal window. Use `mpx` to work in the terminal or `mpx gui` to open the graphical workspace.
-- **Manage local tools.** Use [Settings → Server](docs/DESKTOP.md#manage-the-server) to check, stop or restart the local server and [Settings → Integrations](docs/REX.md#local-agents) to review setup for Claude Code, Codex, OpenCode or Pi.
-- **Connect a phone.** Open `mpx` on the macOS or Linux SSH host, then run `mpx server status` to get its address. Copy the **Local network** or **Tailscale** SSH address into **Add Remote Host** in Rex on iOS. Keep the socket path so you reach the same server. See [SSH setup](docs/REX.md#connect-the-rex-mobile-app-over-ssh).
-- **Work with panes.** Use Ctrl-b `%` or `"` to split, Ctrl-b Ctrl-Arrow to grow a pane, Ctrl-b `[` to search and copy, and Ctrl-b `d` to detach. See [shared workspace keys](docs/KEYBINDINGS.md#shared-workspace-controls) for moves, mouse selection, links and undo.
-- **Reconnect.** Retry within 60 seconds to reclaim your client and pane sizes. mpx never replays input after a disconnect. The processes keep running on the host.
-- **Answer a [server prompt](docs/KEYBINDINGS.md#questions-from-server-actions).** In a desktop picker, use ↑ and ↓ to move, Enter to submit the choice and Esc to cancel. Keyboard input then returns to the pane.
-- **Automate.** Address a pane by label or ID with `mpx send-key -s dev -b tests ctrl+c`. See the [command reference](docs/CLI.md), [server commands](docs/REX.md#server-and-command-line), [shared Lua actions and prompts](docs/CONFIG.md#rex-server-and-scripts) and [local agent setup](docs/REX.md#local-agents).
+Open `mpx.app` on macOS or `mpx-gui` on Linux and Windows for the [server tray](docs/DESKTOP.md). The tray starts, stops and restarts the local server, copies its address and offers Start at Login. Use plain `mpx` to attach to sessions.
 
 ---
 
@@ -130,7 +106,7 @@ Several terminals can attach to one session. `Prefix D` (`choose-client`) lists 
 
 The window is laid out for the clients the `window_size` option names: `latest` (the default) follows the most recently active client, `smallest` lays it out so every client sees all of it, `largest` for the biggest client, and `manual` uses `default_size`. `mpx resize-window -x 100 -y 30` gives a window a size of its own, which overrides that for the window until it is resized again. `mpx link-window` shows a window at a second index of the same session, and `mpx unlink-window` removes one index; the panes are shared. Linking a window of another session, and session groups (`new-session -t`), are refused: windows belong to one session.
 
-On macOS and Linux, `mpx attach` lets the daemon draw eligible full-width panes directly on your local terminal. `mpx tui` can do the same for one focused pane when it connects directly to a server running the same mpx executable. The daemon can also deliver plain, unbound keystrokes to the focused pane. Paste, shortcuts and mouse input stay with the TUI. Interactive overlays, side-by-side splits and remote sessions use client rendering. Set `MPX_DAEMON_RENDER=0` with either command to keep all input and drawing in the client.
+On macOS and Linux, `mpx attach` lets the daemon draw eligible full-width panes directly on your local terminal. The daemon can also deliver plain, unbound keystrokes to the focused pane. Paste, shortcuts and mouse input stay with the terminal client. Interactive overlays, side-by-side splits and remote sessions use client rendering. Set `MPX_DAEMON_RENDER=0` to keep all input and drawing in the client.
 
 ---
 
@@ -169,7 +145,7 @@ fallback = ["nvim", "-c", "silent! source Session.vim"]
 
 ## Documentation
 
-- [Desktop, TUI, SSH and Rex integration](docs/REX.md)
+- [Tray, SSH and Rex integration](docs/REX.md)
 - [Benchmarks and methodology](docs/BENCHMARKS.md) for typing, log rendering, startup, memory and PTY throughput
 - **[Architecture & Design](docs/ARCHITECTURE.md)**: Tokio async daemon, split tree, dual-buffer engine, and TUI.
 - **[CLI Reference & Automation](docs/CLI.md)**: tmux-style commands, waiting, process runs, what carries over from tmux and what does not, and `mpx import-tmux` to convert a `.tmux.conf`.

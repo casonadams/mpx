@@ -43,7 +43,7 @@ impl Page {
 
     fn description(self) -> &'static str {
         match self {
-            Self::Home => "Use tmux keys or the native desktop app to share mpx sessions over SSH.",
+            Self::Home => "Use tmux keys and share mpx sessions with Rex over SSH.",
             Self::Docs => {
                 "Installation, keyboard shortcuts, configuration, and CLI reference for mpx."
             }
@@ -94,9 +94,9 @@ fn home() -> String {
     format!(
         r##"
     <section>
-      <p class="eyebrow">RUST / NATIVE SHELL / SSH</p>
-      <h1>One workspace for your terminal and desktop.</h1>
-      <p class="lede">Use tmux keys in the terminal or open the same panes in the native NSH app. Keep jobs running on your machine and reach remote workspaces over SSH.</p>
+      <p class="eyebrow">RUST / TERMINAL / SSH</p>
+      <h1>One workspace for your terminal and Rex.</h1>
+      <p class="lede">Use tmux keys in the terminal, keep jobs running on your machine, and reach the same sessions from Rex over SSH.</p>
       <div class="actions">
         <a class="button primary" href="#install">Install mpx</a>
         <a class="button" href="{SOURCE}/REX.md">Connect with Rex</a>
@@ -108,37 +108,27 @@ fn home() -> String {
       <div class="cards">
         <article class="card">
           <h3>Terminal</h3>
-          <p>Press <kbd>Ctrl-b</kbd> then <kbd>%</kbd> to split the pane. Default splits balance rows and columns without moving manually sized dividers. Use <kbd>Ctrl-Space</kbd> or <code>:palette</code> in <code>mpx tui</code> to search by session, window or command.</p>
-          <a href="{SOURCE}/KEYBINDINGS.md#shared-workspace-controls">Learn the keys</a>
+          <p>Press <kbd>Ctrl-b</kbd> then <kbd>%</kbd> to split a pane. Use <kbd>Ctrl-Space</kbd> or <code>:palette</code> to search sessions and commands.</p>
+          <a href="{SOURCE}/KEYBINDINGS.md">Learn the keys</a>
         </article>
         <article class="card">
-          <h3>Desktop</h3>
-          <p>Click a pane to focus it. On Mac, <kbd>Cmd-Return</kbd> splits the pane and puts the cursor in the new terminal. <kbd>Cmd-K</kbd> switches sessions, <kbd>Cmd-P</kbd> jumps to a tab or pane and <kbd>Cmd-Shift-P</kbd> opens the command palette. Use <kbd>Ctrl-Shift-P</kbd> on Linux and Windows. Open <a href="{SOURCE}/DESKTOP.md#work-in-two-windows">another window</a> with <kbd>Cmd-Shift-N</kbd> on Mac or preview a link with <kbd>Cmd-Y</kbd>.</p>
-          <p>Use <kbd>Cmd-.</kbd> on Mac or <kbd>Ctrl-Shift-.</kbd> on Linux and Windows to filter reports in the Activity popover without resizing your terminals. On macOS and Linux, mpx can use the host account's login shell even when <code>$SHELL</code> is unset.</p>
-          <p>Tabs open at the top by default. Choose a left or right sidebar in Settings to browse grouped sessions. Run <a href="{SOURCE}/DESKTOP.md#choose-a-theme">Change theme</a> to preview the built-in walh-shell palettes or your own themes in open panes. Press <kbd>Return</kbd> to save or <kbd>Esc</kbd> to cancel.</p>
-          <p>Use <a href="{SOURCE}/DESKTOP.md#themes-and-panes">Settings</a> to assign shortcuts for panes and tabs, choose fonts and cursor timing, <a href="{SOURCE}/DESKTOP.md#edit-a-theme">edit or import themes</a>, <a href="{SOURCE}/DESKTOP.md#window-materials-and-motion">adjust motion and Mac window materials</a>, <a href="{SOURCE}/DESKTOP.md#manage-the-server">manage the local server</a> and <a href="{SOURCE}/REX.md#local-agents">review coding agent setup</a>. On macOS and Linux you can also <a href="{SOURCE}/DESKTOP.md#local-terminals-and-ssh-agents">set the local shell and SSH agent</a>. Move a pane to a new tab or <a href="{SOURCE}/DESKTOP.md#insert-files-from-this-device">drop files or paste a clipboard image</a> to review an upload. Splits balance across devices and respect dividers you drag. Use the <a href="{SOURCE}/DESKTOP.md#start-at-login">tray</a> to manage startup or open a <a href="{SOURCE}/DESKTOP.md#quick-terminal">Quick Terminal</a> on a saved host. Mac users can opt in to <a href="{SOURCE}/DESKTOP.md#background-alerts">local notifications</a> for jobs that need attention.</p>
-          <a href="{SOURCE}/REX.md#build-from-source">Build the desktop app</a> · <a href="{SOURCE}/KEYBINDINGS.md#native-desktop">Shortcuts</a> · <a href="{SOURCE}/desktop.png">Preview</a>
+          <h3>Server tray</h3>
+          <p>Start, stop and restart the local server, copy its address, or enable Start at Login from the tray.</p>
+          <a href="{SOURCE}/DESKTOP.md">Manage the server</a>
         </article>
         <article class="card">
-          <h3>SSH</h3>
-          <p>On macOS and Linux, plain <code>mpx</code> can open another mpx host without leaving the native terminal interface. Press <kbd>Ctrl-b</kbd>, <kbd>s</kbd>, then <kbd>Ctrl-g</kbd>. Press <kbd>a</kbd> and paste a full SSH address from <code>mpx server status</code> on the host. No remote <code>rex</code> binary is needed.</p>
-          <p>Plain <code>mpx</code> starts or reuses the same server as Rex. Use <code>mpx kill-session</code> to end one session or <code>mpx server stop</code> to stop the server and its sessions. For Rex on iOS, run <code>mpx server status</code> on the host and copy a <strong>Local network</strong> or <strong>Tailscale</strong> SSH address into <strong>Add Remote Host</strong>. Keep the socket path; the same-device Unix socket does not work on a phone.</p>
-          <a href="{SOURCE}/REX.md#connect-the-rex-mobile-app-over-ssh">Set up Rex mobile and check compatibility</a>
+          <h3>SSH and Rex</h3>
+          <p>On macOS and Linux, open <code>mpx</code>, press <kbd>Ctrl-b</kbd>, <kbd>s</kbd>, then <kbd>Ctrl-g</kbd>, and add the full SSH address from <code>mpx server status</code> on the host. Use the same address in Rex on iOS.</p>
+          <a href="{SOURCE}/REX.md#connect-the-rex-mobile-app-over-ssh">Set up Rex mobile</a>
         </article>
       </div>
     </section>
     <section id="install" class="section card">
       <h2>Install mpx</h2>
-      <p>Install the CLI on macOS or Linux with Homebrew. Choose the server archive for an SSH host that needs the <code>rex</code> command. The workspace archive adds a server tray with Start at Login: open <code>mpx.app</code> on Mac or <code>mpx-gui</code> on Linux and Windows. Use <code>mpx gui</code> to open the graphical workspace. The portable archive combines the CLI, server and graphical workspace in one executable. Both desktop builds require GTK 4.14+ on Linux.</p>
-      <pre class="quick-install"><code>brew install casonadams/tap/mpx</code></pre>
-      <p>With the workspace build, create a session and open it in the terminal. Press <kbd>Ctrl-b</kbd> then <kbd>d</kbd> to detach before running the last command.</p>
-      <pre class="quick-install"><code>mpx rex new dev --window Shell
-mpx block ls -s dev -w Shell -q
-mpx tui -s dev
-mpx gui -s dev</code></pre>
-      <p>Search saved hosts without joining sessions. Open a Rex account host with <code>mpx rex tui -S build</code> or <code>mpx rex gui -S build</code>. Both honor <code>REX_SERVER</code> when you omit <code>-S</code>.</p>
-      <p>For one focused local pane, <code>mpx tui</code> can let the same mpx binary on macOS or Linux handle drawing and plain typing in the server. Use <code>MPX_DAEMON_RENDER=0</code> to keep both in the client. See <a href="{SOURCE}/BENCHMARKS.md">measurements against tmux</a>.</p>
-      <p>Use <code>mpx send-key -s dev -b BLOCK ctrl+l</code> to send a shortcut to one pane. Replace <code>BLOCK</code> with an ID from the listing. See <a href="{SOURCE}/REX.md#terminal-settings-and-events">key names and modifiers</a>.</p>
+      <p>Install the CLI on macOS or Linux with Homebrew. The workspace archive adds the server tray: open <code>mpx.app</code> on Mac or <code>mpx-gui</code> on Linux and Windows. The tray requires GTK 4.14+ on Linux.</p>
+      <pre class="quick-install"><code>brew install casonadams/tap/mpx
+mpx</code></pre>
+      <p>Press <kbd>Ctrl-b</kbd> then <kbd>d</kbd> to detach. Choose the server archive for an SSH host that needs the optional <code>rex</code> command.</p>
       <div class="actions">
         <a class="button primary" href="{SOURCE}/INSTALL.md">Installation guide</a>
         <a class="button" href="{GITHUB}/releases/latest">Download a release</a>
@@ -164,9 +154,9 @@ fn docs() -> String {
         ),
         (
             "rex",
-            "Desktop, TUI and SSH",
+            "Tray, terminal and SSH",
             "REX.md",
-            "Build the Native Shell app, connect Rex over SSH, manage hosts, follow pane events and set up agent guides.",
+            "Build the tray, connect Rex over SSH, manage hosts, follow pane events and set up agent guides.",
         ),
         (
             "shortcuts",

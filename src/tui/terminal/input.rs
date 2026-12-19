@@ -88,19 +88,6 @@ impl TerminalInput {
         self.held.is_none() && matches!(&self.source, Source::Local(reader) if reader.available())
     }
 
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(crate) async fn lend_display(
-        &mut self,
-        socket: &tokio::net::UnixStream,
-    ) -> std::io::Result<()> {
-        match &mut self.source {
-            Source::Local(reader) if reader.available() && self.held.is_none() => {
-                reader.lend_display(socket).await
-            }
-            _ => Err(std::io::ErrorKind::NotConnected.into()),
-        }
-    }
-
     #[cfg(unix)]
     pub(in crate::tui) async fn lend(
         &mut self,

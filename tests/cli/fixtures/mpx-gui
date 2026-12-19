@@ -1,3 +1,0 @@
-#!/bin/sh
-[ "$#" -eq 6 ] && [ "$1" = "gui" ] && [ "$3" = "remote" ] && [ "$5" = 'work $HOME' ] && [ "$6" = '--autostart=false' ] && exit 23
-exit 1

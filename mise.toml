@@ -13,16 +13,12 @@ description = "Package and serve the website at http://127.0.0.1:4173/mpx/"
 depends = ["www"]
 run = "python3 -m http.server 4173 --bind 127.0.0.1 --directory target/pages"
 
-[tasks.gui]
-description = "Build and launch the NSH desktop app"
-run = "cargo run --locked --manifest-path desktop/Cargo.toml --"
-
-[tasks.portable]
-description = "Build the combined CLI and desktop in desktop/target/release/mpx"
-run = "cargo build --locked --release --manifest-path desktop/Cargo.toml --features portable --bin mpx"
+[tasks.tray]
+description = "Build and launch the server tray"
+run = "cargo run --locked --manifest-path desktop/Cargo.toml --bin mpx-gui --"
 
 [tasks.desktop]
-description = "Build mpx, rex and the native NSH desktop together in target/release"
+description = "Build mpx, rex and the server tray together in target/release"
 run = [
   "cargo build --locked --release --features rex-cli --bins",
   "cargo build --locked --release --manifest-path desktop/Cargo.toml --target-dir target",

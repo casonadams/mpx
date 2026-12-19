@@ -1,40 +1,5 @@
 use super::*;
 
-#[test]
-fn embedded_desktop_obeys_the_same_route_and_rejects_incomplete_targets() {
-    use mpx::cli::main_entry_with_gui;
-    use rex::{remote::Endpoint, workspace::Launch};
-    let argv = [
-        "mpx",
-        "-S",
-        "studio",
-        "gui",
-        "work $HOME",
-        "--autostart=false",
-    ];
-    let code = main_entry_with_gui(argv.map(String::from).to_vec(), |args| {
-        let launch = Launch::new(
-            &args,
-            Endpoint::Local("local".into()),
-            Some("fallback"),
-            true,
-        )?;
-        assert_eq!(launch.host, "studio");
-        assert_eq!(launch.session.as_deref(), Some("work $HOME"));
-        assert!(!launch.autostart);
-        Ok(23)
-    });
-    assert_eq!(code, 23);
-
-    let argv = ["mpx", "gui", "--autostart=false", "-S"];
-    assert_eq!(
-        main_entry_with_gui(argv.map(String::from).to_vec(), |_| panic!(
-            "invalid GUI target"
-        )),
-        2
-    );
-}
-
 #[tokio::test]
 async fn rex_hosts_and_the_account_server_api_share_a_single_directory() {
     timeout(LIMIT, async {
@@ -158,41 +123,19 @@ async fn inherited_rex_target_applies_only_to_rex_commands_and_yields_to_explici
 }
 
 #[tokio::test]
-async fn an_explicit_rex_tui_target_uses_the_account_directory_without_importing_the_host() {
+async fn an_explicit_rex_target_uses_the_account_directory_without_importing_the_host() {
     timeout(LIMIT, async {
         let home = Fixture::home().await;
         let peer = Fixture::start().await;
         let absent = format!("unix://{}/missing", home.dir.path().display());
         home.run(&["hosts", "add", "Build", &absent, &peer.ep], 0)
             .await;
-        peer.json(&[
-            "new",
-            "remote",
-            "--shell=none",
-            "--json",
-            "--",
-            "/bin/sh",
-            "-c",
-            "stty raw -echo; printf READY; exec cat",
-        ])
-        .await;
-        let args = [
-            "rex",
-            "tui",
-            "-S",
-            "build",
-            "-s",
-            "remote",
-            "--autostart=false",
-        ]
-        .map(String::from)
-        .to_vec();
-        crate::cli::attach::drive(home.dir.path(), args).await;
-        assert!(
-            peer.run(&["capture", "-s", "remote", "--trim"], 0)
-                .await
-                .contains("READY-key-paste")
-        );
+        let remote = peer.create_session().await;
+        let mut command = isolated_cli(home.dir.path());
+        command.args(["rex", "-S", "build", "ls", "--json", "--autostart=false"]);
+        let output = checked_output(command, 0).await;
+        let listing: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(listing["sessions"][0]["session_id"], remote["session_id"]);
         assert!(!home.dir.path().join("missing").exists());
         assert!(!home.dir.path().join("mpx/peers/hosts.json").exists());
         peer.close().await;
@@ -200,20 +143,6 @@ async fn an_explicit_rex_tui_target_uses_the_account_directory_without_importing
     })
     .await
     .unwrap();
-}
-
-#[tokio::test]
-async fn desktop_launcher_preserves_target_boundaries_and_exit_status() {
-    use rex::cli::{Args, desktop};
-    let dir = tempfile::tempdir().unwrap();
-    let native = dir.path().join("mpx-gui");
-    let cli = dir.path().join("mpx");
-    crate::cli::fixture::link_tool("mpx-gui", &native);
-    let args =
-        Args::parse(&["gui", "-Sremote", "work $HOME", "--autostart=false"].map(String::from))
-            .unwrap();
-    let result = tokio::task::spawn_blocking(move || desktop(&args, &cli));
-    assert_eq!(timeout(LIMIT, result).await.unwrap().unwrap().unwrap(), 23);
 }
 
 #[tokio::test]

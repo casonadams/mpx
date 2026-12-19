@@ -1,13 +1,8 @@
-use mpx::config::Config;
-use mpx::keys::{Event, KeyCode as K, KeyEvent, KeyModifiers as M};
-use mpx::rex::{
-    hosts::Profiles,
-    tui::{Action, App, Mode, Phase, region},
-    workspace::{Board, Command, Divider, Identity, Item, Pane, split, window},
-};
+use mpx::keys::{KeyCode as K, KeyEvent, KeyModifiers as M};
+use mpx::rex::workspace::{Board, Command, Divider, Identity, Item, Pane, split, window};
 use serde_json::{Value, json};
 
-fn reply() -> Value {
+pub(super) fn reply() -> Value {
     json!({"client_id":"client:A","server_status":{"instance_id":"one","host_id":"studio"},
     "attach_all":{"sessions":[{"label":"dev","session_id":"session:A"}]},
     "selected_session":{"view":{"session_id":"session:A","active_window_id":"window:A","label":"dev","revision":9,
@@ -20,7 +15,6 @@ fn reply() -> Value {
 }
 
 mod activity;
-mod copy;
 mod hosts;
 mod input;
 mod layout;
@@ -28,22 +22,3 @@ mod links;
 mod panes;
 mod upload;
 mod viewport;
-
-pub(super) fn app() -> App {
-    let profiles =
-        Profiles::parse(br#"{"hosts":[{"label":"studio","endpoints":["edi"]}]}"#).unwrap();
-    let mut a = App::new(&Config::default(), profiles, (100, 24)).unwrap();
-    let b = Board::bootstrap(&reply(), None).unwrap();
-    assert!(a.view("Local", b.clone(), true));
-    assert!(!a.view("studio", b, false));
-    a
-}
-
-pub(super) fn key(a: &mut App, code: K) -> Action {
-    a.event(Event::Key(KeyEvent::new(code, M::NONE)))
-}
-
-pub(super) fn prefix(a: &mut App, c: char) -> Action {
-    a.event(Event::Key(KeyEvent::new(K::Char('b'), M::CONTROL)));
-    key(a, K::Char(c))
-}

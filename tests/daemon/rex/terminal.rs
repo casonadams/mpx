@@ -249,53 +249,6 @@ async fn focus_mouse_and_paste_are_ordered_and_respect_the_selected_modes() {
 }
 
 #[tokio::test]
-async fn shared_tui_drains_two_panes_and_keeps_the_last_line_after_a_burst() {
-    use mpx::rex::{hosts::Profiles, tui::Console, workspace::Launch};
-    timeout(LIMIT, async {
-        let dir = temp();
-        let server = Server::start(dir.path(), false).await;
-        let mut client = server.control().await;
-        let (sid, _, input) = create(&mut client).await;
-        client.call("session.attach", json!({"session_id":sid})).await.unwrap();
-        let mut log = cat();
-        log["block"]["options"]["command"] = json!([
-            "/bin/sh", "-c",
-            "stty -echo; echo ready; read start; i=0; while [ $i -lt 2500 ]; do printf 'entry %s\\n' \"$i\"; i=$((i+1)); done; echo log-done; exec /bin/cat"
-        ]);
-        let split = client.call("session.new_split",json!({
-            "session_id":sid,"focus":false,"anchor_id":input,
-            "direction":"horizontal","side":"after","layout":log
-        })).await.unwrap();
-        let log = split["block_ids"][0].as_str().unwrap();
-        let mut console = Console::launch(
-            &Default::default(), Profiles::default(),
-            Launch {host:"Local".into(),local:server.endpoint.clone(),session:Some(sid.clone()),autostart:false},
-            dir.path().join("peers"), (98,24)
-        ).unwrap();
-        let shows = |console:&Console,id:&str,text:&str| {
-            console.app.screen(id).is_some_and(|(s,_)| s.snapshot().contains(text))
-        };
-        while !shows(&console,log,"ready") {
-            console.next().await.unwrap();
-        }
-        term(&mut client,&sid,log,"write",json!({"data":"start\r"})).await;
-        console.input(mpx::keys::Event::Paste("interactive".into())).unwrap();
-        while !shows(&console,log,"log-done") || !shows(&console,&input,"interactive") {
-            console.next().await.unwrap();
-        }
-        assert!(shows(&console,log,"entry 2499"));
-        assert!(!shows(&console,log,"interactive"));
-        let mut display = mpx::vt::VtScreen::live(98,24);
-        display.feed(&console.app.frame().unwrap());
-        assert!(display.snapshot().contains("interactive"));
-        assert!(display.snapshot().contains("log-done"));
-        drop(console);
-        client.close().await;
-        server.finish().await;
-    }).await.unwrap();
-}
-
-#[tokio::test]
 async fn workspace_loads_an_inactive_tabs_status_on_attach_and_follows_live_changes() {
     use mpx::rex::workspace::{Connect, Progress, Update};
 

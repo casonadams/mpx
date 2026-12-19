@@ -1,58 +1,35 @@
-# Use mpx from a desktop, terminal or Rex client
+# Use mpx from a terminal or Rex client
 
-Plain `mpx` attaches directly to a local session with tmux bindings and starts or reuses the shared server. Other devices can open the same session without a second shell or a desktop app. In the Rex API, a tab is a **window** and a pane is a **block**. Use `mpx gui` for the desktop or `mpx rex` for scripts that use Rex command names.
+Plain `mpx` attaches to a local session with tmux bindings and starts or reuses the shared server. Other devices can open the same session. In the Rex API, a tab is a **window** and a pane is a **block**. Use `mpx rex` for scripts that use Rex command names.
 
 ## Build from source
 
-Use Rust 1.95 or later for the CLI and server. The desktop and its benchmarks require Rust 1.97 or later. The [NSH](https://nsh.dev/) desktop is a separate Cargo project so the server and terminal client can be installed on a headless machine. The app uses AppKit on macOS, GTK 4.14+ on Linux (install `libgtk-4-dev` on Ubuntu 24.04), and the native Windows backend.
+Use Rust 1.95 or later for the CLI and server and Rust 1.97 or later for the tray. The tray is a separate Cargo project so the server and terminal client can be installed on a headless machine. It uses AppKit on macOS, GTK 4.14+ on Linux (install `libgtk-4-dev` on Ubuntu 24.04), and the native Windows backend.
 
-Run `mise run desktop` from the repository root, or use these commands directly.
+Run `mise run desktop` from the repository root, or use these commands:
 
 ```sh
 cargo build --locked --release --features rex-cli --bins
 cargo build --locked --release --manifest-path desktop/Cargo.toml --target-dir target
 ```
 
-For prebuilt executables, choose the [server or workspace archive](INSTALL.md#native-desktop-and-ssh-server). The server archive contains both command-line programs for a macOS or Linux SSH host. The workspace archive adds the desktop app.
-
-`mpx rex version --json` and the server's `server.version` API include the Git commit, build time in UTC and dirty flag when available. Local builds can set `MPX_BUILD_COMMIT`, `MPX_BUILD_EPOCH` (Unix seconds) and `MPX_BUILD_DIRTY` (`true` or `false`) at compile time.
-
-The first command builds `target/release/mpx` and `target/release/rex`. Omit `--features rex-cli` for just mpx. The second puts `mpx-gui` in the same directory so `mpx gui` can find it. On Windows add `.exe`. Keep `mpx-gui` beside `mpx` or on `PATH`. To try the build without replacing any installed commands, run the following in the checkout on Unix.
+The first command builds `target/release/mpx` and `target/release/rex`. Omit `--features rex-cli` for just mpx. The second builds the tray `mpx-gui` in the same directory. On Windows add `.exe`. For prebuilt executables, choose the [server or workspace archive](INSTALL.md#native-desktop-and-ssh-server).
 
 ```sh
 ./target/release/mpx server start --json
 ./target/release/mpx rex new dev --window Shell
-./target/release/mpx tui -s dev
-# Press Ctrl-b d to detach, then open the same session on the desktop.
-./target/release/mpx gui -s dev
+./target/release/mpx attach -t dev
+# Press Ctrl-b d to detach.
 ```
 
-For a standalone macOS app, run `python3 desktop/package-macos.py target/release/mpx-gui` after the build above. Open `target/desktop/mpx.app` to start the desktop. This ad hoc signed bundle starts server subprocesses without opening a window. It can start a local server even when the CLI is absent. The package icon is the project's `www/favicon.svg` compiled with `resvg --width 1024 www/favicon.svg desktop/icon.png`.
-
-Run `cargo test --locked --manifest-path desktop/Cargo.toml --tests` to exercise the NSH app without opening a window. The tests use temporary profile stores. For a check with a real window, open a session, split it and choose **Smaller text** or **Larger text** in the palette. The size reported by `stty size` should follow the window and font when the desktop owns the pane. The same session should still be available after you close the app.
-
-The [desktop preview](desktop.png) shows Vim, a build and Git status in three panes.
-
-The desktop and terminal clients share the workspace model, connections, server keymap and VT screen. The desktop has its own shortcuts, session picker and command palette. NSH draws native windows and terminal widgets. The TUI uses mpx's [incremental renderer](BENCHMARKS.md#why-the-terminal-has-its-own-renderer).
-
-For one executable, run `mise run portable` or `cargo build --locked --release --manifest-path desktop/Cargo.toml --features portable --bin mpx`. Run `./desktop/target/release/mpx gui` to open it. Keep the default CLI for headless hosts. See [desktop controls and Rex feature coverage](DESKTOP.md) for system startup, colors, keyboard repeat and split behavior.
-
-On macOS and Linux, `mpx tui` lets a local server draw a single focused pane and handle unbound printable ASCII keys when both processes run the same mpx executable. The TUI takes over for shortcuts, paste and overlays. Other viewers keep working through their own terminal streams. Desktop and SSH connections always use the regular protocol. To keep drawing and input entirely in your TUI, run `MPX_DAEMON_RENDER=0 mpx tui -s dev`.
-
-Press `Ctrl-Space` in `mpx tui`, `Cmd-Shift-P` in the macOS app, or `Ctrl-Shift-P` on Linux and Windows. On Mac, `Cmd-K` changes hosts or sessions and `Cmd-P` opens **Go to Anything** for tabs, panes and sessions. Type **Rename pane** or **Split below** and press Enter. If your terminal captures Ctrl-Space, use Ctrl-b `:palette`. See [keys and mouse controls](KEYBINDINGS.md#shared-workspace-controls).
-
-## Change the desktop terminal font
-
-Open **Settings → Terminal → Change font**, click **Terminal font** in the sidebar, or choose **Change terminal font** from the palette. Search installed monospaced families and click one or use ↑ and ↓. Check the preview, adjust the size from 9 to 32 pt, then press Enter or **Apply**. Esc cancels the preview. **Reset** followed by **Apply** restores system monospace at 14 pt.
-
-The font applies to every terminal pane in this window, including SSH panes. The desktop saves the family, size and any **Fallback fonts** in [desktop preferences](CONFIG.md#desktop-preferences) for the next launch. **Smaller text**, **Larger text** and the [size shortcuts](KEYBINDINGS.md#native-desktop) also save the size. Other devices keep their own fonts.
+For a macOS app bundle, run `python3 desktop/package-macos.py target/release/mpx-gui`. Open `target/desktop/mpx.app` for the [server tray](DESKTOP.md). `mpx rex version --json` and the server's `server.version` API include the Git commit, build time in UTC and dirty flag when available. Local builds can set `MPX_BUILD_COMMIT`, `MPX_BUILD_EPOCH` (Unix seconds) and `MPX_BUILD_DIRTY` (`true` or `false`) at compile time.
 
 ## Connect the Rex mobile app over SSH
 
 Starting the mpx server creates a private socket on the host. To reach it from iOS, add an SSH host in Rex. The phone needs a route to the host and an SSH login for the account running mpx. Anyone with that access can run commands and read session output. No separate mpx network port or pairing service is needed.
 
 1. On macOS or Linux, [install or build mpx](INSTALL.md#native-desktop-and-ssh-server). Check SSH access for the account. On a Mac, see [Remote Login](https://support.apple.com/guide/mac-help/allow-a-remote-computer-to-access-your-mac-mchlp1066/mac). In [Rex settings on iOS](https://www.superlogical.com/rex/docs/reference/ios-settings), generate or import a key and authorize its **public** key on the host.
-2. Open the local workspace in `mpx gui` and choose **Connect phone**, or run `mpx server start` (or `mpx server status` for a running server). Copy **Local network (SSH)** for the same network or a **Tailscale** SSH address if both devices use Tailscale. Tailscale addresses are shown when the local Tailscale CLI reports them. **This device only** is the Unix socket, not a phone address. The desktop also accepts a custom login, host and port. For a custom socket, use the same selector, for example `mpx -S unix:///tmp/example/control server status`.
+2. Run `mpx server start` (or `mpx server status` for a running server). Copy **Local network (SSH)** for the same network or a **Tailscale** SSH address if both devices use Tailscale. Tailscale addresses are shown when the local Tailscale CLI reports them. **This device only** is the Unix socket, not a phone address. For a custom socket, use the same selector, for example `mpx -S unix:///tmp/example/control server status`.
 3. In Rex on the phone, choose [**Add Remote Host**](https://www.superlogical.com/rex/docs/reference/ios-actions). Use the **full** address, for example `ssh://alice@studio.local/tmp/mpx-501/rex/control`. Replace the hostname with a reachable name or IP address if needed. For a different SSH port, use `alice@host:2222` before the path. Keep the path from your own server.
 4. Verify the SSH host key fingerprint before trusting the host. Keep the server running, select a session and [check the live session](#check-the-live-session).
 
@@ -88,7 +65,7 @@ With a full socket address on macOS or Linux, mpx uses OpenSSH Unix-socket forwa
 
 ### Check the live session
 
-Open a test pane in `mpx tui` or `mpx gui` and choose that same session and pane on the phone. In the pane, run this one-minute check. It prints the process ID, a counter and the current terminal size in rows and columns.
+Open a test pane in plain `mpx` and choose that same session and pane on the phone. In the pane, run this one-minute check. It prints the process ID, a counter and the current terminal size in rows and columns.
 
 ```sh
 sh -c '
@@ -103,8 +80,8 @@ sh -c '
 ```
 
 - Give the phone control of the pane. Rotate the screen and toggle the keyboard. The size should follow the phone, and both clients should show the same counter.
-- Background the app or change networks for several seconds. The counter should keep advancing on the desktop. After reconnecting, check the process ID and current count, then scroll back to earlier lines.
-- Press Ctrl-C on the phone. At the shell prompt, paste `printf '%s\n' 'café 東京'` and press Enter once. Check for one result line on each screen. Close the phone app and confirm the desktop shell still responds.
+- Background the app or change networks for several seconds. The counter should keep advancing in the terminal. After reconnecting, check the process ID and current count, then scroll back to earlier lines.
+- Press Ctrl-C on the phone. At the shell prompt, paste `printf '%s\n' 'café 東京'` and press Enter once. Check for one result line on each screen. Close the phone app and confirm the terminal shell still responds.
 
 If the session is missing, [check the login and socket](#if-the-phone-cannot-find-the-session). If the size stays fixed, check the pane owner with `mpx block call -s SESSION -b BLOCK size` on the host.
 
@@ -117,8 +94,6 @@ mpx hosts add build alice@build.example.org
 mpx hosts list --json
 mpx hosts check build
 mpx -S build ls --json
-mpx tui -S build -s dev
-mpx gui -S build -s dev
 mpx hosts edit build --endpoint ssh://alice@build.example.org:2222
 mpx hosts remove build
 ```
@@ -131,36 +106,7 @@ Use [Lua host declarations](CONFIG.md#declaring-hosts-for-rex-clients) to share 
 
 When a Rex command targets a name such as `rex -S build ls`, an explicit address or a device profile takes precedence. The CLI consults the account directory only if no device profile has that name. A failed connection to a device profile never redirects to a different host in the account directory.
 
-To use the same lookup in either mpx interface, launch it with Rex syntax. For example, if the local account directory includes `build`, choose one of the following commands.
-
-```sh
-mpx rex tui -S build -s dev
-mpx rex gui -S build -s dev
-```
-
-The workspace build's `rex tui` and `rex gui` commands work the same way. When the name comes from the account directory, only that entry appears alongside device profiles, labeled **Rex / build**. The entry is read-only for this launch. Reconnecting uses the same addresses. Manage it through `rex hosts` or the Lua file that declared it, then relaunch to see changes. Plain `mpx tui` and `mpx gui` use device profiles and direct addresses. Use `mpx hosts add` to keep a destination in both pickers.
-
-Both clients search saved hosts on demand, up to four at once. They read session lists without starting servers, attaching to sessions or requesting terminal streams. An explicit connection can proceed even while all four checks are waiting. Editing or forgetting the active host leaves the client at host selection. The sessions keep running.
-
-On the desktop open **Change session → All hosts**, or choose **Find sessions on all hosts** from the command palette. The active host appears first. Type words from the host and session names to narrow the first 100 matches. Enter connects to the highlighted result. Esc cancels the remaining checks. A renamed session keeps its ID. If the server or session was replaced, search again and select the new result.
-
-In the TUI use Ctrl-b `s` to search. Hosts marked **available** have answered the read-only check. Press Enter on a session to attach, or `n` to create one on that host. The connection verifies the host and server instance again before selecting or creating a session. Esc closes the picker and cancels unfinished checks.
-
-If an initial connection fails, retrying keeps the host and session you named with `-S` and `-s`. After the first successful attachment, reconnect follows that session’s ID even if someone renames it. To choose a different session, use the session picker. On the desktop, **Cancel connection** in the status bar stops a pending host switch and returns focus to the current pane.
-
-When an attached client loses its connection, the mpx server keeps its ID, session subscriptions, requested sizes, themes and script for 60 seconds. Retry within that minute to resume. Another device can take over while the client is offline. A returning owner regains its panes unless ownership has changed in the meantime. Check what ran before resending a command whose response was lost. A normal detach ends the client immediately and leaves its shells running.
-
-In the TUI press `r` after a disconnect. If only the terminal stream closes, the status line shows **Waiting for terminal**. Use Ctrl-b `r` to reconnect. The client discards keys and pasted text sent to the stopped pane until a fresh snapshot restores its terminal modes. On the desktop use **Reconnect** in the affected pane.
-
-When both ends run mpx, up to eight small writes and size reports can be in flight at once. The server processes them in order. Large pastes and layout changes wait for outstanding replies. The clients keep only the request IDs, expected lengths and deadlines for these receipts. They never resend unconfirmed input. With a Rex server, clients wait for each reply before sending the next request.
-
-mpx first invokes `rex` on the SSH login’s `PATH`. If the shell reports that the executable is missing and exits with status 127, mpx tries `~/.local/bin/rex` once. It remembers that choice for the current workspace. Neither attempt sends a session request until the transport is ready.
-
-mpx invokes OpenSSH with public-key authentication, batch mode and strict host key checking. Set up your key or local agent and verify the host in OpenSSH first. Agent, X11 and port forwarding are disabled for the mpx connection. Keep keys, jump hosts and SSH aliases in your SSH configuration. Use `ssh://alice@host:2222` for a nonstandard port. mpx rejects SSH addresses with an embedded password before saving a profile or starting SSH.
-
-On Unix the TUI and desktop share a single [OpenSSH connection](https://man.openbsd.org/ssh_config#ControlMaster) between a workspace and its visible panes when possible. Each attachment uses a fresh, private socket in the temporary directory. If the host restricts channels or the socket path is unsuitable, a pane can use a separate login. Plain local mpx never starts SSH.
-
-Unix apps that launch `rex __internal ssh-tunnel ssh://alice@build.example.org --no-prompt` get one JSON line on stdout with the private Unix socket path. The helper uses the same SSH policy as mpx and never prompts for credentials. The parent must keep stdin open. Closing stdin removes the socket and ends all connections made through it.
+For an interactive terminal on another mpx host, open plain `mpx`, press Ctrl-b `s`, then Ctrl-g, and add the full SSH address from `mpx server status` on that host. Select the host and session. This uses OpenSSH Unix-socket forwarding; the remote server must already be running and the SSH account must permit forwarding.
 
 ## Linux socket activation
 
@@ -209,7 +155,7 @@ The status includes every listener and marks the primary one. The vendor CLI’s
 
 `server logs` and `server stop` apply to local endpoints. To read the lifecycle log of a detached server, choose the same `-S` and `--state-dir` you used to start it. Follow the newest entries with `mpx server logs --follow`. `--all` shows the whole active file. Log entries exclude request bodies, terminal data and shell arguments. Foreground servers send diagnostics to stderr. Use `--log-format text` or `json` and `--log-level debug`, `info`, `warn` or `error` when launching the server. `--log-max-size` clears the detached file before it grows past 50 MiB by default. A value of `0` disables the size limit.
 
-Use `-S` or `--server` to select a saved name, an explicit `ssh://user@host:port` endpoint or a `unix:///absolute/path` socket. `MPX_REX_SERVER` sets a default for mpx. If it is unset, `rex` and `mpx rex` also honor `REX_SERVER`. Plain `mpx tui` and `mpx gui` ignore `REX_SERVER`, so opening one inside a Rex pane does not implicitly switch hosts. An explicit `-S` takes precedence over both settings. `REX_AUTOSTART=0` or `--autostart=false` disables implicit startup. A saved local socket may be a tunnel, so mpx never creates a server in its place.
+Use `-S` or `--server` to select a saved name, an explicit `ssh://user@host:port` endpoint or a `unix:///absolute/path` socket. `MPX_REX_SERVER` sets a default for mpx. If it is unset, `rex` and `mpx rex` also honor `REX_SERVER`. An explicit `-S` takes precedence over both settings. `REX_AUTOSTART=0` or `--autostart=false` disables implicit startup. A saved local socket may be a tunnel, so mpx never creates a server in its place.
 
 Use `mpx rex COMMAND` anywhere the examples below use Rex syntax. `mpx -S build COMMAND` also selects this syntax. This disambiguates commands like `mpx ls`, `mpx run` and `mpx split`, which retain their local tmux behavior. Pass a session with `-s`, a window with `-w` and a block with `-b`. Prefer IDs from JSON when scripting.
 
@@ -246,37 +192,15 @@ For scripts, status 0 means success. Status 1 covers execution failures and refu
 
 When a Mac client sends `server.apple.grant_file_access` for dropped files, mpx checks up to 256 absolute paths and reports each as `readable` or `denied`. Paths use the server's filesystem. mpx doesn't redeem macOS sandbox extension tokens. Use `mpx cp` for files the remote host can't already open. With `--no-fs` this method is disabled. `server.apple.privacy_status` returns an empty list because mpx has no provider for macOS privacy decisions.
 
-To resize a pane in `mpx tui`, use the prefix and Ctrl-Arrow to move one cell or Alt-Arrow to move five. Use `:resize-pane -R 10` to grow right by ten cells. On the desktop choose **Grow pane right** in the palette or drag the divider. Only directions with a divider are available. See [workspace controls](KEYBINDINGS.md#shared-workspace-controls).
-
-Choose **New floating terminal** in the palette or use Ctrl-b `:popup` in the TUI. Move and resize the whole layer with the [shared controls](KEYBINDINGS.md#shared-workspace-controls). Changes use `session.resize_layer`, so another attached client sees the same placement. Minimized layers keep their processes.
+To resize a pane in plain `mpx`, use the prefix and Ctrl-Arrow or `:resize-pane -R 10`. See [keyboard shortcuts](KEYBINDINGS.md).
 
 ## Open a link in an app
 
 Use `mpx client ls` to find an attached app. A command such as `mpx open -C CLIENT https://example.org/docs` asks that app to handle the link. Without `-C`, the command tries `REX_CLIENT` for the current server, then the pane owner, then the only connected app. If several apps are available, name one explicitly. A symlink named `rex-open` to the mpx executable can be used as `BROWSER`. mpx leaves that setting up to you.
 
-OSC 8 links in terminal output keep their destinations through reconnects, including links in scrollback. The mpx clients filter live output and restored snapshots using the same rules for HTTP, HTTPS and mail links. File URLs, embedded credentials and loopback destinations are suppressed. The text remains visible. On the desktop choose **Review terminal links** in the command palette. In `mpx tui` type Ctrl-b `:links` to copy a destination. Both commands use the most recent 512 distinct destinations in the focused pane and show up to 100 search matches. The list stays fixed until you close it.
-
-The NSH desktop shows the requesting host and destination and waits for you to click **Open link**. Esc, **Decline**, disconnection or letting the prompt expire refuses the request. The terminal UI declines requests since it may be running on a headless machine. HTTP and HTTPS links with an ASCII host and simple `mailto:` addresses are supported. Forwarding local web services through `open` is unavailable.
-
-From a terminal on the host, use `rex open report.txt` to offer a file to the desktop. A relative path must be a regular file where you run the command. To name a file on a remote server explicitly, use `rex -S build open -C CLIENT file:///tmp/report.txt`. An absolute `file:///` URL has no host name. Encode spaces as `%20` and a literal `%` as `%25`.
-
-With a terminal focused, choose **Save a copy…** and select a new file in the native Save dialog. The source comes from the server. Your chosen destination stays on this device. The desktop never opens the file or replaces an existing copy. The desktop allows up to 64 MiB and nine seconds for the request including confirmation. For longer transfers or directories use `mpx cp`. A link printed to the terminal cannot trigger a file download.
-
-To send files in the other direction, use [Insert File](DESKTOP.md#insert-files-from-this-device) on the desktop. Review the host and the list of regular files first. The client uses `com.superlogical.terminal.upload_begin` on the attached server, then inserts the quoted paths after the last file succeeds. It leaves Return to you. The server's `--no-fs` option blocks uploads. Use `mpx cp` to transfer directories.
-
-## Desktop server compatibility
-
-**Move pane to new tab** and **Close session** on the last desktop close require a server with `session.mpx_break_pane` and `session.mpx_close_last` respectively. Older servers can reject these actions. The desktop keeps the original program in place if the server lacks pane moves. A last-close request identifies the tab, optional pane and layout revision so that a concurrent split can cancel it.
-
-An undoable close lasts one minute by default. An updated mpx server accepts `mpx_undo_ms` from 1 to 60,000 on undoable closes. The desktop sends this extension for the shorter timers. See [Closing the last tab](DESKTOP.md#closing-the-last-tab).
-
-A detached server started with the default options advertises `mpx_desktop_restart` in `server.status`. The [desktop restart](DESKTOP.md#manage-the-server) checks the saved host identity and the reviewed session list before stopping the server. The desktop launches a replacement with its own environment. Servers with custom launch flags and socket-activated services keep their original startup method.
+A compatible attached client decides whether to open a requested link or file. Use `mpx cp` to transfer files or directories; the server's `--no-fs` option disables file transfer.
 
 ## Local agents
-
-Open **Settings → Integrations** and choose **Check for agents**. This checks the local account, even while you are connected over SSH. Review the selection and choose **Preview setup** or **Preview removal**. For setup, **Let agents name sessions** can keep the previous choice, turn suggestions on or turn them off.
-
-Review the affected paths, then choose **Cancel** or **Apply changes**. The desktop preserves guides from other installations. If a file changes while you review it, refresh the list and preview the changes again. Restart the selected agents after applying.
 
 `mpx skill show` prints a guide to inspecting and controlling sessions. `mpx skill status --json` lists the account’s agent integrations. To preview a change, use `mpx skill setup --agent codex --dry-run`. Remove `--dry-run` to install. `mpx skill remove --agent codex` removes the mpx-managed guide and startup hook. Use `--project` for the current repository. These commands work on this machine even when your last workspace was remote.
 
@@ -290,15 +214,11 @@ Send literal text with `mpx rex send`. Use `mpx send-key -s app -b tests shift+a
 
 Rex clients can pass a physical key plus text through `client.key` or a key event in `block.event`. Run `mpx api describe client.key --json` for the key names and fields. The server skips unfinished composition, preserves committed text and checks the foreground program’s modes when the event reaches the pane. This includes application cursor mode, xterm `modifyOtherKeys` and the [Kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/). A `handled` result of `false` means a shortcut didn’t intercept the event. The program may already have received it.
 
-To pass host focus changes and extended keys through `mpx tui`, set `focus_events = true` and `extended_keys = "on"` in the local [TOML config](CONFIG.md). Both default to off. Terminals with Kitty event reporting send repeat and release events for special and modified keys. The TUI sends a release only to the same focused application that requested it and received the press.
-
-The desktop uses NSH’s native text input. It applies the terminal’s requested key encoding to single characters and editing keys, preserves composed text, and filters interrupt and editing controls out of pasted text. The NSH terminal widget delivers text and key sequences without physical key releases. For full hardware key events use a Rex client or `mpx send-key`.
+To pass host focus changes and extended keys through plain `mpx`, set `focus_events = true` and `extended_keys = "on"` in the local [TOML config](CONFIG.md). Both default to off.
 
 The server remembers each viewer’s requested size and theme. `mpx block call -s app -b tests size` includes the owner and the time of each viewer’s last requested size under `desired`. A request from a viewer who doesn’t own the pane waits until that viewer takes ownership. The terminal honors the foreground, background, cursor, palette and light or dark scheme supplied through `options.theme` or `com.superlogical.terminal.set_theme`. A program can query colors with OSC 4 and OSC 10–12, request the scheme with `CSI ? 996 n` and subscribe to changes with `CSI ? 2031 h`. Its own OSC color changes stay in effect until reset. Reconnecting restores both the defaults and the program’s overrides.
 
-When the pane width changes, the mpx server rewraps the text for everyone. The mpx desktop and TUI receive the updated screen over the open terminal connection, including over SSH. With a Rex server they request a fresh stream for the pane. A shorter viewer shows the bottom of a taller pane. Scroll up in the desktop app or enter copy mode in the TUI to reach the rows above. Clicks and selections follow the displayed rows.
-
-The desktop reports its measured cell size. On Unix, `mpx tui` uses pixel measurements from the terminal when available. A program can request the grid and pixel sizes with `CSI 18 t` and `CSI 14 t`, the cell size with `CSI 16 t`, or continuous resize reports with `CSI ? 2048 h`. A different device taking control can change pixel dimensions even when the row and column counts stay the same.
+When the pane width changes, the mpx server rewraps the text for connected clients.
 
 Each window keeps its zoom setting across tab switches. Use `session.zoom_block` with a `window_id` to zoom the focused pane in that window without switching to it. Use `block_id` to focus and zoom a particular pane. Omit `zoom` to toggle it.
 
@@ -342,12 +262,6 @@ On macOS, comparing `api list --json` and `actions --json` from the same Rex 1.0
 | Actions on a clean server | 24 | 25 | The tunnel action is absent. |
 
 Two schema details differ. mpx defines the recursive layout anchor once per bootstrap schema and describes the owner in a `size_changed` event as a client ID or null, matching the values sent on the wire.
-
-The Rex 1.0.1 CLI and mpx CLI were each tested against the other server on macOS. In a separate test, the Mac Rex CLI created a session on a Debian 13 ARM64 server over OpenSSH. The Mac mpx TUI attached to that same session, split panes and detached. A simulated phone resized a terminal from 39×60 to 83×20 cells, reconnected both channels and recovered the missing bytes. Removing the test account’s authorized key prevented a new login.
-
-With remote commands disabled on a test SSH host, the Mac Rex CLI found the same session ID using the socket path from `mpx server status`. A simulated iOS client used SSH socket forwarding to take control, type, resize and reconnect to that terminal. A separate macOS desktop check verified that **Connect phone** copied the correct path when switching between two listeners.
-
-The Linux desktop was also tested with two sessions of the same name, one local and one in a separate account over OpenSSH. The GTK window opened the saved SSH host. A shell command confirmed the remote account. Splitting, typing, changing font size and resizing affected only that session. Both remote panes kept running after the window closed.
 
 [Ghostty’s VT library](https://lib.ghostty.org/vt/guide-snapshots.html) 1.1.0 restored mpx terminal snapshots before and after phone-sized resizes. Text, cursor positions and history lengths matched the same sequence on Rex. Ghostty also recovered the same linked cells, destinations and active cursor link in three OSC 8 fixtures.
 

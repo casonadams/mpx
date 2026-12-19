@@ -16,10 +16,6 @@ pub struct Profile {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct Profiles {
     pub hosts: Vec<Profile>,
-    /// One read-only target chosen explicitly through the Rex CLI.
-    /// Never load it from, or write it to, the device file.
-    #[serde(skip)]
-    pub account: Option<Profile>,
 }
 
 impl Profile {
@@ -71,7 +67,7 @@ impl Profile {
 
 impl Profiles {
     pub fn available(&self) -> impl Iterator<Item = &Profile> {
-        self.account.iter().chain(&self.hosts)
+        self.hosts.iter()
     }
 
     pub fn is_saved(&self, label: &str) -> bool {
@@ -153,11 +149,6 @@ impl Profiles {
     }
 
     pub fn get(&self, label: &str) -> Result<&Profile> {
-        if let Some(entry) = &self.account
-            && entry.label == label
-        {
-            return Ok(entry);
-        }
         Ok(&self.hosts[self.index(label)?])
     }
 

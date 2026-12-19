@@ -1,12 +1,10 @@
 //! Short-lived control connections only. A background tray never attaches
 //! to a session, competes for terminal dimensions, or keeps a PTY alive.
-use super::{App, sessions};
-use crate::controls::{DANGER, MUTED, TEXT, button, paint};
+use super::sessions;
 use mpx::rex::{
     cli::{self, Args},
     remote::{Control, Endpoint},
 };
-use nsh_core::prelude::*;
 use serde_json::json;
 
 mod review;
@@ -40,99 +38,6 @@ impl Running {
             0 => "Disconnect Clients and Stop".into(),
             n => format!("Stop and End {}", sessions(n)),
         }
-    }
-}
-
-impl App {
-    pub(crate) fn server_settings(self) -> View {
-        let confirm = signal(None::<(Running, bool)>);
-        let address = self.options.with(|o| o.local.uri());
-        view()
-            .gap(px(10.))
-            .child(
-                text(move || title(&self.status.get()))
-                    .text_size(px(15.))
-                    .text_color(paint(TEXT)),
-            )
-            .child(
-                text(move || {
-                    let api = mpx::rex::REVISION;
-                    let mut detail = format!("Desktop {} · API {api}", env!("CARGO_PKG_VERSION"));
-                    if let Some(Ok(Some(server))) = self.status.get() {
-                        if server.api == api {
-                            detail.push_str(" · Server API matches");
-                        } else {
-                            detail.push_str(&format!(" · Server API {} differs", server.api));
-                        }
-                    }
-                    detail
-                })
-                .text_size(px(12.))
-                .text_color(paint(MUTED)),
-            )
-            .child(
-                text(address)
-                    .text_size(px(12.))
-                    .text_color(paint(MUTED))
-                    .selectable(true),
-            )
-            .child(dynamic(move || {
-                let mut actions = view().flex_row().items_center().flex_wrap().gap(px(6.));
-                let busy = self.busy.get();
-                match self.status.get() {
-                    Some(Ok(Some(server))) => {
-                        if let Some((expected, restart)) = confirm.get()
-                            && expected == server
-                        {
-                            return self.review_server(server, restart, confirm);
-                        }
-                        if server.restartable {
-                            let expected = server.clone();
-                            actions = actions.child(
-                                button("Restart Local Server…", false, move || {
-                                    confirm.set(Some((expected.clone(), true)))
-                                })
-                                .disabled(busy),
-                            );
-                        }
-                        #[cfg(unix)]
-                        {
-                            actions =
-                                actions.child(button("Copy Rex SSH Address", true, move || {
-                                    self.copy_address()
-                                }));
-                        }
-                        actions = actions.child(
-                            button("Stop Local Server…", false, move || {
-                                confirm.set(Some((server.clone(), false)));
-                            })
-                            .disabled(busy),
-                        );
-                    }
-                    Some(Ok(None)) => {
-                        actions = actions.child(
-                            button("Start Local Server", true, move || self.run(Request::Start))
-                                .disabled(busy),
-                        );
-                    }
-                    _ => {}
-                }
-                actions.child(
-                    button("Refresh Status", false, move || {
-                        confirm.set(None);
-                        self.run(Request::Inspect);
-                    })
-                    .disabled(busy),
-                )
-            }))
-            .child(
-                text(move || match self.status.get() {
-                    Some(Err(message)) => message,
-                    _ => self.notice.get(),
-                })
-                .text_color(paint(MUTED))
-                .text_size(px(12.)),
-            )
     }
 }
 

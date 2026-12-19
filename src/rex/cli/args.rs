@@ -12,7 +12,6 @@ pub struct Args {
     shorthand: BTreeMap<&'static str, char>,
     /// The rex executable and mpx rex use the account server for hosts.
     pub(super) rex: bool,
-    pub(crate) account: Vec<super::Endpoint>,
 }
 
 const SWITCHES: &[&str] = &[
@@ -131,30 +130,6 @@ impl Args {
     pub(crate) fn server_override(&self) -> Option<String> {
         let value = |name| std::env::var(name).ok().filter(|s| !s.is_empty());
         value("MPX_REX_SERVER").or_else(|| self.rex.then(|| value("REX_SERVER")).flatten())
-    }
-
-    /// Native Shell may add platform flags. Consume only the options
-    /// belonging to the desktop launcher, preserving each argv boundary.
-    pub fn desktop(args: impl IntoIterator<Item = String>) -> Result<Self> {
-        let mut args = args.into_iter();
-        let mut options = vec!["gui".to_owned()];
-        let mut account = Vec::new();
-        while let Some(arg) = args.next() {
-            if matches!(arg.as_str(), "-S" | "--server" | "-s" | "--session") {
-                options.push(arg);
-                options.extend(args.next());
-            } else if let Some(uri) = arg.strip_prefix("--mpx-account-endpoint=") {
-                account.push(super::Endpoint::parse(uri)?);
-            } else if arg.starts_with("--autostart=")
-                || arg.starts_with("--server=")
-                || arg.starts_with("--session=")
-            {
-                options.push(arg);
-            }
-        }
-        let mut parsed = Self::parse(&options)?;
-        parsed.account = account;
-        Ok(parsed)
     }
 
     pub fn parse(args: &[String]) -> Result<Self> {

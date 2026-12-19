@@ -42,7 +42,6 @@ mod stream;
 pub mod targets;
 mod terminal;
 mod transfer;
-pub mod tui;
 mod undo;
 pub mod workspace;
 pub use host::{Limits, ServerOptions};

@@ -166,4 +166,3 @@ mod hosts;
 mod server;
 mod sessions;
 mod ssh;
-mod tui;

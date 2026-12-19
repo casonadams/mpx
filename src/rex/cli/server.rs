@@ -40,27 +40,15 @@ pub fn endpoints(a: &Args) -> Result<Vec<Endpoint>> {
 
 /// An explicit address or device profile always wins. Only a named
 /// destination requested through the Rex entry point can consult home.
-pub(super) enum Route {
-    Direct(Vec<Endpoint>),
-    Account(Vec<Endpoint>),
-}
-
-pub(super) async fn route(a: &Args) -> Result<Route> {
+pub(super) async fn selected(a: &Args) -> Result<Vec<Endpoint>> {
     match endpoints(a) {
         Err(error) if error.code == "not_found" && a.rex => {
             let fallback = a.server_override();
             let label = a.get("server").or(fallback.as_deref()).ok_or(error)?;
-            super::hosts::home::resolve(a, label)
-                .await
-                .map(Route::Account)
+            super::hosts::home::resolve(a, label).await
         }
-        result => result.map(Route::Direct),
+        result => result,
     }
-}
-
-pub(super) async fn selected(a: &Args) -> Result<Vec<Endpoint>> {
-    let (Route::Direct(endpoints) | Route::Account(endpoints)) = route(a).await?;
-    Ok(endpoints)
 }
 
 /// Only try alternate transports before sending any application request.

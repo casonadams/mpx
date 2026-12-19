@@ -127,17 +127,21 @@ async fn focus_reports_survive_output_beyond_what_the_log_keeps() {
     config.session.scrollback_lines = 1;
     // Raw mode bypasses PTY output processing for the NUL padding. The two
     // newlines let the ring evict the focus sequence with one line retained.
+    let padding = RING_CAPACITY / 4096;
     let script = format!(
-        r"stty raw -echo && printf '\033[?1004h\n\n' && head -c {RING_CAPACITY} /dev/zero && printf READY && exec cat"
+        r"stty raw -echo && printf '\033[?1004h\n\n' && dd if=/dev/zero bs=4096 count={padding} 2>/dev/null && printf READY && exec cat"
     );
+    let ready = (b"\x1b[?1004h\n\n".len() + padding * 4096 + b"READY".len()) as u64;
     let deadline = Instant::now() + Duration::from_millis(1800);
-    let (sandbox, mut probe, ready) = timeout_at(deadline, async {
+    let (sandbox, mut probe) = timeout_at(deadline, async {
         let sandbox = Sandbox::new();
         sandbox.serve(SESSION, &config).await;
         let mut probe = connect(&sandbox.endpoint(SESSION)).await;
         probe.new_window(window_opts(MAIN, &script)).await.unwrap();
-        let ready = wait_since(&mut probe, RING_CAPACITY as u64, "READY").await;
-        (sandbox, probe, ready)
+        while probe.terminal_position(MAIN).await.unwrap().next < ready {
+            sleep(Duration::from_millis(5)).await;
+        }
+        (sandbox, probe)
     })
     .await
     .expect("pane did not finish writing the scrollback flood");

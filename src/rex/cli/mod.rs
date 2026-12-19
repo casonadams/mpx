@@ -59,16 +59,14 @@ pub fn arguments(argv: &[String]) -> Option<&[String]> {
         "rex" => args.get(1..),
         "server" | "api" | "__internal" | "hosts" | "session" | "window" | "block" | "client"
         | "actions" | "keymap" | "do" | "config" | "cp" | "whoami" | "send-key" | "events"
-        | "tui" | "gui" | "skill" | "terminfo" | "open" | "-S" | "--server" => Some(args),
+        | "skill" | "terminfo" | "open" | "-S" | "--server" => Some(args),
         v if v.starts_with("--server=") || v.starts_with("-S") => Some(args),
         _ => None,
     }
 }
 
-pub(crate) type GuiLauncher<'a> = &'a mut dyn FnMut(Args) -> Result<i32>;
-
-pub(crate) async fn main(args: &[String], rex: bool, gui: GuiLauncher<'_>) -> i32 {
-    match run(args, rex, gui).await {
+pub(crate) async fn main(args: &[String], rex: bool) -> i32 {
+    match run(args, rex).await {
         Ok(code) => code,
         Err(e) => {
             eprintln!("Error: {e}");
@@ -82,7 +80,7 @@ pub(crate) async fn main(args: &[String], rex: bool, gui: GuiLauncher<'_>) -> i3
     }
 }
 
-async fn run(args: &[String], rex: bool, gui: GuiLauncher<'_>) -> Result<i32> {
+async fn run(args: &[String], rex: bool) -> Result<i32> {
     let mut a = Args::parse(args)?;
     a.rex = rex;
     if a.get("autostart").is_none() && std::env::var("REX_AUTOSTART").as_deref() == Ok("0") {
@@ -119,17 +117,6 @@ async fn run(args: &[String], rex: bool, gui: GuiLauncher<'_>) -> Result<i32> {
     }
     if a.word(0) == "open" {
         return open::run(&a).await;
-    }
-    if matches!(a.word(0), "tui" | "gui") {
-        if a.rex
-            && let server::Route::Account(endpoints) = server::route(&a).await?
-        {
-            a.account = endpoints;
-        }
-        if a.word(0) == "tui" {
-            return super::tui::run(&a).await;
-        }
-        return gui(a);
     }
     if a.word(0) == "cp" {
         return copy::run(a).await;
@@ -261,55 +248,4 @@ async fn status(a: &Args, c: &mut Control, connected: &Endpoint) -> Result<i32> 
         }
     }
     Ok(0)
-}
-
-/// Find a native desktop install beside the CLI, in a bundle or on PATH.
-pub fn desktop(a: &Args, exe: &Path) -> Result<i32> {
-    use std::process::Command;
-    let name = if cfg!(windows) {
-        "mpx-gui.exe"
-    } else {
-        "mpx-gui"
-    };
-    let mut candidates = vec![exe.with_file_name(name)];
-    if cfg!(debug_assertions) {
-        candidates.push(
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("desktop/target/debug")
-                .join(name),
-        );
-    }
-    if cfg!(target_os = "macos") {
-        candidates.push("/Applications/mpx.app/Contents/MacOS/mpx".into());
-    }
-    let mut launcher = Command::new(
-        candidates
-            .iter()
-            .find(|p| p.is_file())
-            .map_or(Path::new(name), |p| p.as_path()),
-    );
-    launcher.arg("gui");
-    if let Some(host) = a.get("server") {
-        launcher.args(["-S", host]);
-    } else if a.rex
-        && let Some(host) = a.server_override()
-    {
-        // The GUI has a different executable name and cannot infer the
-        // Rex CLI's default server from its own argv[0].
-        launcher.env("MPX_REX_SERVER", host);
-    }
-    for endpoint in &a.account {
-        launcher.arg(format!("--mpx-account-endpoint={}", endpoint.uri()));
-    }
-    if let Some(session) = a
-        .get("session")
-        .or_else(|| a.words.get(1).map(String::as_str))
-    {
-        launcher.args(["-s", session]);
-    }
-    if let Some(v) = a.get("autostart") {
-        launcher.arg(format!("--autostart={v}"));
-    }
-    let mut app=launcher.spawn().map_err(|e|Error::internal(format!("cannot launch {name} ({e}). Build the Native Shell desktop app and put {name} beside mpx or on PATH.")))?;
-    Ok(app.wait()?.code().unwrap_or(1))
 }
