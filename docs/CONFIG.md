@@ -320,7 +320,7 @@ Use `rex.bindings{mode="nav"}` to get the current file's bindings for a mode in 
 
 ### Ask for input from a Lua action
 
-The [Rex prompt API](https://www.superlogical.com/rex/docs/customize/custom-ui) lets a server action ask a compatible Rex client for a line of text or offer a list. For example, add the following to `init.lua` and reload the configuration:
+The [Rex prompt API](https://www.superlogical.com/rex/docs/customize/custom-ui) lets a server action ask a compatible Rex client for a line of text or offer a list. The native mpx terminal and server tray do not show these prompts. For example, add the following to `init.lua` and reload the configuration:
 
 ```lua
 rex.action{

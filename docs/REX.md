@@ -13,7 +13,7 @@ cargo build --locked --release --features rex-cli --bins
 cargo build --locked --release --manifest-path desktop/Cargo.toml --target-dir target
 ```
 
-The first command builds `target/release/mpx` and `target/release/rex`. Omit `--features rex-cli` for just mpx. The second builds the tray `mpx-gui` in the same directory. On Windows add `.exe`. For prebuilt executables, choose the [server or workspace archive](INSTALL.md#native-desktop-and-ssh-server).
+The first command builds `target/release/mpx` and `target/release/rex`. Omit `--features rex-cli` for just mpx. The second builds the tray `mpx-gui` in the same directory. On Windows add `.exe`. For prebuilt executables, choose the [server or workspace archive](INSTALL.md#choose-a-release-archive).
 
 ```sh
 ./target/release/mpx server start --json
@@ -24,11 +24,19 @@ The first command builds `target/release/mpx` and `target/release/rex`. Omit `--
 
 For a macOS app bundle, run `python3 desktop/package-macos.py target/release/mpx-gui`. Open `target/desktop/mpx.app` for the [server tray](DESKTOP.md). `mpx rex version --json` and the server's `server.version` API include the Git commit, build time in UTC and dirty flag when available. Local builds can set `MPX_BUILD_COMMIT`, `MPX_BUILD_EPOCH` (Unix seconds) and `MPX_BUILD_DIRTY` (`true` or `false`) at compile time.
 
+## Connect from another mpx terminal
+
+1. On the macOS or Linux **host**, run `mpx server start` if needed, then copy a full SSH address from `mpx server status`. For Tailscale, check that both devices can reach the host on the tailnet.
+2. On the macOS or Linux **client**, open `mpx`. Press `Ctrl-b`, then `s` to open the session picker. Press `Ctrl-g` to open **Remote hosts**.
+3. Press `a` and enter `build = ssh://user@host/absolute/socket`, using your own label and the address from step 1. Press Enter, then select the saved host and its session.
+
+The client uses OpenSSH and the remote account must permit Unix-socket forwarding. Verify the host key before trusting a new host. A full socket address needs no remote `rex` executable. The tray can keep the server running but does not open or attach to sessions.
+
 ## Connect the Rex mobile app over SSH
 
 Starting the mpx server creates a private socket on the host. To reach it from iOS, add an SSH host in Rex. The phone needs a route to the host and an SSH login for the account running mpx. Anyone with that access can run commands and read session output. No separate mpx network port or pairing service is needed.
 
-1. On macOS or Linux, [install or build mpx](INSTALL.md#native-desktop-and-ssh-server). Check SSH access for the account. On a Mac, see [Remote Login](https://support.apple.com/guide/mac-help/allow-a-remote-computer-to-access-your-mac-mchlp1066/mac). In [Rex settings on iOS](https://www.superlogical.com/rex/docs/reference/ios-settings), generate or import a key and authorize its **public** key on the host.
+1. On macOS or Linux, [install or build mpx](INSTALL.md#choose-a-release-archive). Check SSH access for the account. On a Mac, see [Remote Login](https://support.apple.com/guide/mac-help/allow-a-remote-computer-to-access-your-mac-mchlp1066/mac). In [Rex settings on iOS](https://www.superlogical.com/rex/docs/reference/ios-settings), generate or import a key and authorize its **public** key on the host.
 2. Run `mpx server start` (or `mpx server status` for a running server). Copy **Local network (SSH)** for the same network or a **Tailscale** SSH address if both devices use Tailscale. Tailscale addresses are shown when the local Tailscale CLI reports them. **This device only** is the Unix socket, not a phone address. For a custom socket, use the same selector, for example `mpx -S unix:///tmp/example/control server status`.
 3. In Rex on the phone, choose [**Add Remote Host**](https://www.superlogical.com/rex/docs/reference/ios-actions). Use the **full** address, for example `ssh://alice@studio.local/tmp/mpx-501/rex/control`. Replace the hostname with a reachable name or IP address if needed. For a different SSH port, use `alice@host:2222` before the path. Keep the path from your own server.
 4. Verify the SSH host key fingerprint before trusting the host. Keep the server running, select a session and [check the live session](#check-the-live-session).
@@ -40,7 +48,7 @@ For mpx clients, `session.list` and `session.attach_all` return session summarie
 ### If the phone cannot find the session
 
 - **No server running** — Open `mpx` on the SSH host or run `mpx server start` to start it without opening a terminal session. Use `mpx server status` to find the full SSH address.
-- **Host unreachable** — Check the host name, SSH port and network. A `.local` name may only work on the same network. Try a reachable IP address in **Connect phone**.
+- **Host unreachable** — Check the hostname, SSH port and network. A `.local` name may only work on the same network. Try a reachable IP address in **Add Remote Host**, keeping the same socket path.
 - **SSH works but the session list differs** — Compare `mpx rex ls` and `mpx server status` on the host. Check the account and the socket path. A [Rex SSH address](https://www.superlogical.com/rex/docs/linux/remote-access) without a path can launch another server, especially if a different `rex` is on the SSH login's PATH.
 - **Socket or forwarding error** — Confirm the same server is still running. Check with the administrator that the SSH account can [forward to a Unix socket](https://man.openbsd.org/sshd_config#AllowStreamLocalForwarding). Keep the socket private to its owner.
 
@@ -79,7 +87,7 @@ sh -c '
 '
 ```
 
-- Give the phone control of the pane. Rotate the screen and toggle the keyboard. The size should follow the phone, and both clients should show the same counter.
+- Give the phone control of the pane. Rotate the screen and toggle the keyboard. The size should follow the phone, and the terminal and phone should show the same counter.
 - Background the app or change networks for several seconds. The counter should keep advancing in the terminal. After reconnecting, check the process ID and current count, then scroll back to earlier lines.
 - Press Ctrl-C on the phone. At the shell prompt, paste `printf '%s\n' 'café 東京'` and press Enter once. Check for one result line on each screen. Close the phone app and confirm the terminal shell still responds.
 
@@ -106,7 +114,7 @@ Use [Lua host declarations](CONFIG.md#declaring-hosts-for-rex-clients) to share 
 
 When a Rex command targets a name such as `rex -S build ls`, an explicit address or a device profile takes precedence. The CLI consults the account directory only if no device profile has that name. A failed connection to a device profile never redirects to a different host in the account directory.
 
-For an interactive terminal on another mpx host, open plain `mpx`, press Ctrl-b `s`, then Ctrl-g, and add the full SSH address from `mpx server status` on that host. Select the host and session. This uses OpenSSH Unix-socket forwarding; the remote server must already be running and the SSH account must permit forwarding.
+For interactive use, [connect from another mpx terminal](#connect-from-another-mpx-terminal).
 
 ## Linux socket activation
 
@@ -267,7 +275,7 @@ Two schema details differ. mpx defines the recursive layout anchor once per boot
 
 Rex for iOS 1.0.2 connected over SSH to mpx 0.5.0 on macOS and attached to a session. The rotation and reconnect checks above used a simulated client. Use a separate account for initial testing and keep a working Rex setup until your workflows have passed.
 
-On macOS or Linux the following test simulates the two SSH channels over subprocess pipes. It exercises the binary terminal protocol without using the mpx workspace client. It does not need a device or an installed copy of Rex.
+On macOS or Linux the following test simulates the two SSH channels over subprocess pipes and exercises the binary terminal protocol without needing a device or a copy of Rex.
 
 ```sh
 cargo test --locked --test cli -- rex::mobile::

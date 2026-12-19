@@ -4,17 +4,19 @@
 
 ---
 
-## Native desktop and SSH server
+<a name="native-desktop-and-ssh-server"></a>
 
-The [source build guide](REX.md#build-from-source) covers the server tray, headless server and optional `rex` command for SSH logins. The package manager commands below install the published CLI. New features in this checkout may be ahead of those packages.
+## Choose a release archive
 
-Choose an archive from a release that includes the shared workspace. Verify its checksum against `SHA256SUMS` and unpack it into a separate directory.
+[Package managers](#package-managers) install the CLI. To add the tray or the optional `rex` command, download the appropriate [release asset](https://github.com/casonadams/mpx/releases) or [build from source](REX.md#build-from-source). Published builds may lag this checkout.
+
+Verify the download against the release's `SHA256SUMS` and unpack the archive into a separate directory.
 
 | Archive | Contents | Platforms |
 | --- | --- | --- |
 | `mpx-<version>-<target>` | `mpx` for the CLI, terminal and server | macOS, Linux, Windows |
 | `mpx-server-<version>-<target>` | `mpx` and the `rex` command used by SSH clients | macOS, Linux |
-| `mpx-workspace-<version>-<target>` | CLI plus tray: `mpx`, `rex` and `mpx-gui` | macOS, Linux, Windows |
+| `mpx-workspace-<version>-<target>` | `mpx`, `rex` and the server tray (`mpx.app` on macOS, `mpx-gui` on Linux and Windows) | macOS, Linux, Windows |
 
 Use `.tar.gz` on macOS and Linux or `.zip` on Windows. The CLI and server archives work on headless systems. On Linux, GTK 4.14 or newer is required for the tray.
 
@@ -32,21 +34,9 @@ For [Rex on iOS](REX.md#connect-the-rex-mobile-app-over-ssh), start mpx and copy
 brew install casonadams/tap/mpx
 ```
 
-### Ubuntu & Debian (APT Repository)
+### Debian, Ubuntu, Fedora and RHEL
 
-```bash
-# Add repository and trusted keyring
-echo "deb [trusted=yes] https://casonadams.github.io/homebrew-tap/apt stable main" | sudo tee /etc/apt/sources.list.d/casonadams.list
-sudo apt update
-sudo apt install mpx
-```
-
-### Fedora, RHEL & CentOS (DNF / RPM Repository)
-
-```bash
-curl -fsSL https://casonadams.github.io/homebrew-tap/rpm/casonadams.repo | sudo tee /etc/yum.repos.d/casonadams.repo
-sudo dnf install mpx
-```
+Download the matching `.deb` or `.rpm` from the [GitHub release](https://github.com/casonadams/mpx/releases) and verify it against `SHA256SUMS`. Install the downloaded file with `sudo apt install ./<filename>.deb` or `sudo dnf install ./<filename>.rpm`.
 
 ---
 
@@ -68,7 +58,7 @@ cargo install mpx
 
 ## GitHub Releases (Direct Downloads)
 
-Find your target in the table, then choose an [archive](#native-desktop-and-ssh-server) from the [GitHub release](https://github.com/casonadams/mpx/releases). The filename uses the version number without the tag’s leading `v`. For example, the Linux x86-64 server archive is named `mpx-server-<version>-x86_64-unknown-linux-gnu.tar.gz`.
+Find your target in the table, then [choose an archive](#choose-a-release-archive). The filename uses the version number without the tag's leading `v`. For example, the Linux x86-64 server archive is named `mpx-server-<version>-x86_64-unknown-linux-gnu.tar.gz`.
 
 | Platform | Target | File formats |
 | --- | --- | --- |

@@ -14,7 +14,7 @@ Plain `mpx` and Rex clients use one mpx server per account and runtime directory
 
 On macOS and Linux, `mpx server start` and `mpx server status` show the local socket and suggested SSH addresses for the local network and, when detected, Tailscale. Use the full SSH address in [Rex on iOS](REX.md#connect-the-rex-mobile-app-over-ssh), not the same-device socket. The addresses do not verify reachability or SSH access. The JSON output includes them under `connection_addresses`.
 
-To retain the native terminal interface when connecting to another mpx host on macOS or Linux, open `mpx` and press `Ctrl-b`, `s`, then `Ctrl-g`. Press `a` and paste `label = ssh://user@host/absolute/socket` using an SSH address from `mpx server status` on the host. Select the saved host and then its session. This uses OpenSSH Unix-socket forwarding, not a remote `rex` command. Use the same full address in Rex mobile.
+For interactive SSH connections, see [connect from another mpx terminal](REX.md#connect-from-another-mpx-terminal). This uses the same full SSH address as Rex on iOS; no remote `rex` executable is needed.
 
 Use the [tray menu](DESKTOP.md) to manage the local server. Use `mpx hosts` to manage offline profiles; `rex hosts` manages the local server's account directory. See [host selection](REX.md#manage-hosts-from-mpx) for how `-S` uses the two lists.
 

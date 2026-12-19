@@ -1,6 +1,6 @@
 # Comparing mpx and tmux
 
-The comparisons below used release builds of the mpx 0.4.1 working tree on 15 December 2026, before later changes. They measure the plain terminal client, not the removed shared-workspace client. Each cell shows the median and range of five runs; smaller numbers are better.
+The comparisons below measured the terminal client in release builds of the mpx 0.4.1 working tree on 15 December 2026. Each cell shows the median and range of five runs; smaller numbers are better. Treat these as historical measurements, not current-version results.
 
 | Metric | macOS mpx | macOS tmux | Linux mpx | Linux tmux |
 |---|---|---|---|---|

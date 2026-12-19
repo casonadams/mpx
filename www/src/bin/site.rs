@@ -44,9 +44,7 @@ impl Page {
     fn description(self) -> &'static str {
         match self {
             Self::Home => "Use tmux keys and share mpx sessions with Rex over SSH.",
-            Self::Docs => {
-                "Installation, keyboard shortcuts, configuration, and CLI reference for mpx."
-            }
+            Self::Docs => "Install mpx, manage the server tray, and connect over SSH.",
         }
     }
 }
@@ -99,7 +97,7 @@ fn home() -> String {
       <p class="lede">Use tmux keys in the terminal, keep jobs running on your machine, and reach the same sessions from Rex over SSH.</p>
       <div class="actions">
         <a class="button primary" href="#install">Install mpx</a>
-        <a class="button" href="{SOURCE}/REX.md">Connect with Rex</a>
+        <a class="button" href="docs.html#remote">Connect remotely</a>
         <a class="button" href="docs.html">Read the docs</a>
       </div>
     </section>
@@ -113,22 +111,22 @@ fn home() -> String {
         </article>
         <article class="card">
           <h3>Server tray</h3>
-          <p>Start, stop and restart the local server, copy its address, or enable Start at Login from the tray.</p>
+          <p>The optional tray manages the local server without opening a terminal. Copy the server address or enable Start at Login.</p>
           <a href="{SOURCE}/DESKTOP.md">Manage the server</a>
         </article>
         <article class="card">
-          <h3>SSH and Rex</h3>
-          <p>On macOS and Linux, open <code>mpx</code>, press <kbd>Ctrl-b</kbd>, <kbd>s</kbd>, then <kbd>Ctrl-g</kbd>, and add the full SSH address from <code>mpx server status</code> on the host. Use the same address in Rex on iOS.</p>
-          <a href="{SOURCE}/REX.md#connect-the-rex-mobile-app-over-ssh">Set up Rex mobile</a>
+          <h3>Remote sessions</h3>
+          <p>Copy a full SSH address from <code>mpx server status</code> on the host. Use it in another mpx terminal on macOS or Linux, or in Rex on iOS.</p>
+          <a href="docs.html#remote">Choose a client</a>
         </article>
       </div>
     </section>
     <section id="install" class="section card">
       <h2>Install mpx</h2>
-      <p>Install the CLI on macOS or Linux with Homebrew. The workspace archive adds the server tray: open <code>mpx.app</code> on Mac or <code>mpx-gui</code> on Linux and Windows. The tray requires GTK 4.14+ on Linux.</p>
+      <p>Install the CLI on macOS or Linux with Homebrew, or download a release for macOS, Linux, or Windows.</p>
       <pre class="quick-install"><code>brew install casonadams/tap/mpx
 mpx</code></pre>
-      <p>Press <kbd>Ctrl-b</kbd> then <kbd>d</kbd> to detach. Choose the server archive for an SSH host that needs the optional <code>rex</code> command.</p>
+      <p>Press <kbd>Ctrl-b</kbd>, then <kbd>d</kbd> to detach without ending your programs. To install the optional tray, choose the <code>mpx-workspace</code> archive for your platform.</p>
       <div class="actions">
         <a class="button primary" href="{SOURCE}/INSTALL.md">Installation guide</a>
         <a class="button" href="{GITHUB}/releases/latest">Download a release</a>
@@ -153,22 +151,28 @@ fn docs() -> String {
             "Install mpx on macOS, Linux, or Windows.",
         ),
         (
+            "tray",
+            "Server tray",
+            "DESKTOP.md",
+            "Start, stop, or restart the local server, copy its address, and enable Start at Login.",
+        ),
+        (
             "rex",
-            "Tray, terminal and SSH",
-            "REX.md",
-            "Build the tray, connect Rex over SSH, manage hosts, follow pane events and set up agent guides.",
+            "Server and Rex reference",
+            "REX.md#server-and-command-line",
+            "Manage hosts, inspect sessions, follow events, and use Rex-compatible commands.",
         ),
         (
             "shortcuts",
             "Keyboard shortcuts",
             "KEYBINDINGS.md",
-            "Resize and move panes, search scrollback and use the command palette. In a server picker, Enter submits your choice and Esc cancels.",
+            "Split and resize panes, search scrollback, and use the command palette.",
         ),
         (
             "config",
             "Configuration",
             "CONFIG.md",
-            "Configure keys and rendering, declare Rex hosts, choose which programs can resume and share Lua actions and prompts between both clients.",
+            "Set key bindings, terminal options, and restore rules. Configure Lua actions and host declarations for compatible Rex clients.",
         ),
         (
             "restore",
@@ -197,6 +201,17 @@ fn docs() -> String {
     ] {
         write!(body, r#"<section class="card" id="{anchor}"><h2><a href="{SOURCE}/{file}">{title}</a></h2><p>{summary}</p></section>"#).unwrap();
     }
-    body.push_str("</div>");
+    write!(
+        body,
+        r#"<section class="card" id="remote">
+<h2>Connect remotely</h2>
+<p>Connect to a running mpx server over SSH. Copy an address from <code>mpx server status</code>, including the socket path.</p>
+<ul>
+  <li><a href="{SOURCE}/REX.md#connect-from-another-mpx-terminal">Connect from another mpx terminal</a> (macOS, Linux)</li>
+  <li><a href="{SOURCE}/REX.md#connect-the-rex-mobile-app-over-ssh">Connect from Rex</a> (iOS)</li>
+</ul>
+</section></div>"#
+    )
+    .unwrap();
     body
 }

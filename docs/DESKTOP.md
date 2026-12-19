@@ -4,7 +4,7 @@ Open **mpx.app** on macOS or run `mpx-gui` on Linux or Windows to manage the loc
 
 ## Start at login
 
-On a Mac, open **mpx.app** from the [workspace archive](INSTALL.md#native-desktop-and-ssh-server). To build a locally signed bundle, use Python 3 and the macOS command line tools:
+On a Mac, open **mpx.app** from the [workspace archive](INSTALL.md#choose-a-release-archive). To build a locally signed bundle, use Python 3 and the macOS command line tools:
 
 ```sh
 cargo build --release --locked --manifest-path desktop/Cargo.toml --bin mpx-gui
@@ -19,4 +19,4 @@ Click the tray icon and turn on **Start at Login**. If macOS asks for approval, 
 
 The tray shows local server status and session count. **Copy Local Socket** copies the same-device address. On macOS and Linux, **Copy Rex SSH Address** copies an address for [Rex on iOS](REX.md#connect-the-rex-mobile-app-over-ssh). For a Tailscale address, run `mpx server status`.
 
-Start the local server from the tray. Stop and restart operations require confirmation because they disconnect clients and end running programs. Restart is available for a detached server started with default options; services, custom launch options and older servers must use their original startup method. The server can restore saved layouts, but programs may start in fresh shells. **Quit Tray** removes the icon without stopping the server.
+The tray starts the local server when it opens. Use **Start Local Server** if you stop it while the tray stays open. Stop and restart require confirmation because they disconnect clients and end running programs. Restart is available for a detached server started with default options; services, custom launch options and older servers must use their original startup method. The server can restore saved layouts, but programs may start in fresh shells. **Quit Tray** removes the icon without stopping the server.

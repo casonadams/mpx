@@ -1,6 +1,6 @@
 # mpx
 
-[![Crates.io](https://img.shields.io/crates/v/mpx.svg)](https://crates.io/crates/mpx)
+[![Crate version](https://img.shields.io/crates/v/mpx.svg)](https://docs.rs/mpx/latest/mpx/)
 [![CI](https://github.com/casonadams/mpx/actions/workflows/ci.yml/badge.svg)](https://github.com/casonadams/mpx/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Documentation](https://img.shields.io/badge/docs-casonadams.github.io%2Fmpx-blue)](https://casonadams.github.io/mpx/)
@@ -23,20 +23,11 @@ mpx is a Rust terminal multiplexer with tmux keys, a server that speaks the Rex 
 
 ## Shared workspaces
 
-Run `mise run desktop` or use the [Cargo build instructions](docs/REX.md#build-from-source) to build the CLI, optional `rex` command, and tray.
+- **Terminal:** Run `mpx` to start or attach to a session. `Ctrl-b` then `d` detaches without ending programs.
+- **Server tray:** Open `mpx.app` on macOS or `mpx-gui` on Linux and Windows to manage the server without opening a terminal. See [tray controls and Start at Login](docs/DESKTOP.md).
+- **Remote:** On the host, run `mpx server status` and copy a full SSH address, including its socket path. [Open it in another mpx terminal](docs/REX.md#connect-from-another-mpx-terminal) on macOS or Linux, or add it to [Rex on iOS](docs/REX.md#connect-the-rex-mobile-app-over-ssh).
 
-```sh
-mpx                        # open a terminal session
-mpx server status          # show the SSH address on macOS and Linux
-mpx server logs -n 10      # local server diagnostics
-mpx rex new dev --window Shell
-mpx block ls -s dev -w Shell -q
-mpx attach -t dev          # Ctrl-b d detaches
-```
-
-On macOS and Linux, open `mpx`, press Ctrl-b `s`, then Ctrl-g to manage remote hosts. Add the full SSH address from `mpx server status` on the host and select its session. For Rex on iOS, enter that same address in **Add Remote Host**. See [SSH setup](docs/REX.md#connect-the-rex-mobile-app-over-ssh).
-
-Open `mpx.app` on macOS or `mpx-gui` on Linux and Windows for the [server tray](docs/DESKTOP.md). The tray starts, stops and restarts the local server, copies its address and offers Start at Login. Use plain `mpx` to attach to sessions.
+Use the [CLI commands](docs/CLI.md#shared-workspaces-and-rex-syntax) to manage sessions from scripts. To build the CLI and tray together, see [build from source](docs/REX.md#build-from-source).
 
 ---
 
@@ -47,14 +38,6 @@ Open `mpx.app` on macOS or `mpx-gui` on Linux and Windows for the [server tray](
 ```bash
 # macOS & Linux (Homebrew)
 brew install casonadams/tap/mpx
-
-# Ubuntu & Debian (APT)
-echo "deb [trusted=yes] https://casonadams.github.io/homebrew-tap/apt stable main" | sudo tee /etc/apt/sources.list.d/casonadams.list
-sudo apt update && sudo apt install mpx
-
-# Fedora & RHEL (DNF)
-curl -fsSL https://casonadams.github.io/homebrew-tap/rpm/casonadams.repo | sudo tee /etc/yum.repos.d/casonadams.repo
-sudo dnf install mpx
 
 # Cargo (crates.io)
 cargo binstall mpx || cargo install mpx
