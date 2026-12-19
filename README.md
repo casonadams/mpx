@@ -30,7 +30,8 @@ Run `mise run desktop` or use the [Cargo build instructions](docs/REX.md#build-f
 For a single executable, run `mise run portable`, then `./desktop/target/release/mpx gui`. It also runs CLI, TUI and server commands. On a Mac, use [mpx.app](docs/DESKTOP.md#start-at-login) for the system login item.
 
 ```sh
-mpx server start        # shows the Rex SSH address on macOS and Linux
+mpx                     # opens the native terminal and starts or reuses the shared server
+mpx server status       # shows the SSH address on macOS and Linux
 mpx server logs -n 10   # local server diagnostics
 mpx rex new dev --window Shell
 mpx block ls -s dev -w Shell -q  # full pane IDs for scripts
@@ -55,7 +56,7 @@ On Mac, press `Cmd-K` to switch sessions, `Cmd-P` to jump to a tab or pane, and 
 - **Open a quick terminal.** Choose [Quick Terminal](docs/DESKTOP.md#quick-terminal) in the tray. Under **Settings → Interface**, choose its host and set a global shortcut. Use **Browse** in the [path dialogs](docs/DESKTOP.md#browse-a-directory-on-the-connected-host) to pick files and directories on that host.
 - **Run in the background.** Use the [menu bar or system tray](docs/DESKTOP.md) to reopen the workspace, manage the local server and choose startup behavior. Turn on **Global Shortcut** to show or hide mpx from any app with Ctrl-Cmd-M on Mac or Ctrl-Alt-M on Linux and Windows. Closing the window leaves sessions running. In mpx.app, [background alerts](docs/DESKTOP.md#background-alerts) can bring you back to a reporting pane.
 - **Manage local tools.** Use [Settings → Server](docs/DESKTOP.md#manage-the-server) to check, stop or restart the local server and [Settings → Integrations](docs/REX.md#local-agents) to review setup for Claude Code, Codex, OpenCode or Pi.
-- **Connect a phone.** On the macOS or Linux SSH host, choose **Connect phone** or run `mpx server start`. Copy the **Local network** or **Tailscale** SSH address, then paste it into **Add Remote Host** in Rex on iOS. Keep the socket path so you reach the same server. See [SSH setup](docs/REX.md#connect-the-rex-mobile-app-over-ssh) and [what's been tested](docs/REX.md#compatibility-and-verification).
+- **Connect a phone.** Open `mpx` on the macOS or Linux SSH host, then run `mpx server status` to get its address. Copy the **Local network** or **Tailscale** SSH address into **Add Remote Host** in Rex on iOS. Keep the socket path so you reach the same server. See [SSH setup](docs/REX.md#connect-the-rex-mobile-app-over-ssh).
 - **Work with panes.** Use Ctrl-b `%` or `"` to split, Ctrl-b Ctrl-Arrow to grow a pane, Ctrl-b `[` to search and copy, and Ctrl-b `d` to detach. See [shared workspace keys](docs/KEYBINDINGS.md#shared-workspace-controls) for moves, mouse selection, links and undo.
 - **Reconnect.** Retry within 60 seconds to reclaim your client and pane sizes. mpx never replays input after a disconnect. The processes keep running on the host.
 - **Answer a [server prompt](docs/KEYBINDINGS.md#questions-from-server-actions).** In a desktop picker, use ↑ and ↓ to move, Enter to submit the choice and Esc to cancel. Keyboard input then returns to the pane.

@@ -109,10 +109,20 @@ async fn new_session(mut r: Resolved, detach: bool, force: bool) -> Result<i32, 
     r.no_restore = true;
     r.config.session.restore = false;
     if detach {
-        ensure_client(&r).await?;
+        prepare_local_session(&r).await?;
         return Ok(0);
     }
     attach(&r, None, force, AttachOpts::default()).await
+}
+
+async fn prepare_local_session(r: &Resolved) -> Result<(), String> {
+    ensure_client(r).await?;
+    if r.endpoint == ipc::endpoint_in(&r.socket_dir, &r.session)
+        && let Err(err) = crate::rex::cli::ensure_local_server(&r.socket_dir).await
+    {
+        eprintln!("mpx: could not start the shared server: {err}");
+    }
+    Ok(())
 }
 
 pub(super) async fn dispatch(command: Commands, r: Resolved) -> Result<i32, String> {
@@ -546,7 +556,7 @@ async fn attach(
             target.session, target.session
         ));
     }
-    ensure_client(&target).await?;
+    prepare_local_session(&target).await?;
     // Keep the terminal's frame buffers and event loop out of the
     // dispatch future used by every short command and idle daemon.
     Box::pin(run_tui(

@@ -310,14 +310,6 @@ impl Args {
 fn launch(a: &Args, endpoint: &Endpoint, env: &[(String, String)]) -> Result<std::process::Child> {
     let exe = std::env::current_exe()?;
     let mut cmd = Command::new(&exe);
-    // A standalone rex executable already enters the compatibility CLI.
-    // Inserting another "rex" here would recursively autostart the server.
-    if !exe
-        .file_stem()
-        .is_some_and(|n| n.eq_ignore_ascii_case("rex"))
-    {
-        cmd.arg("rex");
-    }
     cmd.args([
         "server",
         "run",
@@ -365,6 +357,14 @@ fn launch(a: &Args, endpoint: &Endpoint, env: &[(String, String)]) -> Result<std
         cmd.creation_flags(0x0000_0208); // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
     }
     Ok(cmd.spawn()?)
+}
+
+pub(crate) async fn ensure_local_server(socket_dir: &Path) -> Result<()> {
+    if std::env::var("REX_AUTOSTART").as_deref() == Ok("0") {
+        return Ok(());
+    }
+    connect(&Args::default(), &default_endpoint(socket_dir)).await?;
+    Ok(())
 }
 
 pub async fn connect(a: &Args, ep: &Endpoint) -> Result<Transport> {

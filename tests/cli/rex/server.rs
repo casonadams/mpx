@@ -1,6 +1,92 @@
 use super::*;
 
 #[tokio::test]
+async fn plain_mpx_shares_the_native_session_and_reuses_the_listener() {
+    let dir = tempfile::Builder::new()
+        .prefix("rx")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let root = dir.path();
+    let ep = format!("unix://{}/mpx/rex/control", root.display());
+    let cleanup = NativeStartup {
+        root,
+        endpoint: &ep,
+    };
+    timeout(LIMIT, async {
+        cleanup
+            .native(&[
+                "new-window",
+                "-n",
+                "shared",
+                "--pty",
+                "--",
+                "/bin/sh",
+                "-c",
+                "stty raw -echo; printf READY; exec cat",
+            ])
+            .await;
+        assert!(!root.join("mpx/rex/control").exists());
+        crate::cli::attach::drive(root, vec![]).await;
+
+        let before = cleanup.shared(&["server", "status", "--json"]).await;
+        let sessions = cleanup.shared(&["ls", "--json"]).await;
+        assert_eq!(sessions["sessions"][0]["label"], "0");
+        assert_eq!(
+            sessions["sessions"][0]["mpx_native_socket"],
+            mpx::ipc::endpoint_in(&root.join("mpx"), "0")
+        );
+
+        cleanup.native(&["-s", "second", "new-session", "-d"]).await;
+        let after = cleanup.shared(&["server", "status", "--json"]).await;
+        assert_eq!(before["instance_id"], after["instance_id"]);
+        let sessions = cleanup.shared(&["ls", "--json"]).await;
+        assert!(
+            sessions["sessions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["label"] == "second")
+        );
+    })
+    .await
+    .unwrap();
+}
+
+struct NativeStartup<'a> {
+    root: &'a Path,
+    endpoint: &'a str,
+}
+
+impl NativeStartup<'_> {
+    async fn native(&self, args: &[&str]) {
+        let mut cmd = isolated_cli(self.root);
+        cmd.args(args);
+        checked_output(cmd, 0).await;
+    }
+
+    async fn shared(&self, args: &[&str]) -> Value {
+        let text = checked_output(Fixture::command_at(self.root, self.endpoint, args), 0).await;
+        serde_json::from_str(&text).unwrap()
+    }
+}
+
+impl Drop for NativeStartup<'_> {
+    fn drop(&mut self) {
+        let _ = Fixture::command_at(self.root, self.endpoint, &["server", "stop"])
+            .as_std_mut()
+            .output();
+        for session in ["0", "second"] {
+            if self.root.join(format!("mpx/{session}.sock")).exists() {
+                let _ = isolated_cli(self.root)
+                    .args(["-s", session, "kill-server"])
+                    .as_std_mut()
+                    .output();
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn stop_rejects_ssh_before_dial_and_preserves_active_sessions_with_if_idle() {
     timeout(LIMIT, async {
         let fx = Fixture::start().await;

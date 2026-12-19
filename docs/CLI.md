@@ -10,6 +10,8 @@ mpx [OPTIONS] [COMMAND]
 
 Use [the server, desktop and SSH guide](REX.md) for `mpx server`, `mpx tui`, `mpx gui`, `mpx hosts` and Rex-compatible scripts. Prefix an overlapping command with `mpx rex` or use `mpx -S HOST` for the Rex grammar. For instance, `mpx rex run -s dev --wait -- cargo check` runs in a shared session. `mpx api list`, `mpx api describe METHOD` and `mpx api call METHOD JSON` expose the server interface. Use `mpx events` to follow events and `mpx cp` for file transfer.
 
+Plain `mpx`, `mpx attach`, and `mpx new-session` start or reuse the account's shared server for local sessions on standard sockets. The server stays running when you detach. Set `REX_AUTOSTART=0` to skip automatic startup. Custom session sockets outside the standard location are not shared automatically.
+
 On macOS and Linux, `mpx server start` and `mpx server status` show the local socket and suggested SSH addresses for the local network and, when detected, Tailscale. Use the full SSH address in [Rex on iOS](REX.md#connect-the-rex-mobile-app-over-ssh), not the same-device socket. The addresses do not verify reachability or SSH access. The JSON output includes them under `connection_addresses`.
 
 To retain the native terminal interface when connecting to another mpx host on macOS or Linux, open `mpx` and press `Ctrl-b`, `s`, then `Ctrl-g`. Press `a` and paste `label = ssh://user@host/absolute/socket` using an SSH address from `mpx server status` on the host. Select the saved host and then its session. This uses OpenSSH Unix-socket forwarding, not a remote `rex` command. Use the same full address in Rex mobile.

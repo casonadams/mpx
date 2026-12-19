@@ -1,6 +1,6 @@
 # Use mpx from a desktop, terminal or Rex client
 
-The same server keeps your sessions, windows and panes running between connections. In the Rex API, a tab is a **window** and a pane is a **block**. Use `mpx tui` from a terminal and `mpx gui` on a desktop. Use `mpx rex` for scripts that use Rex command names. Plain `mpx` still attaches directly to a local session with tmux bindings.
+Plain `mpx` attaches directly to a local session with tmux bindings and starts or reuses the shared server. Other devices can open the same session without a second shell or a desktop app. In the Rex API, a tab is a **window** and a pane is a **block**. Use `mpx gui` for the desktop or `mpx rex` for scripts that use Rex command names.
 
 ## Build from source
 
@@ -62,7 +62,7 @@ For mpx clients, `session.list` and `session.attach_all` return session summarie
 
 ### If the phone cannot find the session
 
-- **No Rex server running** — Start the shared server on the SSH host with `mpx server start`. A plain `mpx` terminal can be running while the shared server is stopped. If your installed CLI doesn't recognize `server`, use `./target/release/mpx server start` from the built checkout. Retry the full address it prints. Repeat after a restart if needed.
+- **No server running** — Open `mpx` on the SSH host or run `mpx server start` to start it without opening a terminal session. Use `mpx server status` to find the full SSH address.
 - **Host unreachable** — Check the host name, SSH port and network. A `.local` name may only work on the same network. Try a reachable IP address in **Connect phone**.
 - **SSH works but the session list differs** — Compare `mpx rex ls` and `mpx server status` on the host. Check the account and the socket path. A [Rex SSH address](https://www.superlogical.com/rex/docs/linux/remote-access) without a path can launch another server, especially if a different `rex` is on the SSH login's PATH.
 - **Socket or forwarding error** — Confirm the same server is still running. Check with the administrator that the SSH account can [forward to a Unix socket](https://man.openbsd.org/sshd_config#AllowStreamLocalForwarding). Keep the socket private to its owner.

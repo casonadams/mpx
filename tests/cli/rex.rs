@@ -87,24 +87,11 @@ impl Fixture {
     }
 
     fn command_at(root: &Path, ep: &str, args: &[&str]) -> Command {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_mpx"));
+        let mut cmd = isolated_cli(root);
         cmd.arg0("rex")
-            .current_dir(root)
-            .env_clear()
-            // Keep the instrumented CLI in the parent coverage report.
-            .envs(std::env::var_os("LLVM_PROFILE_FILE").map(|p| ("LLVM_PROFILE_FILE", p)))
-            .env("HOME", root)
             .env("MPX_STATE_DIR", root.join("state"))
-            .env("XDG_RUNTIME_DIR", root)
-            .env("XDG_CONFIG_HOME", root)
-            .env("PATH", "/usr/bin:/bin")
-            .env("SHELL", "/bin/sh")
             .args(["-S", ep, "--autostart=false", "--timeout=900ms"])
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
+            .args(args);
         cmd
     }
 
@@ -119,14 +106,7 @@ impl Fixture {
     }
 
     async fn run(&self, args: &[&str], code: i32) -> String {
-        let result = self.command(args).output().await.unwrap();
-        assert_eq!(
-            result.status.code(),
-            Some(code),
-            "{args:?}: {}",
-            String::from_utf8_lossy(&result.stderr)
-        );
-        String::from_utf8(result.stdout).unwrap()
+        checked_output(self.command(args), code).await
     }
 
     async fn json(&self, args: &[&str]) -> Value {
@@ -147,6 +127,36 @@ impl Fixture {
         ])
         .await
     }
+}
+
+fn isolated_cli(root: &Path) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_mpx"));
+    cmd.current_dir(root)
+        .env_clear()
+        // Keep the instrumented CLI in the parent coverage report.
+        .envs(std::env::var_os("LLVM_PROFILE_FILE").map(|p| ("LLVM_PROFILE_FILE", p)))
+        .env("HOME", root)
+        .env("XDG_RUNTIME_DIR", root)
+        .env("XDG_CONFIG_HOME", root)
+        .env("XDG_STATE_HOME", root)
+        .env("PATH", "/usr/bin:/bin")
+        .env("SHELL", "/bin/sh")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    cmd
+}
+
+async fn checked_output(mut cmd: Command, code: i32) -> String {
+    let result = cmd.output().await.unwrap();
+    assert_eq!(
+        result.status.code(),
+        Some(code),
+        "{cmd:?}: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    String::from_utf8(result.stdout).unwrap()
 }
 
 mod agents;

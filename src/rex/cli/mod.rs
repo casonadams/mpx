@@ -23,8 +23,8 @@ mod terminfo;
 #[cfg(unix)]
 mod tunnel;
 pub(crate) use lookup::session_target;
-pub(crate) use server::open_with;
 pub use server::{default_endpoint, endpoints, open};
+pub(crate) use server::{ensure_local_server, open_with};
 mod wait;
 use super::{
     Error, Result,
