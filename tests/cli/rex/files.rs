@@ -114,6 +114,18 @@ async fn open_file_waits_for_an_explicit_new_destination_and_never_overwrites() 
         let copy = root.join("saved");
         let bytes = b"a\0b\n\xff";
         std::fs::write(&source, bytes).unwrap();
+        // Filesystems may return a different Unicode normalization from realpath.
+        let resolved = source.canonicalize().unwrap();
+        let resolved_name = resolved.file_name().unwrap().to_str().unwrap();
+        let encoded_name = resolved_name.bytes().fold(String::new(), |mut url, b| {
+            use std::fmt::Write;
+            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                url.push(b as char);
+            } else {
+                write!(url, "%{b:02X}").unwrap();
+            }
+            url
+        });
         let (_handle, mut inbox) = Connect {
             endpoints: vec![Endpoint::parse(&fx.ep).unwrap()],
             pin: None,
@@ -137,15 +149,19 @@ async fn open_file_waits_for_an_explicit_new_destination_and_never_overwrites() 
                 .command(&["-C", &board.client, "open", input])
                 .spawn()
                 .unwrap();
-            let Some(Update::Open(link)) = inbox.recv().await else {
-                panic!("no file request");
+            let link = loop {
+                match inbox.recv().await {
+                    Some(Update::State(_)) => continue,
+                    Some(Update::Open(link)) => break link,
+                    other => panic!("expected file request, got {other:?}"),
+                }
             };
             assert!(
                 link.link
                     .destination()
-                    .ends_with("/r%C3%A9sum%C3%A9%20100%25%23.txt")
+                    .ends_with(&format!("/{encoded_name}"))
             );
-            assert!(link.link.file_source().unwrap().ends_with(name));
+            assert_eq!(Path::new(link.link.file_source().unwrap()), resolved);
             url = link.link.url().to_owned();
             match action {
                 "decline" => link.respond(false),
@@ -169,7 +185,12 @@ async fn open_file_waits_for_an_explicit_new_destination_and_never_overwrites() 
         }
         fx.run(&["open", name], 3).await;
         fx.run(&["open", "."], 2).await;
-        assert!(inbox.try_recv().is_err());
+        while let Ok(update) = inbox.try_recv() {
+            assert!(
+                matches!(update, Update::State(_)),
+                "unexpected update: {update:?}"
+            );
+        }
         drop(inbox);
         fx.close().await;
     };

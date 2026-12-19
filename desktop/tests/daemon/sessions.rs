@@ -432,28 +432,17 @@ async fn paused_balancing_leaves_rows_uneven_until_the_user_balances_them() {
         app.press("Pause automatic pane balancing")?;
         let rt = tokio::runtime::Handle::current();
         let (mut client, id, _) = rt.block_on(phone(listen));
-        for count in [2, 3] {
+        for count in [1, 2] {
             app.press("Command palette")?;
             app.type_text("Search commands", "Split below")?;
             app.press_key("enter")?;
-            rt.block_on(timeout(VIEW_WAIT, async {
-                loop {
-                    let view = client
-                        .call("session.view", json!({"session_id":id}))
-                        .await
-                        .unwrap();
-                    if view["windows"][0]["layers"][0]["blocks"]
-                        .as_array()
-                        .unwrap()
-                        .len()
-                        == count
-                    {
-                        break;
-                    }
-                    tokio::time::sleep(Duration::from_millis(5)).await;
-                }
-            }))
-            .unwrap();
+            app.wait_until(&format!("{count} new panes drawn"), VIEW_WAIT, |s| {
+                s.texts()
+                    .iter()
+                    .filter(|t| t.trim() == "test-shell-ready")
+                    .count()
+                    == count
+            })?;
         }
         let view = rt
             .block_on(client.call("session.view", json!({"session_id":id})))
@@ -901,21 +890,33 @@ async fn moving_a_split_to_a_new_tab_retains_the_terminal_and_focus() {
     .await
 }
 
+fn show_move_tab_to_new_window(app: &mut Headless) -> Result<(), String> {
+    app.press("Command palette")?;
+    app.type_text("Search commands", "Move tab to new window")?;
+    app.press_key("enter")?;
+    app.wait_for_within("Move tab to new window?", WAIT)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelling_a_tab_move_keeps_the_original_window_and_its_input() {
+    exercise([1, 1], |app, _| {
+        open_tab_with_output(app)?;
+        show_move_tab_to_new_window(app)?;
+        app.press("Cancel")?;
+        app.wait_for_gone("Move tab to new window?", VIEW_WAIT)?;
+        assert_eq!(app.window_ids()?, ["main"]);
+        app.press_keys(&["s", "t", "a", "y", "enter"])?;
+        wait_for_shell_line(app, "stay")
+    })
+    .await
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn moving_a_tab_to_a_new_window_uses_an_independent_session_and_preserves_input() {
     exercise([1, 1], |app, _| {
         app.press_key(super::fixture::platform("cmd+/", "ctrl+shift+/"))?;
         open_tab_with_output(app)?;
-        let show = |app: &mut Headless| -> Result<(), String> {
-            app.press("Command palette")?;
-            app.type_text("Search commands", "Move tab to new window")?;
-            app.press_key("enter")?;
-            app.wait_for_within("Move tab to new window?", WAIT)
-        };
-        show(app)?;
-        app.press("Cancel")?;
-        assert_eq!(app.window_ids()?.len(), 1);
-        show(app)?;
+        show_move_tab_to_new_window(app)?;
         app.press("Move tab")?;
         app.wait_for_within("monitor", VIEW_WAIT)?;
         app.wait_for_within("keep", VIEW_WAIT)?;

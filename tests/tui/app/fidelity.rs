@@ -378,20 +378,22 @@ async fn links_underlines_sync_and_overlays_keep_the_terminal_identical() {
     h.emit(MAIN, "\x1b[?2026l SYNC-END", "SYNC-END").await;
     check(&mut h, "synchronized update ended").await;
 
-    // A popup covers its box of the panes; the panes outside it still match their screens.
-    h.command("display-popup -E -w 40 -h 10 'printf POPUP-OUT; read x'")
+    // A completed popup remains open without -E, so rendering does not depend on PTY input
+    // translation or on when the command exits.
+    h.command("display-popup -w 40 -h 10 'printf POPUP-OUT'")
         .await;
     h.until_popup("popup printed", |popup| {
         screen_text(popup).contains("POPUP-OUT")
     })
     .await;
+    h.until_popup("popup exited", |popup| popup.exited).await;
     let popup = match &h.app.mode {
         Mode::Popup(popup) => popup.rect,
         _ => panic!("popup should be open"),
     };
     check_masked(&mut h, "popup overlay", &[popup]).await;
     h.key(KeyCode::Enter).await;
-    h.until_popup("popup closed", |_| false).await;
+    assert!(h.mode_is_normal(), "popup closed");
     check(&mut h, "popup closed").await;
 
     // A menu covers its own box the same way.
