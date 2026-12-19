@@ -8,11 +8,16 @@ use crate::command::{Command, PaletteTab, PaneCommand, SessionCommand, WindowCom
 use crate::layout::Rect;
 use crate::tui::canvas::BoxRows;
 use crate::tui::overlay::nav::{ListState, fuzzy_match, has_ctrl};
-use crate::tui::overlay::tree_view::{TreePane, TreeSession, TreeWindow, load_sessions};
+use crate::tui::overlay::tree_view::{
+    TreePane, TreeSession, TreeWindow, load_session, load_sessions,
+};
 use crate::tui::overlay::widgets::{self, Span, Tone, fit, write_span_row};
 use crate::tui::overlay::{HelpEntry, OverlayAction, OverlayCtx};
 use crate::tui::prompt::PromptState;
 
+#[cfg(unix)]
+const HINTS: &str = "◄ ►/Tab: tabs  ▲ ▼: move  Enter: run  Ctrl-g: hosts  Esc: close";
+#[cfg(not(unix))]
 const HINTS: &str = "◄ ►/Tab: tabs  ▲ ▼/C-n/p: move  Enter: run  Esc: close";
 /// Widest title column and shortcut column of a row; longer ones are cut with `…`.
 const MAX_LABEL_WIDTH: usize = 30;
@@ -174,7 +179,10 @@ impl PaletteView {
         if self.initial_loaded && self.tab != PaletteTab::Sessions {
             return;
         }
-        let mut sessions = load_sessions(ctx.socket_dir).await;
+        let mut sessions = match ctx.remote_endpoint {
+            Some(endpoint) => load_session(endpoint).await.into_iter().collect(),
+            None => load_sessions(ctx.socket_dir).await,
+        };
         sessions.sort_by_key(|s| s.name != self.current_session);
         self.sessions = sessions;
         self.initial_loaded = true;
@@ -375,6 +383,10 @@ impl PaletteView {
 
     fn handle_nav_key(&mut self, key: KeyEvent) -> Option<OverlayAction> {
         let is_alt = key.modifiers.contains(KeyModifiers::ALT);
+        #[cfg(unix)]
+        if key.code == KeyCode::Char('g') && has_ctrl(key) {
+            return Some(OverlayAction::Hosts);
+        }
         if key.code == KeyCode::Esc || (key.code == KeyCode::Char('c') && has_ctrl(key)) {
             return Some(OverlayAction::Close);
         }

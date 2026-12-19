@@ -7,7 +7,11 @@ use crate::tui::overlay::widgets::{
     self, Span, Tone, age_label, fit, join_meta, now_ms, short_path, tail_lines,
 };
 
-const HINTS: &str = "j/k move  l/Enter open  h collapse  / filter  x kill  p preview  q close";
+#[cfg(unix)]
+const HINTS: &str =
+    "j/k move  Enter open  H hosts  h collapse  / filter  x kill  p preview  q close";
+#[cfg(not(unix))]
+const HINTS: &str = "j/k move  Enter open  h collapse  / filter  x kill  p preview  q close";
 const PREVIEW_MIN_HEIGHT: u16 = 14;
 const TAG_COLS: usize = 10;
 const DETAIL_COLS: usize = 24;

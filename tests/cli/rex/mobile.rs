@@ -19,6 +19,7 @@ async fn server_status_gives_the_phone_a_route_to_the_live_session_without_chang
         let session = fx.create_session().await;
         let info = fx.json(&["__internal", "autostart-status"]).await;
         assert_eq!(info["endpoint"], fx.ep);
+        assert!(info.get("connection_addresses").is_none());
         use std::{fs, os::unix::fs::PermissionsExt};
         let cli = fx.dir.path().join("tailscale");
         fs::write(
@@ -57,6 +58,7 @@ async fn server_status_gives_the_phone_a_route_to_the_live_session_without_chang
                     Some(host)
                 );
             }
+            assert_connection_addresses_json(&fx, verb, &output).await;
             let list = fx.json(&["-S", &socket, "ls", "--json"]).await;
             assert_eq!(list["sessions"][0]["session_id"], session["session_id"]);
         }
@@ -66,6 +68,34 @@ async fn server_status_gives_the_phone_a_route_to_the_live_session_without_chang
     })
     .await
     .unwrap();
+}
+
+async fn assert_connection_addresses_json(fx: &Fixture, verb: &str, text: &str) {
+    let result = fx
+        .command(&["server", verb, "--json"])
+        .env("PATH", format!("{}:/usr/bin:/bin", fx.dir.path().display()))
+        .output()
+        .await
+        .unwrap();
+    assert!(result.status.success(), "{:?}", result.stderr);
+    let json: Value = serde_json::from_slice(&result.stdout).unwrap();
+    let addresses = json["connection_addresses"].as_array().unwrap();
+    for label in [
+        "This device only",
+        "Local network (SSH)",
+        "Tailscale IPv4 (SSH)",
+        "Tailscale IPv6 (SSH)",
+    ] {
+        let uri = text
+            .lines()
+            .find_map(|line| line.strip_prefix(&format!("  {label}: ")))
+            .unwrap();
+        assert!(
+            addresses
+                .iter()
+                .any(|entry| entry["label"] == label && entry["uri"] == uri)
+        );
+    }
 }
 
 struct Channel {

@@ -121,7 +121,7 @@ mpx rename-session -t 0 dev
 - **Commands**: Fuzzy search and execute all multiplexer commands (`split-window`, `kill-pane`, `resize`, `rename`).
 - **Keybindings**: Searchable cheat sheet of all keyboard shortcuts.
 
-`Prefix s` and `Prefix w` open the interactive session and window tree chooser (`choose-tree`).
+`Prefix s` and `Prefix w` open the native session and window picker. On macOS and Linux, press `Ctrl-g` in the picker to open **Remote hosts**, then `a` to add the full SSH address printed by `mpx server status` on the other mpx host. In the classic `choose-tree`, press `H` instead. The same Rex address works in Rex mobile; no separate `rex` executable is needed for these explicit socket addresses.
 
 With the mouse, a left click focuses a pane, a middle click pastes the top paste buffer into the pane under the pointer, and a right click opens a menu for what is there: pane (split, swap, kill, mark, zoom, disable input), window tab, session name, or split border (layouts). [KEYBINDINGS.md](docs/KEYBINDINGS.md#mouse) lists every mouse action.
 

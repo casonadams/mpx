@@ -2,6 +2,8 @@
 pub mod buffer_view;
 pub mod client_view;
 pub mod help_view;
+#[cfg(unix)]
+mod hosts;
 pub mod nav;
 pub mod palette_view;
 pub mod text_view;
@@ -34,6 +36,10 @@ pub enum OverlayAction {
     Run(Vec<Command>),
     /// Delete the named paste buffer; the overlay stays open and reloads.
     DeleteBuffer(String),
+    #[cfg(unix)]
+    Hosts,
+    #[cfg(unix)]
+    LocalSession,
 }
 
 pub struct OverlayCtx<'a> {
@@ -44,6 +50,7 @@ pub struct OverlayCtx<'a> {
     pub cwd: Option<&'a str>,
     /// Directory holding the session sockets, used to discover other sessions.
     pub socket_dir: &'a Path,
+    pub remote_endpoint: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -59,6 +66,8 @@ pub enum Overlay {
     Buffers(BufferView),
     Clients(ClientView),
     Text(TextView),
+    #[cfg(unix)]
+    Hosts(hosts::Hosts),
 }
 
 /// Runs `$call` on the view inside `$self`, whichever overlay it is.
@@ -71,11 +80,18 @@ macro_rules! each_view {
             Overlay::Buffers($view) => $call,
             Overlay::Clients($view) => $call,
             Overlay::Text($view) => $call,
+            #[cfg(unix)]
+            Overlay::Hosts($view) => $call,
         }
     };
 }
 
 impl Overlay {
+    #[cfg(unix)]
+    pub(super) fn hosts(path: std::path::PathBuf, local: bool) -> Self {
+        Self::Hosts(hosts::Hosts::new(path, local))
+    }
+
     pub fn tree() -> Self {
         Overlay::Tree(TreeView::default())
     }
@@ -110,6 +126,8 @@ impl Overlay {
             Overlay::Buffers(view) => view.refresh(ctx).await,
             Overlay::Clients(view) => view.refresh(ctx).await,
             Overlay::Text(_) => {}
+            #[cfg(unix)]
+            Overlay::Hosts(_) => {}
         }
     }
 

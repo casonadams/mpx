@@ -222,17 +222,40 @@ async fn server_details(c: &mut Control, connected: &Endpoint) -> Result<(Value,
 }
 
 async fn status(a: &Args, c: &mut Control, connected: &Endpoint) -> Result<i32> {
-    let (s, _) = server_details(c, connected).await?;
-    if a.flag("json") || a.word(0) == "__internal" {
+    let (mut s, _) = server_details(c, connected).await?;
+    if a.word(0) == "__internal" {
+        pretty(&s)?;
+        return Ok(0);
+    }
+    #[cfg(unix)]
+    let addresses = if connected.is_local_listener(&s) {
+        let login = super::remote::local_ssh_target();
+        let tailnet = super::remote::tailscale_ips().await;
+        connected.connection_addresses(&login, &tailnet)
+    } else {
+        Vec::new()
+    };
+    if a.flag("json") {
+        #[cfg(unix)]
+        {
+            s["connection_addresses"] = json!(
+                addresses
+                    .iter()
+                    .map(|address| { json!({"label":address.label, "uri":address.uri}) })
+                    .collect::<Vec<_>>()
+            );
+        }
+        #[cfg(not(unix))]
+        {
+            s["connection_addresses"] = json!([]);
+        }
         pretty(&s)?;
     } else {
         print!("{}", output::status(&s, None));
         #[cfg(unix)]
-        if connected.is_local_listener(&s) {
-            let login = super::remote::local_ssh_target();
-            let tailnet = super::remote::tailscale_ips().await;
+        if !addresses.is_empty() {
             println!("\nRex connection addresses:");
-            for address in connected.connection_addresses(&login, &tailnet) {
+            for address in addresses {
                 println!("  {}: {}", address.label, address.uri);
             }
         }

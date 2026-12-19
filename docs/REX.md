@@ -56,6 +56,10 @@ Starting the mpx server creates a private socket on the host. To reach it from i
 3. In Rex on the phone, choose [**Add Remote Host**](https://www.superlogical.com/rex/docs/reference/ios-actions). Use the **full** address, for example `ssh://alice@studio.local/tmp/mpx-501/rex/control`. Replace the hostname with a reachable name or IP address if needed. For a different SSH port, use `alice@host:2222` before the path. Keep the path from your own server.
 4. Verify the SSH host key fingerprint before trusting the host. Keep the server running, select a session and [check the live session](#check-the-live-session).
 
+`mpx server start --json` and `mpx server status --json` include `connection_addresses`, an array of `{ "label": ..., "uri": ... }` objects. Copy an SSH URI for the phone; `This device only` identifies the local Rex control socket. The list is empty when the connected endpoint is not a confirmed local listener. The hidden autostart status command does not discover addresses.
+
+For mpx clients, `session.list` and `session.attach_all` return session summaries with `session_id`, `label` and, when available, `mpx_native_socket`: the absolute path to that session's native Unix socket on the server. This is not the Rex control socket in the SSH URI. The field is omitted on unsupported endpoints.
+
 ### If the phone cannot find the session
 
 - **No Rex server running** — Start the shared server on the SSH host with `mpx server start`. A plain `mpx` terminal can be running while the shared server is stopped. If your installed CLI doesn't recognize `server`, use `./target/release/mpx server start` from the built checkout. Retry the full address it prints. Repeat after a restart if needed.
@@ -80,7 +84,7 @@ ssh -T alice@build.example.org 'command -v rex && rex version'
 ssh -T alice@build.example.org 'rex --autostart=false __internal autostart-status'
 ```
 
-The mpx SSH client uses `rex __internal dial-stdio` over SSH stdin/stdout. Shell startup output on stdout can corrupt that byte stream.
+With a full socket address on macOS or Linux, mpx uses OpenSSH Unix-socket forwarding without starting a remote shell or helper. The remote server must already be running and the SSH login must allow Unix-socket forwarding. Pathless addresses use `rex __internal dial-stdio` over SSH stdin/stdout; shell startup output on stdout can corrupt that byte stream.
 
 ### Check the live session
 

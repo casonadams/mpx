@@ -49,7 +49,7 @@ If you pause after the prefix, a shortcut popup lists common action keys after `
 
 | Key | Command | Description |
 | :--- | :--- | :--- |
-| `s` | `palette sessions` / `choose-tree` | Interactive session and pane picker |
+| `s` | `palette sessions` / `choose-tree` | Interactive session and pane picker; `Ctrl-g` (`H` in the classic tree) opens Remote hosts on Unix |
 | `w` | `palette sessions` / `choose-tree` | Interactive window and pane picker |
 | `$` | `command-prompt -I "#S"` | Rename current session (prompt prefilled with the current name) |
 | `(` / `)` | `prev-session` / `next-session` | Switch sessions |

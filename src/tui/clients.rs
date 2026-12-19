@@ -8,7 +8,6 @@ use crate::protocol::ClientTarget;
 
 use super::app::{App, Flow};
 use super::overlay::Overlay;
-use crate::command;
 
 /// How long a reported input keeps this client's activity current.
 const ACTIVITY_REPORT: std::time::Duration = std::time::Duration::from_secs(1);
@@ -63,7 +62,14 @@ impl App {
     /// `list-clients [-t session] [-F format]`: the clients of `target` (of every session without
     /// one), a line each, in an overlay.
     pub async fn list_clients(&mut self, target: Option<String>, format: Option<String>) -> Flow {
-        let mut rows = clients::attached_clients(&self.launch.socket_dir).await;
+        let mut rows = if self.remote_host().is_some() {
+            match clients::attached_at(&mut self.client, &self.endpoint).await {
+                Ok(rows) => rows,
+                Err(error) => return self.say(error),
+            }
+        } else {
+            clients::attached_clients(&self.launch.socket_dir).await
+        };
         if let Some(session) = target {
             rows.retain(|r| r.info.session == session);
         }
@@ -120,15 +126,18 @@ impl App {
     /// Runs a command line another client of the session forwarded here (`switch-client` run from
     /// the command line).
     pub async fn run_forwarded(&mut self, line: &str) -> Flow {
-        match command::parse_scoped(line, &self.config.alias, &self.session) {
-            Ok(cmd) => self.run(cmd).await,
-            Err(e) => self.say(e),
+        if self.remote_host().is_some() {
+            return Flow::Continue;
         }
+        self.run_command_line(line, false).await
     }
 
     /// The daemon of the session the client called `name` is attached to.
     async fn endpoint_of(&self, name: &str) -> Result<String, String> {
         if name == self.attachment.terminal.name {
+            return Ok(self.endpoint.clone());
+        }
+        if self.remote_host().is_some() {
             return Ok(self.endpoint.clone());
         }
         let rows = clients::attached_clients(&self.launch.socket_dir).await;

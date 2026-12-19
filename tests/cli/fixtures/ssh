@@ -6,6 +6,40 @@ set -eu
     read -r endpoint
 } < "$TMPDIR/transport"
 case "$mode" in
+    forward)
+        control=
+        forward=
+        operation=
+        master=
+        no_command=no
+        while [ "$#" -gt 0 ]; do
+            case "$1" in
+                -oControlPath=*) control=${1#*=} ;;
+                -oControlMaster=*) master=${1#*=} ;;
+                -N) no_command=yes ;;
+                -S) shift; control=$1 ;;
+                -O) shift; operation=$1 ;;
+                -L) shift; forward=$1 ;;
+                --)
+                    shift
+                    [ "$#" -eq 1 ] || exit 2
+                    [ "$1" = "ssh://build" ] || exit 2
+                    break
+                    ;;
+            esac
+            shift
+        done
+        if [ "$operation" = forward ]; then
+            [ -n "$control" ] && [ -n "$forward" ] || exit 2
+            printf 'forward %s %s\n' "$control" "$forward" >> "$TMPDIR/forward-routes"
+            SSH_FIXTURE_ROLE=request SSH_FIXTURE_CONTROL="$control" SSH_FIXTURE_FORWARD="$forward" \
+                exec "$SSH_FIXTURE_BIN" --exact cli::rex::ssh::ssh_forward_fixture_process --nocapture
+        fi
+        [ "$no_command" = yes ] && [ "$master" = yes ] && [ -n "$control" ] || exit 2
+        printf 'master %s\n' "$control" >> "$TMPDIR/forward-routes"
+        SSH_FIXTURE_ROLE=master SSH_FIXTURE_CONTROL="$control" \
+            exec "$SSH_FIXTURE_BIN" --exact cli::rex::ssh::ssh_forward_fixture_process --nocapture
+        ;;
     auth)
         echo run >> "$TMPDIR/attempts"
         echo 'Permission denied, rex: command not found, private details' >&2

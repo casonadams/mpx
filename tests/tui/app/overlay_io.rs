@@ -12,6 +12,36 @@ use mpx::tui::overlay::{OverlayCtx, PaletteTab, PaletteView};
 use super::support::{Sandbox, pane};
 use crate::tui::overlay::draw_tree;
 
+#[cfg(unix)]
+#[tokio::test]
+async fn native_session_picker_saves_a_pasted_full_mpx_address() {
+    use super::support::{ECHO, Harness};
+    use mpx::{keys::Event, rex::hosts::Profiles};
+
+    let mut h = Harness::start(Config::default(), ECHO).await;
+    let file = h.sandbox.socket_dir.join("peers/hosts.json");
+    h.app.launch.host_profiles = file.clone();
+    h.prefixed_char('s').await;
+    h.ctrl('g').await;
+    assert!(h.frame().await.contains("Remote hosts"));
+    h.key(KeyCode::Char('a')).await;
+    h.event(Event::Paste(
+        "build = ssh://build.test/tmp/mpx/control".into(),
+    ))
+    .await;
+    h.key(KeyCode::Enter).await;
+    let frame = h.frame().await;
+    assert!(frame.contains("build") && frame.contains("ssh://build.test/tmp/mpx/control"));
+    assert_eq!(
+        Profiles::read(&file)
+            .unwrap()
+            .get("build")
+            .unwrap()
+            .endpoints,
+        ["ssh://build.test/tmp/mpx/control"],
+    );
+}
+
 fn key(c: char) -> KeyEvent {
     KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE)
 }
@@ -70,6 +100,7 @@ async fn refreshed_tree(fleet: &Fleet) -> TreeView {
         config: &config,
         cwd: None,
         socket_dir: fleet.sandbox.socket_dir.as_path(),
+        remote_endpoint: None,
     };
     let mut tree = TreeView::default();
     tree.refresh(&mut ctx).await;
@@ -125,6 +156,7 @@ async fn tree_preview_shows_the_selected_sessions_focused_pane_and_toggles_off()
         config: &config,
         cwd: None,
         socket_dir: fleet.sandbox.socket_dir.as_path(),
+        remote_endpoint: None,
     };
     let mut tree = TreeView::default();
     tree.refresh(&mut ctx).await;
@@ -180,6 +212,7 @@ async fn palette_reloads_sessions_only_while_its_sessions_tab_is_shown() {
         config: &config,
         cwd: None,
         socket_dir: fleet.sandbox.socket_dir.as_path(),
+        remote_endpoint: None,
     };
     let mut palette = PaletteView::new(PaletteTab::Commands, Vec::new(), "alpha");
     palette.refresh(&mut ctx).await;

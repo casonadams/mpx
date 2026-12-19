@@ -36,6 +36,9 @@ impl App {
     }
 
     async fn step_session(&mut self, next: bool) -> Flow {
+        if self.remote_host().is_some() {
+            return self.say("Use the host picker to switch remote sessions.");
+        }
         let infos = ipc::session_infos(&self.launch.socket_dir).await;
         let live: Vec<_> = infos
             .iter()

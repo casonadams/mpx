@@ -1,5 +1,98 @@
 use super::*;
 
+// Re-executed only by the isolated SSH fixture. The master owns the Unix
+// listeners; the control request adds one forwarding route to that master.
+#[test]
+fn ssh_forward_fixture_process() {
+    use std::os::unix::fs::PermissionsExt;
+    use tokio::net::{UnixListener, UnixStream};
+    let Ok(role) = std::env::var("SSH_FIXTURE_ROLE") else {
+        return;
+    };
+    let control = std::env::var("SSH_FIXTURE_CONTROL").unwrap();
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            if role == "request" {
+                let mut stream = UnixStream::connect(control).await.unwrap();
+                stream
+                    .write_all(std::env::var("SSH_FIXTURE_FORWARD").unwrap().as_bytes())
+                    .await
+                    .unwrap();
+                stream.shutdown().await.unwrap();
+                let mut response = [0];
+                stream.read_exact(&mut response).await.unwrap();
+                assert_eq!(response[0], 1);
+                return;
+            }
+            assert_eq!(role, "master");
+            let directory = Path::new(&control).parent().unwrap();
+            assert_eq!(
+                std::fs::metadata(directory).unwrap().permissions().mode() & 0o777,
+                0o700
+            );
+            let listener = UnixListener::bind(control).unwrap();
+            let (mut request, _) = listener.accept().await.unwrap();
+            let mut route = String::new();
+            request.read_to_string(&mut route).await.unwrap();
+            let (local, remote) = route.split_once(':').unwrap();
+            let forward = UnixListener::bind(local).unwrap();
+            request.write_all(&[1]).await.unwrap();
+            loop {
+                let (mut client, _) = forward.accept().await.unwrap();
+                let remote = remote.to_owned();
+                tokio::spawn(async move {
+                    let mut server = UnixStream::connect(remote).await.unwrap();
+                    let _ = tokio::io::copy_bidirectional(&mut client, &mut server).await;
+                });
+            }
+        });
+}
+
+#[tokio::test]
+async fn explicit_ssh_socket_forwards_without_remote_helper() {
+    timeout(LIMIT, async {
+        let f = Fixture::start().await;
+        f.create_session().await;
+        let root = f.dir.path();
+        f.ssh("forward");
+        let remote = f.ep.strip_prefix("unix://").unwrap();
+        let address = format!("ssh://build{remote}");
+        let output = Fixture::command_at(root, &address, &["ls", "--json"])
+            .env("TMPDIR", root)
+            .env("PATH", root)
+            .env("SSH_FIXTURE_BIN", std::env::current_exe().unwrap())
+            .output()
+            .await
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let sessions: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert!(sessions.to_string().contains("project"), "{sessions}");
+        let routes = std::fs::read_to_string(root.join("forward-routes")).unwrap();
+        let mut lines = routes.lines();
+        let control = lines.next().unwrap().strip_prefix("master ").unwrap();
+        let request = lines.next().unwrap().strip_prefix("forward ").unwrap();
+        assert!(lines.next().is_none());
+        let forward = request.strip_prefix(&format!("{control} ")).unwrap();
+        let (local, destination) = forward.split_once(':').unwrap();
+        assert_eq!(destination, remote);
+        let directory = Path::new(local).parent().unwrap();
+        assert_eq!(Path::new(control).parent(), Some(directory));
+        // The CLI has exited, so both the master and its private sockets
+        // must already be gone.
+        assert!(!directory.exists());
+        f.close().await;
+    })
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn ssh_command_named_rex_starts_one_server_and_honors_no_autostart() {
     timeout(LIMIT, async {

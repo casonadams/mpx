@@ -27,8 +27,17 @@ pub fn pick<'a>(temp: &'a mut Option<Client>, main: &'a mut Client) -> &'a mut C
     }
 }
 
-/// Whether the session behind `client` has a pane to show; one without has nothing to attach to,
-/// and the TUI would end on its first frame.
+async fn attached_clients(endpoint: &str, name: &str) -> Result<(Client, Client), String> {
+    let not_running = || format!("session '{name}' is not running");
+    let mut client = Client::connect(endpoint).await.map_err(|_| not_running())?;
+    if !shows_panes(&mut client).await {
+        return Err(format!("session '{name}' has no panes"));
+    }
+    let sub = Client::connect(endpoint).await.map_err(|_| not_running())?;
+    Ok((client, sub))
+}
+
+/// An empty session ends the TUI on its first frame.
 async fn shows_panes(client: &mut Client) -> bool {
     client
         .layout(80, 24)
@@ -62,11 +71,25 @@ pub fn pick_session<'a>(
 }
 
 impl App {
+    pub(super) fn remote_host(&self) -> Option<&str> {
+        #[cfg(unix)]
+        {
+            self.remote.as_ref().map(|remote| remote.host.as_str())
+        }
+        #[cfg(not(unix))]
+        {
+            None
+        }
+    }
+
     /// Attaches to another session by name. Fails, leaving the current session in place, when it
     /// is not running or has no panes.
     pub async fn switch_session(&mut self, name: &str) -> Result<(), String> {
         if name == self.session {
             return Ok(());
+        }
+        if self.remote_host().is_some() {
+            return Err("Use the host picker to switch remote sessions.".into());
         }
         let infos = ipc::session_infos(&self.launch.socket_dir).await;
         let target = pick_session(&infos, name)?;
@@ -75,12 +98,69 @@ impl App {
 
     /// Attaches to the session whose daemon listens on `endpoint`, known as `name`.
     pub async fn attach_endpoint(&mut self, endpoint: &str, name: &str) -> Result<(), String> {
-        let not_running = || format!("session '{name}' is not running");
-        let mut client = Client::connect(endpoint).await.map_err(|_| not_running())?;
-        if !shows_panes(&mut client).await {
-            return Err(format!("session '{name}' has no panes"));
+        let (client, sub) = attached_clients(endpoint, name).await?;
+        #[cfg(unix)]
+        let previous = self.remote.take();
+        #[cfg(unix)]
+        if let Some(remote) = &previous {
+            self.attachment
+                .terminal
+                .name
+                .clone_from(&remote.local_client.0);
+            self.attachment.terminal.parent_pid = remote.local_client.1;
         }
-        let sub = Client::connect(endpoint).await.map_err(|_| not_running())?;
+        self.install_session(endpoint, name, client, sub).await;
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    pub(super) async fn attach_remote(
+        &mut self,
+        host: String,
+        connection: super::remote::RemoteConnection,
+    ) -> Result<(), String> {
+        let super::remote::RemoteConnection { name, tunnel } = connection;
+        let endpoint = tunnel.path().to_string();
+        let (client, sub) = tokio::time::timeout(
+            std::time::Duration::from_secs(8),
+            attached_clients(&endpoint, &name),
+        )
+        .await
+        .map_err(|_| "Attaching to the remote session timed out")??;
+        let previous = self.remote.take();
+        let (local, local_client) = if let Some(remote) = &previous {
+            (remote.local.clone(), remote.local_client.clone())
+        } else {
+            (
+                (self.endpoint.clone(), self.session.clone()),
+                (
+                    self.attachment.terminal.name.clone(),
+                    self.attachment.terminal.parent_pid,
+                ),
+            )
+        };
+        self.attachment.terminal.parent_pid = None;
+        self.attachment.terminal.name = format!("ssh:{}", uuid::Uuid::now_v7());
+        self.remote = Some(super::remote::RemoteAttachment {
+            host,
+            local,
+            local_client,
+            _tunnel: tunnel,
+        });
+        self.install_session(&endpoint, &name, client, sub).await;
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    pub(super) async fn return_local(&mut self) -> Result<(), String> {
+        let Some(remote) = &self.remote else {
+            return Ok(());
+        };
+        let (endpoint, name) = remote.local.clone();
+        self.attach_endpoint(&endpoint, &name).await
+    }
+
+    async fn install_session(&mut self, endpoint: &str, name: &str, client: Client, sub: Client) {
         if self.session != name {
             self.attachment.previous_session = Some(self.session.clone());
         }
@@ -91,7 +171,6 @@ impl App {
         self.reset_view();
         self.subscribe(sub);
         self.refresh_nodes().await;
-        Ok(())
     }
 
     /// Switches to the named session, reporting failure on the status row.
@@ -105,6 +184,7 @@ impl App {
     /// Clears per-session view state so the next frame reloads panes from the new session.
     fn reset_view(&mut self) {
         self.vt.clear();
+        self.passthroughs.clear();
         self.pane_dims.clear();
         self.expected.clear();
         self.layout.dirty = true;
@@ -133,6 +213,9 @@ impl App {
         }
         match session.filter(|s| *s != self.session.as_str()) {
             None => Ok((None, pane.to_string())),
+            Some(_) if self.remote_host().is_some() => {
+                Err("Select the remote session before targeting its panes.".into())
+            }
             Some(other) => {
                 let endpoint = ipc::endpoint_in(&self.launch.socket_dir, other);
                 let client = Client::connect(&endpoint)

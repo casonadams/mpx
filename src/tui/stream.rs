@@ -197,10 +197,11 @@ impl App {
             self.outer.bells.push(name.to_string());
         }
         let pass = vt.take_passthroughs();
-        if self
-            .config
-            .allow_passthrough
-            .allows(name == self.active_pane)
+        if self.remote_host().is_none()
+            && self
+                .config
+                .allow_passthrough
+                .allows(name == self.active_pane)
         {
             for sequence in &pass {
                 self.host.colors.follow(&self.host.original, sequence);

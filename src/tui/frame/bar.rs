@@ -226,10 +226,11 @@ fn status_line(app: &App, width: usize) -> Line {
     let vars = active_vars(app);
     let lists = loop_lists(app);
     let now = crate::node::now_ms();
-    let left = truncate(
-        format_status(&config.status_left, &vars, &lists, now),
-        config.status_left_length,
-    );
+    let mut left = format_status(&config.status_left, &vars, &lists, now);
+    if let Some(host) = app.remote_host() {
+        left.insert(0, crate::tui::statusline::Seg::plain(format!("{host} ")));
+    }
+    let left = truncate(left, config.status_left_length);
     let right = truncate(
         format_status(&config.status_right, &vars, &lists, now),
         config.status_right_length,

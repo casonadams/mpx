@@ -33,7 +33,12 @@ impl ClientView {
             return;
         }
         self.loaded_at = Some(Instant::now());
-        self.clients = clients::attached_clients(ctx.socket_dir).await;
+        self.clients = match ctx.remote_endpoint {
+            Some(endpoint) => clients::attached_at(ctx.client, endpoint)
+                .await
+                .unwrap_or_default(),
+            None => clients::attached_clients(ctx.socket_dir).await,
+        };
         let len = self.visible().len();
         self.list.clamp(len);
     }

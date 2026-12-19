@@ -108,6 +108,8 @@ impl Endpoint {
 
     /// Pin Rex to this Unix socket. With only a hostname, the SSH login's
     /// default rex command can select or start a different server.
+    /// Unix clients forward explicit sockets without a remote helper; Windows
+    /// clients currently require the remote Rex helper.
     pub fn phone_address(&self, target: &str) -> Result<String> {
         let Self::Local(socket) = self else {
             return Err(Error::bad("Use the socket on the SSH host"));
@@ -193,6 +195,13 @@ impl Endpoint {
                 }
             }),
             Self::Ssh(address) | Self::SshWithAgent(address, _) => {
+                #[cfg(unix)]
+                if !destination(address)?.1.is_empty() {
+                    let forward = SshSocket::open(self, Duration::from_secs(9)).await?;
+                    let mut transport = Transport::local(forward.path()).await?;
+                    transport.forward = Some(forward);
+                    return Ok(transport);
+                }
                 let args = channel_args(address, autostart, mux)?;
                 let home = mux.map(|(m, _)| m.home.clone()).unwrap_or_default();
                 let agent = match self {
@@ -391,6 +400,128 @@ fn channel_args(uri: &str, autostart: bool, mux: Option<(&Channels, bool)>) -> R
     Ok(args)
 }
 
+/// An owned, private local forwarding socket for an explicit SSH socket URI.
+/// Dropping this value terminates OpenSSH and removes the local socket.
+#[cfg(unix)]
+pub struct SshSocket {
+    _child: Child,
+    _directory: tempfile::TempDir,
+    path: String,
+}
+
+#[cfg(unix)]
+impl SshSocket {
+    pub async fn open(endpoint: &Endpoint, limit: Duration) -> Result<Self> {
+        let (uri, agent) = match endpoint {
+            Endpoint::Ssh(uri) => (uri, None),
+            Endpoint::SshWithAgent(uri, agent) => (uri, Some(agent)),
+            Endpoint::Local(_) => return Err(Error::bad("An SSH socket address is required")),
+        };
+        let (target, remote, _) = destination(uri)?;
+        if remote.is_empty() {
+            return Err(Error::bad("An explicit SSH socket path is required"));
+        }
+        timeout(limit, async {
+            // A short, private path is necessary for Unix-domain socket limits.
+            let (directory, control) = Channels::socket(Path::new("/tmp"))
+                .ok_or_else(|| Error::internal("Cannot create a private SSH socket directory"))?;
+            let path = directory
+                .path()
+                .join("forward")
+                .to_string_lossy()
+                .into_owned();
+            let mut args = ssh_options();
+            // The master must clear configured forwards. Request our forward
+            // separately: ClearAllForwardings also clears command-line -L.
+            for arg in &mut args {
+                if arg == "-oControlMaster=no" {
+                    *arg = "-oControlMaster=yes".into();
+                } else if arg == "-oControlPath=none" {
+                    *arg = format!("-oControlPath={control}");
+                }
+            }
+            args.extend([
+                "-oForkAfterAuthentication=no".into(),
+                "-N".into(),
+                "--".into(),
+                format!("ssh://{target}"),
+            ]);
+            let mut child = agent
+                .map_or_else(|| Command::new("ssh"), AgentSocket::client)
+                .args(args)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .kill_on_drop(true)
+                .spawn()?;
+            let mut stderr = child.stderr.take().unwrap();
+            let diagnostics = tokio::spawn(async move {
+                let mut sample = Vec::new();
+                let _ = (&mut stderr).take(8192).read_to_end(&mut sample).await;
+                let reason = ssh_diagnostic(&sample);
+                let _ = io::copy(&mut stderr, &mut io::sink()).await;
+                reason
+            });
+            loop {
+                if child.try_wait()?.is_some() {
+                    let reason = timeout(Duration::from_millis(150), diagnostics)
+                        .await
+                        .ok()
+                        .and_then(|r| r.ok())
+                        .unwrap_or_else(|| ssh_diagnostic(&[]));
+                    return Err(Error::internal(reason));
+                }
+                use std::os::unix::fs::FileTypeExt;
+                if std::fs::symlink_metadata(&control)
+                    .is_ok_and(|metadata| metadata.file_type().is_socket())
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            // Do not load user configuration a second time: the authenticated
+            // master already applied it, and this request must add only -L.
+            let mut request = Command::new("ssh")
+                .args([
+                    "-F",
+                    "/dev/null",
+                    "-S",
+                    &control,
+                    "-O",
+                    "forward",
+                    "-L",
+                    &format!("{path}:/{remote}"),
+                    "--",
+                    &format!("ssh://{target}"),
+                ])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .kill_on_drop(true)
+                .spawn()?;
+            if !request.wait().await?.success() {
+                return Err(Error::internal("SSH could not forward the remote socket"));
+            }
+            Ok(Self {
+                _child: child,
+                _directory: directory,
+                path,
+            })
+        })
+        .await
+        .map_err(|_| Error::internal("SSH socket forwarding timed out"))?
+    }
+
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+}
+
+#[cfg(unix)]
+type ForwardOwner = SshSocket;
+#[cfg(windows)]
+type ForwardOwner = ();
+
 struct SshLaunch {
     args: Vec<String>,
     home: Arc<AtomicBool>,
@@ -403,6 +534,7 @@ pub struct Transport {
     child: Option<Child>,
     diagnostics: Option<tokio::task::JoinHandle<&'static str>>,
     retry: Option<SshLaunch>,
+    forward: Option<ForwardOwner>,
 }
 
 type Socket = WebSocketStream<Box<dyn AsyncStream>>;
@@ -431,6 +563,7 @@ impl Reconnect {
 pub struct Control {
     socket: Socket,
     _child: Option<Child>,
+    _forward: Option<ForwardOwner>,
     pub welcome: Value,
     serial: u64,
     cli: bool,
@@ -482,6 +615,7 @@ impl Transport {
             child: Some(child),
             diagnostics: Some(diagnostics),
             retry: (!alternate).then_some(launch),
+            forward: None,
         })
     }
 
@@ -491,6 +625,7 @@ impl Transport {
             child: None,
             diagnostics: None,
             retry: None,
+            forward: None,
         })
     }
 
@@ -498,7 +633,7 @@ impl Transport {
         mut self,
         path: &str,
         protocol: &'static str,
-    ) -> Result<(Socket, Option<Child>)> {
+    ) -> Result<(Socket, Option<Child>, Option<ForwardOwner>)> {
         loop {
             let mut req = format!("ws://localhost/api/{path}").into_client_request()?;
             req.headers_mut().insert(
@@ -543,7 +678,7 @@ impl Transport {
             {
                 return Err(Error::bad("server selected the wrong protocol"));
             }
-            return Ok((socket, self.child));
+            return Ok((socket, self.child, self.forward));
         }
     }
     pub async fn control(self, duration: Duration, kind: &str) -> Result<Control> {
@@ -558,7 +693,7 @@ impl Transport {
         kind: &str,
         token: Option<&str>,
     ) -> Result<Control> {
-        let (mut socket, child) = self.upgrade("control", CONTROL).await?;
+        let (mut socket, child, forward) = self.upgrade("control", CONTROL).await?;
         let mut hello = json!({"type":"hello","api_revision":REVISION,
             "client":{"kind":kind,"name":"mpx","platform":std::env::consts::OS,"version":env!("CARGO_PKG_VERSION")}});
         if let Some(token) = token {
@@ -572,6 +707,7 @@ impl Transport {
         Ok(Control {
             socket,
             _child: child,
+            _forward: forward,
             welcome,
             timeout: duration,
             serial: 0,
@@ -843,6 +979,7 @@ fn response(mut v: Value, id: &str) -> Result<Value> {
 pub struct Data {
     socket: Socket,
     _child: Option<Child>,
+    _forward: Option<ForwardOwner>,
     pub nonce: u64,
     pub received: u64,
     token: [u8; 16],
@@ -986,7 +1123,7 @@ impl Data {
             // Some hosts limit SSH sessions per TCP connection. A separate
             // login is safe only before sending the single-use data ticket.
             let transport = ep.dial_channel(false, channels.map(|c| (c, false))).await?;
-            let (mut socket, child) = match transport.upgrade("data", protocol).await {
+            let (mut socket, child, forward) = match transport.upgrade("data", protocol).await {
                 Err(_) if channels.is_some_and(|c| c.socket.is_some()) => {
                     ep.dial(false).await?.upgrade("data", protocol).await?
                 }
@@ -1020,6 +1157,7 @@ impl Data {
             Ok(Self {
                 socket,
                 _child: child,
+                _forward: forward,
                 nonce: u64::from_le_bytes(w[24..32].try_into().unwrap()),
                 received,
                 token: w[1..17].try_into().unwrap(),

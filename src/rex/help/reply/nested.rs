@@ -100,7 +100,7 @@ fn rectangle() -> Value {
 }
 
 fn session() -> Value {
-    object("summary", "session_id label")
+    object("summary", "session_id label mpx_native_socket?")
 }
 
 fn attachment() -> Value {

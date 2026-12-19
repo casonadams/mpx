@@ -63,6 +63,11 @@ impl PromptState {
         self.chars.iter().collect()
     }
 
+    #[cfg(unix)]
+    pub(in crate::tui) fn char_count(&self) -> usize {
+        self.chars.len()
+    }
+
     pub fn cursor(&self) -> usize {
         self.cursor
     }

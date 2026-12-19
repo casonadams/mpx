@@ -143,6 +143,11 @@ impl Session {
     }
 
     pub fn summary(&self) -> Value {
+        #[cfg(unix)]
+        if std::path::Path::new(&self.endpoint).is_absolute() {
+            return json!({"session_id":self.ids.id, "label":self.tree.workspace.name,
+                "mpx_native_socket":self.endpoint});
+        }
         json!({"session_id":self.ids.id, "label":self.tree.workspace.name})
     }
 

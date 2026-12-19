@@ -125,6 +125,20 @@ pub const DEFAULT_CLIENT_FORMAT: &str = "#{client_name}: #{client_session} [#{cl
 
 const PROBE_TIMEOUT: Duration = Duration::from_millis(300);
 
+pub(crate) async fn attached_at(
+    client: &mut Client,
+    endpoint: &str,
+) -> Result<Vec<ClientRow>, String> {
+    let peers = client.list_clients().await?;
+    Ok(peers
+        .into_iter()
+        .map(|info| ClientRow {
+            endpoint: endpoint.to_string(),
+            info,
+        })
+        .collect())
+}
+
 /// The clients of every running session in `dir`, in session name order.
 pub async fn attached_clients(dir: &Path) -> Vec<ClientRow> {
     let probes = ipc::list_sessions(dir).into_iter().map(|ep| async move {

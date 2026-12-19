@@ -76,7 +76,8 @@ impl DirectDisplay {
 
     fn eligible(app: &App) -> bool {
         let style = &app.config.style;
-        matches!(app.mode, Mode::Normal)
+        app.remote_host().is_none()
+            && matches!(app.mode, Mode::Normal)
             && !app.panes.is_empty()
             && app.marked_rect.is_none()
             && app.parked_copy.is_empty()

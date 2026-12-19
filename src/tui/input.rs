@@ -20,6 +20,10 @@ pub enum OverlayNext {
     Close(Vec<Command>),
     /// The paste buffer named is deleted; the overlay stays open and reloads.
     Delete(String),
+    #[cfg(unix)]
+    Hosts,
+    #[cfg(unix)]
+    LocalSession,
 }
 
 /// Maps an overlay's key result onto the app's next step.
@@ -29,6 +33,10 @@ pub fn overlay_next(action: OverlayAction) -> OverlayNext {
         OverlayAction::Close => OverlayNext::Close(Vec::new()),
         OverlayAction::Run(cmds) => OverlayNext::Close(cmds),
         OverlayAction::DeleteBuffer(name) => OverlayNext::Delete(name),
+        #[cfg(unix)]
+        OverlayAction::Hosts => OverlayNext::Hosts,
+        #[cfg(unix)]
+        OverlayAction::LocalSession => OverlayNext::LocalSession,
     }
 }
 
@@ -107,6 +115,19 @@ impl App {
                 Flow::Continue
             }
             OverlayNext::Close(cmds) => self.run_all(cmds).await,
+            #[cfg(unix)]
+            OverlayNext::Hosts => {
+                self.open_overlay(Overlay::hosts(
+                    self.launch.host_profiles.clone(),
+                    self.remote_host().is_some(),
+                ))
+                .await
+            }
+            #[cfg(unix)]
+            OverlayNext::LocalSession => {
+                let result = self.return_local().await;
+                self.settle(result)
+            }
             OverlayNext::Delete(name) => {
                 self.mode = Mode::Overlay(overlay);
                 let result = self.client.delete_buffer(Some(&name)).await;
@@ -225,8 +246,13 @@ impl App {
             return Flow::Continue;
         }
         self.remember(&line);
-        match command::parse_scoped(&line, &self.config.alias, &self.session) {
-            Ok(cmd) => self.dispatch(cmd).await,
+        self.run_command_line(&line, true).await
+    }
+
+    pub(super) async fn run_command_line(&mut self, line: &str, confirm: bool) -> Flow {
+        match command::parse_scoped(line, &self.config.alias, &self.session) {
+            Ok(cmd) if confirm => self.dispatch(cmd).await,
+            Ok(cmd) => self.run(cmd).await,
             Err(e) => self.say(e),
         }
     }
@@ -298,6 +324,11 @@ impl App {
     }
 
     pub async fn on_paste(&mut self, text: &str) -> Flow {
+        #[cfg(unix)]
+        if let Mode::Overlay(Overlay::Hosts(hosts)) = &mut self.mode {
+            hosts.paste(text);
+            return Flow::Continue;
+        }
         if self.attachment.terminal.readonly {
             return Flow::Continue;
         }
@@ -363,12 +394,7 @@ impl App {
                 Flow::Continue
             }
             MenuAction::Close => Flow::Continue,
-            MenuAction::Run(line) => {
-                match command::parse_scoped(&line, &self.config.alias, &self.session) {
-                    Ok(cmd) => self.dispatch(cmd).await,
-                    Err(e) => self.say(e),
-                }
-            }
+            MenuAction::Run(line) => self.run_command_line(&line, true).await,
         }
     }
 }

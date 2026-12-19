@@ -23,6 +23,8 @@ pub mod warm;
 
 mod exec;
 mod mouse;
+#[cfg(unix)]
+mod remote;
 mod session;
 pub mod status;
 

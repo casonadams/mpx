@@ -2,6 +2,24 @@ use mpx::rex::cli::{Args, arguments, listing, options, resize_request};
 use serde_json::json;
 use std::time::Duration;
 
+#[cfg(unix)]
+#[tokio::test]
+async fn ssh_socket_requires_an_explicit_valid_remote_socket() {
+    use mpx::rex::remote::{Endpoint, SshSocket};
+
+    for endpoint in [
+        Endpoint::Local("/tmp/mpx-test".into()),
+        Endpoint::Ssh("ssh://example.test".into()),
+        Endpoint::Ssh("ssh://example.test/tmp/socket:injection".into()),
+    ] {
+        assert!(
+            SshSocket::open(&endpoint, Duration::from_millis(100))
+                .await
+                .is_err()
+        );
+    }
+}
+
 fn v(args: &[&str]) -> Vec<String> {
     args.iter().map(ToString::to_string).collect()
 }

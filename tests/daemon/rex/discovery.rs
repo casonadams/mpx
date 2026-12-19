@@ -166,7 +166,18 @@ async fn refresh_keeps_highlight_and_create_requires_the_listed_server_instance(
             }
         }
         let here=a.call("session.list",json!({})).await.unwrap();
-        assert_eq!(here["sessions"],json!([{"session_id":local_session,"label":"dev"}]));
+        assert_eq!(here["sessions"].as_array().unwrap().len(), 1);
+        assert_eq!(here["sessions"][0]["session_id"], local_session);
+        assert_eq!(here["sessions"][0]["label"], "dev");
+        #[cfg(unix)]
+        {
+            let socket = here["sessions"][0]["mpx_native_socket"].as_str().unwrap();
+            assert!(std::path::Path::new(socket).is_absolute());
+            let mut native = mpx::client::Client::connect(socket).await.unwrap();
+            assert_eq!(native.session_tree().await.unwrap().workspace.name, "dev");
+        }
+        #[cfg(not(unix))]
+        assert!(here["sessions"][0].get("mpx_native_socket").is_none());
         drop(console);
         a.close().await;
         b.close().await;

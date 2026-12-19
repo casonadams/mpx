@@ -187,7 +187,10 @@ impl TreeView {
 
     /// Reloads every reachable session; sessions that fail to answer are skipped.
     pub async fn refresh(&mut self, ctx: &mut OverlayCtx<'_>) {
-        let sessions = load_sessions(ctx.socket_dir).await;
+        let sessions = match ctx.remote_endpoint {
+            Some(endpoint) => load_session(endpoint).await.into_iter().collect(),
+            None => load_sessions(ctx.socket_dir).await,
+        };
         self.current = ctx.session.to_string();
         self.home = home_dir().map(|h| h.to_string_lossy().into_owned());
         self.set_sessions(sessions);
@@ -240,6 +243,8 @@ impl TreeView {
     fn command_for(&mut self, code: KeyCode) -> OverlayAction {
         match code {
             KeyCode::Esc | KeyCode::Char('q') => return OverlayAction::Close,
+            #[cfg(unix)]
+            KeyCode::Char('H') => return OverlayAction::Hosts,
             KeyCode::Char('p') => {
                 self.preview_off = !self.preview_off;
                 return OverlayAction::None;

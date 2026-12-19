@@ -69,6 +69,8 @@ pub type StreamRx = mpsc::Receiver<(u64, StreamEvent)>;
 pub struct App {
     pub endpoint: String,
     pub session: String,
+    #[cfg(unix)]
+    pub(in crate::tui) remote: Option<crate::tui::remote::RemoteAttachment>,
     pub client: Client,
     pub config: Config,
     pub keymap: Keymap,
@@ -180,6 +182,8 @@ pub struct Launch {
     pub config_path: Option<PathBuf>,
     /// Directory holding the session sockets, used to discover and switch sessions.
     pub socket_dir: PathBuf,
+    #[cfg(unix)]
+    pub host_profiles: PathBuf,
     /// Fixed screen size (columns, rows) instead of the real terminal's.
     pub fixed_size: Option<(u16, u16)>,
 }
@@ -326,6 +330,8 @@ impl App {
         App {
             endpoint: endpoint.to_string(),
             session: session.to_string(),
+            #[cfg(unix)]
+            remote: None,
             client,
             config: opts.config,
             keymap,
@@ -364,6 +370,8 @@ impl App {
             launch: Launch {
                 config_path: opts.config_path,
                 socket_dir: opts.socket_dir,
+                #[cfg(unix)]
+                host_profiles: crate::rex::hosts::Profiles::path(),
                 fixed_size: opts.size,
             },
             status_hits: StatusHits::default(),

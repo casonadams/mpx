@@ -17,13 +17,29 @@ impl App {
         let Mode::Overlay(mut overlay) = std::mem::replace(&mut self.mode, Mode::Normal) else {
             return;
         };
+        #[cfg(unix)]
+        if let Overlay::Hosts(hosts) = &mut overlay {
+            if let Some((host, connection)) = hosts.receive().await {
+                match self.attach_remote(host, connection).await {
+                    Ok(()) => return,
+                    Err(error) => hosts.error(error),
+                }
+            }
+            self.mode = Mode::Overlay(overlay);
+            return;
+        }
         let cwd = self.active_cwd().await;
+        let remote_endpoint = self
+            .remote_host()
+            .is_some()
+            .then_some(self.endpoint.as_str());
         let mut ctx = OverlayCtx {
             client: &mut self.client,
             session: &self.session,
             config: &self.config,
             cwd: cwd.as_deref(),
             socket_dir: &self.launch.socket_dir,
+            remote_endpoint,
         };
         overlay.refresh(&mut ctx).await;
         self.mode = Mode::Overlay(overlay);
