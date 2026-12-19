@@ -21,6 +21,10 @@ fn walh_catalog_has_stable_distinct_choices_and_full_terminal_colors() {
     assert_eq!(colors.foreground(), 0xb3b1ad);
     assert_eq!(colors.slot(1), Some(0xea6c73));
     assert_eq!(colors.slot(208), Some(0xf28f65));
+    assert_eq!(
+        colors.cursor(colors.theme.palette(false)),
+        colors.slot(15).unwrap()
+    );
     assert_eq!(colors.selection(), Some(0x2a2d31));
     assert_eq!(
         TerminalColors {
@@ -315,9 +319,25 @@ fn matching_maintains_control_contrast_even_for_low_contrast_or_inverted_selecti
 #[test]
 fn tomorrow_keeps_the_raw_terminal_palette_separate_from_control_colors() {
     use mpx_gui::theme::TerminalColors;
-    for (theme, bg, blue, cursor, selection) in [
-        (Theme::TomorrowDark, 0x1d1f21, 0x81a2be, 0xdfe2e0, 0x3d4041),
-        (Theme::TomorrowLight, 0xffffff, 0x4271ae, 0x333332, 0xd5d5d5),
+    for (theme, bg, blue, cursor, selection, orange, last) in [
+        (
+            Theme::TomorrowDark,
+            0x1d1f21,
+            0x81a2be,
+            0xdfe2e0,
+            0x3d4041,
+            0xdf976e,
+            0xbdc0bf,
+        ),
+        (
+            Theme::TomorrowLight,
+            0xffffff,
+            0x4271ae,
+            0x333332,
+            0xd5d5d5,
+            0xc2631f,
+            0x535352,
+        ),
     ] {
         let colors = TerminalColors {
             theme,
@@ -326,7 +346,15 @@ fn tomorrow_keeps_the_raw_terminal_palette_separate_from_control_colors() {
         assert_eq!(colors.background(), bg);
         assert_eq!(colors.interface(true).base, bg);
         assert_eq!(colors.slot(4), Some(blue));
+        assert_eq!(colors.slot(208), None);
         assert_eq!(colors.cursor(theme.palette(false)), cursor);
         assert_eq!(colors.selection(), Some(selection));
+        let extended = TerminalColors {
+            extended: true,
+            ..colors
+        };
+        assert_eq!(extended.slot(16), Some(bg));
+        assert_eq!(extended.slot(208), Some(orange));
+        assert_eq!(extended.slot(255), Some(last));
     }
 }

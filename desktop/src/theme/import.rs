@@ -357,6 +357,16 @@ impl TerminalColors {
         {
             return Some(theme.slot(slot));
         }
+        if slot >= 16 && self.extended {
+            let colors = match self.theme {
+                Theme::TomorrowDark => Some(&super::walh::TOMORROW_DARK),
+                Theme::TomorrowLight => Some(&super::walh::TOMORROW_LIGHT),
+                _ => None,
+            };
+            if let Some(colors) = colors {
+                return Some(colors[usize::from(slot - 16)]);
+            }
+        }
         self.theme
             .palette(false)
             .ansi
@@ -372,6 +382,7 @@ impl TerminalColors {
     pub fn cursor(&self, palette: &Palette) -> u32 {
         match self.theme {
             Theme::TomorrowDark | Theme::TomorrowLight => palette.ansi[15],
+            Theme::Walh(theme) if self.custom.is_none() => theme.slot(15),
             _ => self
                 .custom
                 .as_ref()
