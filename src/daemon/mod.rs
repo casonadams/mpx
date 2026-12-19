@@ -157,6 +157,31 @@ impl DaemonState {
         &self.tx
     }
 
+    pub(crate) async fn pin_resize(
+        &self,
+        target: String,
+        owner: String,
+        size: (u16, u16),
+        cell: (u16, u16),
+    ) -> Result<bool, String> {
+        let pin = session::ResizePin { owner, size, cell };
+        self.ask(|reply| SessionMsg::PinResize { target, pin, reply })
+            .await?
+    }
+
+    pub(crate) async fn release_resize(
+        &self,
+        target: String,
+        owner: String,
+    ) -> Result<Option<(u16, u16)>, String> {
+        self.ask(|reply| SessionMsg::ReleaseResize {
+            target,
+            owner,
+            reply,
+        })
+        .await?
+    }
+
     async fn lookup(&self, target: &str) -> Result<PaneHandle, String> {
         let target = target.to_string();
         self.ask(|reply| SessionMsg::Lookup { target, reply })

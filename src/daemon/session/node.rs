@@ -1,8 +1,8 @@
 //! Node requests: spawning, listing, input, screen, sizing, cwd, respawn and status of panes.
 
 use super::Placement;
-use super::Session;
 use super::answer::{connection_only, node_reply, reply, unit};
+use super::{ResizePin, Session};
 use crate::keys::{KeyPolicy, TermModes, encode_key_names, wrap_paste};
 use crate::node::pane::{InputBuild, TermView};
 use crate::protocol::{NodeRequest, ResizeSource, Response};
@@ -167,7 +167,7 @@ impl Session {
     }
 
     async fn resize(
-        &self,
+        &mut self,
         name: &str,
         cols: u16,
         rows: u16,
@@ -185,7 +185,73 @@ impl Session {
         {
             return Err("cell dimensions must be positive".into());
         }
+        if self.shared_restore.is_some() {
+            let name = self.target_name(name)?;
+            if let Some(pane) = self.nodes.get_mut(&name) {
+                if let Some(viewer) = source.as_ref() {
+                    let pin = viewer.owner.as_ref().map(|owner| ResizePin {
+                        owner: owner.clone(),
+                        size: (cols, rows),
+                        cell: viewer.cell,
+                    });
+                    pane.handle.resize(cols, rows, source).await?;
+                    pane.resize_pin = pin;
+                    return Ok(());
+                }
+                pane.native_size = Some((cols, rows));
+                if pane.resize_pin.is_some() {
+                    return Ok(());
+                }
+                return pane.handle.resize(cols, rows, None).await;
+            }
+        }
         self.handle_of(name)?.resize(cols, rows, source).await
+    }
+
+    pub(super) async fn pin_resize(
+        &mut self,
+        target: &str,
+        pin: ResizePin,
+    ) -> Result<bool, String> {
+        let name = self.target_name(target)?;
+        let Some(pane) = self.nodes.get_mut(&name) else {
+            return Ok(false);
+        };
+        // Compare and pin in the same daemon turn so a native resize cannot slip between them.
+        if pane.handle.info(false).await?.size != Some(pin.size) {
+            return Ok(false);
+        }
+        pane.resize_pin = Some(pin);
+        Ok(true)
+    }
+
+    pub(super) async fn release_resize(
+        &mut self,
+        target: &str,
+        owner: &str,
+    ) -> Result<Option<(u16, u16)>, String> {
+        let Some(pane) = self
+            .target_name(target)
+            .ok()
+            .and_then(|name| self.nodes.get_mut(&name))
+        else {
+            return Ok(None);
+        };
+        if pane
+            .resize_pin
+            .as_ref()
+            .is_none_or(|pin| pin.owner != owner)
+        {
+            return Ok(None);
+        }
+        pane.resize_pin = None;
+        if let Some(size @ (cols, rows)) = pane.native_size
+            && pane.handle.info(false).await?.size != Some(size)
+        {
+            pane.handle.resize(cols, rows, None).await?;
+            return Ok(Some(size));
+        }
+        Ok(None)
     }
 }
 

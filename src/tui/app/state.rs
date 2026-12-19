@@ -80,6 +80,7 @@ pub struct App {
     pub released: Vec<String>,
     pub vt: HashMap<String, VtScreen>,
     pub passthroughs: Vec<Vec<u8>>,
+    /// Last native viewport size requested for each pane, not necessarily its effective PTY size.
     pub pane_dims: HashMap<String, (u16, u16)>,
     /// Byte offset each pane's screen has absorbed; the next output chunk must start there.
     pub expected: HashMap<String, u64>,

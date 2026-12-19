@@ -1,6 +1,185 @@
 use super::*;
 
 #[tokio::test]
+async fn native_viewport_resizes_wait_for_the_phone_to_release_its_grid() {
+    use mpx::{client::Client, ipc::endpoint_in};
+
+    timeout(LIMIT, async {
+        let dir = temp();
+        let server = Server::start(dir.path(), false).await;
+        let mut phone = server.control().await;
+        let (sid, _, block) = create(&mut phone).await;
+        let payload = json!({"session_id":sid,"block_ids":[block]});
+        phone
+            .call("session.attach", json!({"session_id":sid}))
+            .await
+            .unwrap();
+
+        let mut native = Client::connect(&endpoint_in(&dir.path().join("s"), "dev"))
+            .await
+            .unwrap();
+        let pane = native.list().await.unwrap()[0].pane_ref();
+        native.resize_pane(&pane, 78, 48).await.unwrap();
+        let portrait = json!({"columns":48,"rows":39,"cell_width_px":23,"cell_height_px":51});
+        term(&mut phone, &sid, &block, "resize", portrait).await;
+        phone
+            .call("session.own_block", payload.clone())
+            .await
+            .unwrap();
+        native.resize_pane(&pane, 82, 50).await.unwrap();
+        native.resize_pane(&pane, 80, 46).await.unwrap();
+        let size = term(&mut phone, &sid, &block, "size", json!({})).await;
+        assert_eq!(size["owner"], phone.welcome["client"]["id"]);
+        assert_eq!(size["columns"], 48);
+        assert_eq!(size["rows"], 39);
+        assert_eq!(
+            native.terminal_position(&pane).await.unwrap().size,
+            (48, 39)
+        );
+
+        phone
+            .call("session.disown_block", payload.clone())
+            .await
+            .unwrap();
+        assert_eq!(
+            native.terminal_position(&pane).await.unwrap().size,
+            (80, 46)
+        );
+        loop {
+            let event = phone.next_event().await.unwrap();
+            let display = &event["payload"]["payload"]["event"]["payload"];
+            if display["name"] == "size_changed" && display["payload"]["columns"] == 80 {
+                assert_eq!(display["payload"]["rows"], 46);
+                assert!(display["payload"]["owner"].is_null());
+                break;
+            }
+        }
+
+        phone
+            .call("session.own_block", payload.clone())
+            .await
+            .unwrap();
+        assert_eq!(
+            native.terminal_position(&pane).await.unwrap().size,
+            (48, 39)
+        );
+        native.resize_pane(&pane, 91, 31).await.unwrap();
+
+        let mut other = server.control().await;
+        other
+            .call("session.attach", json!({"session_id":sid}))
+            .await
+            .unwrap();
+        term(
+            &mut other,
+            &sid,
+            &block,
+            "resize",
+            json!({"columns":64,"rows":28}),
+        )
+        .await;
+        other.call("session.own_block", payload).await.unwrap();
+        assert_eq!(
+            native.terminal_position(&pane).await.unwrap().size,
+            (64, 28)
+        );
+        native.resize_pane(&pane, 95, 35).await.unwrap();
+        assert_eq!(
+            native.terminal_position(&pane).await.unwrap().size,
+            (64, 28)
+        );
+
+        phone.close().await;
+        other.close().await;
+        loop {
+            if native.terminal_position(&pane).await.unwrap().size == (95, 35) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        server.finish().await;
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn respawning_a_retained_pane_keeps_the_phones_grid() {
+    use mpx::{client::Client, ipc::endpoint_in};
+
+    timeout(LIMIT, async {
+        let dir = temp();
+        let server = Server::start(dir.path(), false).await;
+        let mut phone = server.control().await;
+        let mut layout = cat();
+        layout["block"]["options"]["exit"]["on_completion"] = json!(false);
+        let created = phone
+            .call(
+                "session.create",
+                json!({
+                    "label":"dev", "initial_windows":[{"window_label":"main","layout":layout}]
+                }),
+            )
+            .await
+            .unwrap();
+        let sid = created["session_id"].as_str().unwrap();
+        let block = created["initial_windows"][0]["block_ids"][0]
+            .as_str()
+            .unwrap();
+        phone
+            .call("session.attach", json!({"session_id":sid}))
+            .await
+            .unwrap();
+        let mut native = Client::connect(&endpoint_in(&dir.path().join("s"), "dev"))
+            .await
+            .unwrap();
+        let pane = native.list().await.unwrap()[0].pane_ref();
+        native.resize_pane(&pane, 80, 46).await.unwrap();
+        phone
+            .call(
+                "session.own_block",
+                json!({"session_id":sid,"block_ids":[block]}),
+            )
+            .await
+            .unwrap();
+        term(
+            &mut phone,
+            sid,
+            block,
+            "resize",
+            json!({"columns":48,"rows":39}),
+        )
+        .await;
+
+        native.send_input(&pane, "\x04").await.unwrap();
+        while native.status(&pane).await.unwrap().is_running() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        native.respawn(&pane, false, None, None).await.unwrap();
+        native.resize_pane(&pane, 90, 50).await.unwrap();
+        assert_eq!(
+            native.terminal_position(&pane).await.unwrap().size,
+            (48, 39)
+        );
+
+        phone
+            .call(
+                "session.disown_block",
+                json!({"session_id":sid,"block_ids":[block]}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            native.terminal_position(&pane).await.unwrap().size,
+            (90, 50)
+        );
+        server.finish().await;
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
 async fn mobile_bootstrap_one_use_ticket_snapshot_live_output_resize_and_resume() {
     timeout(LIMIT,async{
         let dir=temp();

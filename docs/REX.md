@@ -104,6 +104,8 @@ sh -c '
 
 If the session is missing, [check the login and socket](#if-the-phone-cannot-find-the-session). If the size stays fixed, check the pane owner with `mpx block call -s SESSION -b BLOCK size` on the host.
 
+In sessions started by the mpx server, an attached native TUI cannot replace the size requested by the current pane owner. When the owner releases the pane or disconnects, the next owner’s requested size takes over. If there is no such request, the server restores the last size requested by a native viewer.
+
 ## Manage hosts from mpx
 
 ```sh

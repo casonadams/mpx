@@ -200,6 +200,15 @@ impl Host {
             .ok_or_else(missing)?
             .0;
         s.hidden = true;
+        if let Some(daemon) = s.client.daemon() {
+            for block in s.ids.blocks.values() {
+                if let Some(owner) = block.claims.owner()
+                    && let Err(error) = daemon.release_resize(block.target(), owner.into()).await
+                {
+                    tracing::warn!(session = sid, block = %block.id, %error, "could not release pane size");
+                }
+            }
+        }
         for block in s.ids.blocks.values_mut() {
             block.claims = Default::default();
             block.desired.clear();

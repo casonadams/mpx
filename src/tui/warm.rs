@@ -103,7 +103,11 @@ impl App {
         {
             return;
         }
-        let Some(size) = self.pane_dims.get(&name).copied() else {
+        let Some(size) = self
+            .vt
+            .get(&name)
+            .map(|vt| (vt.grid().cols as u16, vt.grid().rows as u16))
+        else {
             return;
         };
         let offset = self.expected.get(&name).copied().unwrap_or(0);
@@ -125,9 +129,9 @@ impl App {
     /// Whether the focused pane's history is built and waiting for copy mode.
     pub fn scrollback_warm(&self) -> bool {
         let size = self
-            .pane_dims
+            .vt
             .get(&self.active_pane)
-            .copied()
+            .map(|vt| (vt.grid().cols as u16, vt.grid().rows as u16))
             .unwrap_or(DEFAULT_SIZE);
         self.warm
             .as_ref()
@@ -137,7 +141,11 @@ impl App {
     /// Gives pane `name` the history built ahead, brought up to date with the log. False when
     /// none was built for the pane at its size, or the log has moved too far past it.
     pub(super) async fn adopt_warm(&mut self, name: &str) -> bool {
-        let size = self.pane_dims.get(name).copied().unwrap_or(DEFAULT_SIZE);
+        let size = self
+            .vt
+            .get(name)
+            .map(|vt| (vt.grid().cols as u16, vt.grid().rows as u16))
+            .unwrap_or(DEFAULT_SIZE);
         let next_ready = self
             .warm_next
             .as_ref()

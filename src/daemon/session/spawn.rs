@@ -281,7 +281,12 @@ impl Session {
         }
         let id = if exited { old_id } else { self.next_pane_id };
         let spawn_cwd = opts.cwd.clone().or_else(current_dir);
-        let size = self.pane_size(&name);
+        let size = if let Some(pin) = entry.resize_pin.as_ref().filter(|_| exited) {
+            opts.startup.get_or_insert_default().cell = Some(pin.cell);
+            pin.size
+        } else {
+            self.pane_size(&name)
+        };
         let handle = self.spawn_pane(&name, id, &opts, spawn_cwd, Vec::new(), size)?;
         if !exited {
             self.next_pane_id += 1;

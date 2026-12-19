@@ -130,6 +130,13 @@ impl Session {
             pid: handle.pid(),
         });
         self.attach_pending(&name, &handle);
+        let same_pane = self
+            .nodes
+            .get_mut(&name)
+            .filter(|e| e.handle.id() == handle.id());
+        let (resize_pin, native_size) = same_pane.map_or((None, None), |entry| {
+            (entry.resize_pin.take(), entry.native_size)
+        });
         self.nodes.insert(
             name,
             Entry {
@@ -139,6 +146,8 @@ impl Session {
                 opts,
                 exited: false,
                 resume_reported: false,
+                resize_pin,
+                native_size,
             },
         );
     }

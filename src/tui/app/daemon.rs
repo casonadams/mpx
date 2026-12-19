@@ -140,12 +140,22 @@ impl App {
         Flow::Continue
     }
 
-    /// Shown panes whose terminal something else resized (`mpx resize-pane -x` on a lone pane, a
-    /// client acting on an older layout) are sent this client's size for them again: their screen
-    /// here has that size, so the program's output would not fit it. Every client lays a window
-    /// out at the same size (`window-size`), so clients agree and do not take a pane back and forth.
+    /// Request the native size once when a shown terminal changes from the size of our screen.
+    /// If a viewer owns the terminal, the screen is rebuilt at the effective size and the same
+    /// deferred request must not be sent on every tick.
     fn reclaim_resized_panes(&mut self) {
-        let resized: Vec<String> = resized_elsewhere(&self.pane_dims, &self.nodes)
+        let effective = self
+            .vt
+            .iter()
+            .filter(|(name, _)| self.pane_dims.contains_key(*name))
+            .map(|(name, screen)| {
+                (
+                    name.clone(),
+                    (screen.grid().cols as u16, screen.grid().rows as u16),
+                )
+            })
+            .collect();
+        let resized: Vec<String> = resized_elsewhere(&effective, &self.nodes)
             .into_iter()
             .filter(|name| self.panes.iter().any(|(pane, ..)| pane == name))
             .collect();

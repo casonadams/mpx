@@ -241,7 +241,19 @@ impl App {
     }
 
     async fn reload_pane(&mut self, name: &str, history: usize) {
-        let size = self.pane_dims.get(name).copied().unwrap_or(DEFAULT_SIZE);
+        let size = self
+            .client
+            .status(name)
+            .await
+            .ok()
+            .and_then(|info| info.size)
+            .or_else(|| {
+                self.vt
+                    .get(name)
+                    .map(|vt| (vt.grid().cols as u16, vt.grid().rows as u16))
+            })
+            .or_else(|| self.pane_dims.get(name).copied())
+            .unwrap_or(DEFAULT_SIZE);
         if let Some((mut screen, next)) = load_pane(&mut self.client, name, size, history).await {
             let _ = screen.take_passthroughs();
             self.vt.insert(name.to_string(), screen);

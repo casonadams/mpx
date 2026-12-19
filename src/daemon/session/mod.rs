@@ -110,6 +110,16 @@ pub(super) enum SessionMsg {
         target: String,
         reply: Reply<Result<PaneHandle, String>>,
     },
+    PinResize {
+        target: String,
+        pin: ResizePin,
+        reply: Reply<Result<bool, String>>,
+    },
+    ReleaseResize {
+        target: String,
+        owner: String,
+        reply: Reply<Result<Option<(u16, u16)>, String>>,
+    },
     /// Starts a kill. `Some` is a running pane whose exit the caller waits for.
     Kill {
         target: String,
@@ -207,6 +217,15 @@ struct Entry {
     exited: bool,
     /// Avoid asking every terminal for resume reports on every save.
     resume_reported: bool,
+    resize_pin: Option<ResizePin>,
+    native_size: Option<(u16, u16)>,
+}
+
+#[derive(Clone)]
+pub(super) struct ResizePin {
+    pub owner: String,
+    pub size: (u16, u16),
+    pub cell: (u16, u16),
 }
 
 /// Where a new pane goes in the layout.
@@ -251,6 +270,8 @@ impl Next {
         match msg {
             SessionMsg::Req { req, .. } => format!("session request {}", debug_head(req)).into(),
             SessionMsg::Lookup { .. } => "session pane lookup".into(),
+            SessionMsg::PinResize { .. } => "session pin pane size".into(),
+            SessionMsg::ReleaseResize { .. } => "session release pane size".into(),
             #[cfg(unix)]
             SessionMsg::DirectKeys { .. } => "session keyboard input".into(),
             SessionMsg::Kill { .. } => "session kill".into(),

@@ -42,6 +42,16 @@ impl Session {
             SessionMsg::Lookup { target, reply } => {
                 let _ = reply.send(self.handle_of(&target));
             }
+            SessionMsg::PinResize { target, pin, reply } => {
+                let _ = reply.send(self.pin_resize(&target, pin).await);
+            }
+            SessionMsg::ReleaseResize {
+                target,
+                owner,
+                reply,
+            } => {
+                let _ = reply.send(self.release_resize(&target, &owner).await);
+            }
             #[cfg(unix)]
             SessionMsg::DirectKeys { keys, reply } => {
                 let _ = reply.send(self.direct_keys(*keys).await);

@@ -32,6 +32,27 @@ async fn logging_to(path: std::path::PathBuf) -> Harness {
 }
 
 #[tokio::test]
+async fn scrollback_uses_the_terminal_size_not_the_requested_viewport() {
+    let mut h = Harness::idle().await;
+    h.frame().await;
+    let requested = h.app.pane_dims[MAIN];
+    let effective = (40, 10);
+    h.probe
+        .resize_pane(MAIN, effective.0, effective.1)
+        .await
+        .expect("resize");
+    h.app.load_scrollback(MAIN).await;
+    let grid = h.app.vt[MAIN].grid();
+    assert_eq!((grid.cols, grid.rows), (40, 10));
+    assert_eq!(h.app.pane_dims[MAIN], requested);
+
+    h.app.on_tick().await;
+    h.frame().await;
+    assert_eq!(h.probe.status(MAIN).await.unwrap().size, Some(effective));
+    assert_eq!(h.app.pane_dims[MAIN], requested);
+}
+
+#[tokio::test]
 async fn a_lag_is_recorded_in_the_session_log() {
     let dir = tempfile::tempdir().unwrap();
     let mut h = logging_to(dir.path().join("daemon.log")).await;

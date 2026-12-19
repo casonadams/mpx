@@ -170,7 +170,7 @@ impl Host {
                     .and_then(|p| p.theme.clone())
                     .filter(|v| b.theme.as_ref() != Some(v));
                 let mut payload = json!({"block_id":id,"reason":reason});
-                if let Some(previous) = previous {
+                if let Some(previous) = &previous {
                     payload["previous"] = json!(previous);
                 }
                 if let Some(owner) = owner {
@@ -180,6 +180,23 @@ impl Host {
                 changed |= s.window_id(s.block(&id)?).is_some();
                 if let Some(size) = size {
                     self.apply_size(s, &id, size, None).await?;
+                } else if let Some(previous) = previous
+                    && let Some(daemon) = s.client.daemon()
+                    && let Some((cols, rows)) = daemon
+                        .release_resize(s.block(&id)?.target(), previous)
+                        .await?
+                {
+                    let block = s.block(&id)?;
+                    let (w, h) = block.cell.unwrap_or(super::DEFAULT_CELL);
+                    self.block_event(
+                        &s.ids.id,
+                        &id,
+                        "size_changed",
+                        json!({
+                            "columns":cols,"rows":rows,"cell_width_px":w,"cell_height_px":h,
+                            "owner":block.claims.owner()
+                        }),
+                    );
                 }
                 if let Some(theme) = theme {
                     self.apply_theme(s, &id, theme).await?;
@@ -197,8 +214,7 @@ impl Host {
         Ok(json!({"blocks":result}))
     }
 
-    /// Explicit requests always receive a stream acknowledgement. A handoff
-    /// only changes the PTY when the new viewer needs different dimensions.
+    /// Explicit requests always receive a stream acknowledgement.
     pub(super) async fn apply_size(
         &self,
         s: &mut Session,
@@ -218,11 +234,18 @@ impl Host {
             cell: (w, h),
             ..
         } = size;
-        if caller.is_none()
-            && b.cell.unwrap_or(super::DEFAULT_CELL) == size.cell
-            && s.client.terminal_position(&target).await?.size == (cols, rows)
-        {
-            return Ok(());
+        if caller.is_none() && b.cell.unwrap_or(super::DEFAULT_CELL) == size.cell {
+            let unchanged = match (s.client.daemon(), source.owner.as_ref()) {
+                (Some(daemon), Some(owner)) => {
+                    daemon
+                        .pin_resize(target.clone(), owner.clone(), (cols, rows), size.cell)
+                        .await?
+                }
+                _ => s.client.terminal_position(&target).await?.size == (cols, rows),
+            };
+            if unchanged {
+                return Ok(());
+            }
         }
         s.client
             .resize_from(&target, cols, rows, Some(source))

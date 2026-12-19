@@ -141,10 +141,11 @@ impl App {
 
     /// The size of pane `name` in cells, which copy-mode motions are clamped to.
     fn copy_pane_size(&self, name: &str) -> (u16, u16) {
-        match self.active_rect {
-            Some(rect) if name == self.active_pane => (rect.width, rect.height),
-            _ => self.pane_dims.get(name).copied().unwrap_or((80, 24)),
-        }
+        self.vt
+            .get(name)
+            .map(|vt| (vt.grid().cols as u16, vt.grid().rows as u16))
+            .or_else(|| self.pane_dims.get(name).copied())
+            .unwrap_or((80, 24))
     }
 
     /// Carries out what a copy-mode command decided for pane `name` and puts its copy state back:

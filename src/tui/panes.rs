@@ -312,8 +312,18 @@ pub async fn sync_dims(
 ) {
     for (name, width, height) in pending_resizes(panes, dims) {
         dims.insert(name.clone(), (width, height));
-        let _ = client.resize_pane(&name, width, height).await;
-        resync_resized(client, name, (width, height), vt, expected).await;
+        if client.resize_pane(&name, width, height).await.is_ok() {
+            // A viewer may own the PTY: the request is remembered for later, but the
+            // terminal continues at the viewer's size until ownership is released.
+            let size = match client.status(&name).await {
+                Ok(info) => info.size.unwrap_or((width, height)),
+                Err(_) => vt
+                    .get(&name)
+                    .map(|screen| (screen.grid().cols as u16, screen.grid().rows as u16))
+                    .unwrap_or((width, height)),
+            };
+            resync_resized(client, name, size, vt, expected).await;
+        }
     }
 }
 
