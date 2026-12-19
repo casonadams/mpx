@@ -127,6 +127,8 @@ async fn exercise_with(
             let session = client.call("session.create", start).await.unwrap();
             ids.push(session["session_id"].clone());
         }
+        // These host-browsing exercises start with grouped sessions visible.
+        std::fs::write(root.join("appearance.json"), r#"{"interface":{"layout":"left"}}"#).unwrap();
         let store = root.join("hosts.json");
         tokio::task::spawn_blocking(move || -> Result<(), String> {
             let mut app = launch_desktop(&store, listen.clone());
@@ -159,7 +161,7 @@ async fn switching_sessions_only_splits_the_selected_session_and_cancel_keeps_th
         app.press("night")?;
         // The sidebar can already show both sessions' tabs. The top
         // strip shows just the attached session.
-        app.press("Toggle sidebar")?;
+        app.press_key(super::fixture::platform("cmd+/", "ctrl+shift+/"))?;
         app.wait_for_within("Logs", VIEW_WAIT)?;
         assert!(!app.shows("Editor"));
         // Close as soon as the second pane appears. Its process and
@@ -190,7 +192,7 @@ async fn jumping_to_an_indexed_pane_connects_before_sending_input_or_a_split() {
         app.press_key(super::fixture::platform("cmd+p", "ctrl+shift+o"))?;
         app.wait_for_within("Go to Anything", WAIT)?;
         app.press("monitor  ·  Logs  ·  night")?;
-        app.press("Toggle sidebar")?;
+        app.press_key(super::fixture::platform("cmd+/", "ctrl+shift+/"))?;
         app.wait_for_within("Logs", VIEW_WAIT)?;
         app.wait_for_gone("Editor", VIEW_WAIT)?;
         app.press_keys(&["o", "k", "enter"])?;
@@ -609,7 +611,7 @@ async fn second_window_keeps_its_own_session_and_split_target() {
         };
         // Show only the selected session's tabs, so a tab label proves
         // which session the window actually attached to.
-        app.press("Toggle sidebar")?;
+        app.press_key(super::fixture::platform("cmd+/", "ctrl+shift+/"))?;
         app.press_key(platform("cmd+shift+n", "ctrl+alt+shift+n"))?;
         app.wait_until("two attached windows", VIEW_WAIT, |s| {
             visible(s, "Editor") == 2
@@ -746,7 +748,7 @@ async fn moving_a_live_tab_follows_it_to_the_chosen_session() {
     exercise([1, 1], |app, _| {
         open_tab_with_output(app)?;
         move_to(app, "Move tab to session", "1  night")?;
-        app.press("Toggle sidebar")?;
+        app.press_key(super::fixture::platform("cmd+/", "ctrl+shift+/"))?;
         app.wait_for_within("Logs", VIEW_WAIT)?;
         app.wait_for_gone("Editor", VIEW_WAIT)?;
         verify_moved_terminal(app)
@@ -787,6 +789,20 @@ async fn closing_other_tabs_keeps_the_new_tab_and_its_input() {
         app.wait_for_gone("Editor", VIEW_WAIT)?;
         app.press_keys(&["o", "k", "enter"])?;
         app.wait_for_within("ok", VIEW_WAIT)?;
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn paste_shortcut_still_sends_plain_text_to_the_terminal() {
+    use super::fixture::platform;
+
+    exercise([1, 1], |app, _| {
+        app.set_clipboard(Some("clipboard text".into()));
+        app.press_key(platform("cmd+v", "ctrl+shift+v"))?;
+        app.wait_for_within("clipboard text", WAIT)?;
+        assert!(!app.shows("Upload and insert"));
         Ok(())
     })
     .await
@@ -841,7 +857,7 @@ async fn insert_file_sends_only_reviewed_bytes_and_pastes_paths_in_picker_order(
 async fn disconnecting_and_reconnecting_returns_to_the_same_live_session() {
     exercise([1, 1], |app, _| {
         app.press("night")?;
-        app.press("Toggle sidebar")?;
+        app.press_key(super::fixture::platform("cmd+/", "ctrl+shift+/"))?;
         app.wait_for_within("Logs", VIEW_WAIT)?;
         app.press_keys(&["k", "e", "e", "p", "enter"])?;
         app.wait_until("night received input", VIEW_WAIT, |s| {
@@ -888,7 +904,7 @@ async fn moving_a_split_to_a_new_tab_retains_the_terminal_and_focus() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn moving_a_tab_to_a_new_window_uses_an_independent_session_and_preserves_input() {
     exercise([1, 1], |app, _| {
-        app.press("Toggle sidebar")?;
+        app.press_key(super::fixture::platform("cmd+/", "ctrl+shift+/"))?;
         open_tab_with_output(app)?;
         let show = |app: &mut Headless| -> Result<(), String> {
             app.press("Command palette")?;

@@ -277,6 +277,9 @@ impl Session {
     pub fn view(&self) -> Value {
         let mut view = self.summary();
         view["revision"] = json!(self.ids.revision);
+        if self.client.daemon().is_some() {
+            view["mpx_balanced_splits"] = json!(true);
+        }
         if let Some(w) = self.active_window_id() {
             view["active_window_id"] = json!(w)
         }

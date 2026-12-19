@@ -56,7 +56,7 @@ impl Snapshot {
                 let Some(report) = b.reports.get(&p.item.id) else {
                     continue;
                 };
-                if report.state == Progress::Working
+                if matches!(report.state, Progress::Working | Progress::Idle)
                     || !prefs.enabled(report.state)
                     || ui.mark_in(&b.identity.session, &p.window, true)
                 {

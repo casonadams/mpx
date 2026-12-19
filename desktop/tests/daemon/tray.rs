@@ -476,7 +476,9 @@ fn a_new_window_has_its_own_dialog_but_the_same_font_and_tray() -> Result<(), St
     );
     app.press_window_close(second)?;
     app.wait_for_gone("General", WAIT)?;
-    app.press("Terminal font")?;
+    app.press("Command palette")?;
+    app.type_text("Search commands", "Change terminal font")?;
+    app.press("Change terminal font")?;
     app.wait_for_within("15 pt", WAIT)?;
     choose(&mut app, "New Window");
     app.wait_until("tray opened another window", WAIT, |screen| {

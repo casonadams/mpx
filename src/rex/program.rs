@@ -8,23 +8,43 @@ use base64::{
 use indexmap::IndexMap;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    sync::atomic::{AtomicU64, Ordering},
+};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 const MAX_STATUS: usize = 64;
 const MAX_RESUME: usize = 8;
 const CLIP_TTL_MS: u64 = 60_000;
 
+// Distinguishes status events across actor replacement within this server process.
+static STATUS_REVISION: AtomicU64 = AtomicU64::new(1);
+
 pub type Change = (&'static str, Value);
 
-#[derive(Default)]
 pub struct Records {
     status: IndexMap<String, Value>,
+    status_revision: u64,
     resume: IndexMap<u32, Hint>,
     clipboard: Option<(u64, String)>,
     serial: u64,
     title: Option<Value>,
     pwd: Option<Value>,
+}
+
+impl Default for Records {
+    fn default() -> Self {
+        Self {
+            status: IndexMap::new(),
+            status_revision: STATUS_REVISION.fetch_add(1, Ordering::Relaxed),
+            resume: IndexMap::new(),
+            clipboard: None,
+            serial: 0,
+            title: None,
+            pwd: None,
+        }
+    }
 }
 
 struct Hint {
@@ -140,10 +160,6 @@ fn status(body: &[u8], ms: u64) -> Option<(&str, Value)> {
     Some((id, record))
 }
 
-fn removed(ids: Vec<String>, reason: &str) -> Change {
-    ("program_status_removed", json!({"ids":ids,"reason":reason}))
-}
-
 fn report_owner(mut payload: Value, owner: Option<(u32, &str)>) -> Value {
     if let Some((pid, name)) = owner {
         payload["owner"] = json!({"pid":pid,"name":name});
@@ -152,6 +168,19 @@ fn report_owner(mut payload: Value, owner: Option<(u32, &str)>) -> Value {
 }
 
 impl Records {
+    fn next_status_revision(&mut self) -> u64 {
+        self.status_revision = STATUS_REVISION.fetch_add(1, Ordering::Relaxed);
+        self.status_revision
+    }
+
+    fn removed(&mut self, ids: Vec<String>, reason: &str) -> Change {
+        let revision = self.next_status_revision();
+        (
+            "program_status_removed",
+            json!({"ids":ids,"reason":reason,"status_revision":revision}),
+        )
+    }
+
     fn effective(&self, id: &str) -> Value {
         let mut record = self.status[id].clone();
         let mut parent = id;
@@ -171,7 +200,7 @@ impl Records {
     }
 
     pub fn status(&self) -> Value {
-        json!({"records":self.status.keys().map(|id|self.effective(id)).collect::<Vec<_>>()})
+        json!({"records":self.status.keys().map(|id|self.effective(id)).collect::<Vec<_>>(),"status_revision":self.status_revision})
     }
 
     fn clear_where(&mut self, reason: &str, clear: impl Fn(&str, &Value) -> bool) -> Vec<Change> {
@@ -186,7 +215,7 @@ impl Records {
         if ids.is_empty() {
             Vec::new()
         } else {
-            vec![removed(ids, reason)]
+            vec![self.removed(ids, reason)]
         }
     }
 
@@ -259,12 +288,13 @@ impl Records {
         if self.status.len() >= MAX_STATUS
             && let Some((gone, _)) = self.status.shift_remove_index(0)
         {
-            events.push(removed(vec![gone], "evicted"))
+            events.push(self.removed(vec![gone], "evicted"))
         }
         self.status.insert(id.to_owned(), rec);
+        let revision = self.next_status_revision();
         events.push((
             "program_status_changed",
-            json!({"id":id,"record":self.effective(id),"reason":"report"}),
+            json!({"id":id,"record":self.effective(id),"reason":"report","status_revision":revision}),
         ));
         events
     }

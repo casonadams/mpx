@@ -45,7 +45,7 @@ fn an_end_marker_inside_the_text_cannot_end_the_paste_early() {
 fn terminal_text_paste_keeps_bracketed_line_endings_without_interpreting_input_controls() {
     use mpx::keys::terminal_paste;
     let mut modes = TermModes::default();
-    assert_eq!(terminal_paste("a\nb\r\nc", &modes), b"a\rb\r\rc");
+    assert_eq!(terminal_paste("a\nb\r\nc\rd", &modes), b"a\rb\rc\rd");
     modes.bracketed_paste = true;
     assert_eq!(
         terminal_paste("a\nb\r\nc", &modes),

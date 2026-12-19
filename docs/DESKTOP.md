@@ -15,7 +15,9 @@ Open **mpx.app** or run `mpx gui`. Click a pane to focus it. The highlighted edg
 
 **Change session** shows the current server’s sessions and saved hosts. Type to filter, then use the arrows and Return or a displayed number shortcut. Select **New session** to reuse your search as the proposed name. **All hosts** checks your saved servers on demand. To group sessions from all saved hosts every time you open the picker, enable **Show sessions from all hosts** in **Settings → Remote Hosts**. This sends SSH requests when you open the picker. Press Esc to cancel. [SSH setup](REX.md#connect-the-rex-mobile-app-over-ssh) explains how to open the same session on your phone.
 
-**Go to Anything** searches the connected server. If it publishes a target index, you can jump directly to a pane in another session. The sidebar can filter by tab or pane name as well. Changing the tab position or dragging the sidebar edge keeps your terminal streams open.
+**Go to Anything** searches the connected server. If it publishes a target index, you can jump directly to a pane in another session.
+
+Top tabs are the default and leave the full width to the terminals. For a persistent browser grouped by host and session, choose **Left** or **Right** under **Settings → Interface → Tab position**, or use **Toggle Sidebar** from the command palette. The sidebar can filter by tab or pane name. Changing the tab position or dragging the sidebar edge keeps your terminal streams open.
 
 Use **Collapse session**, **Expand session** or **Collapse other sessions** to organize the sidebar. Filtering briefly reveals matches inside collapsed sessions. In **Settings → Remote Hosts**, use **Disconnect** to leave a server running and keep the profile. **Reconnect** checks its identity and returns to the selected session if it is still available.
 
@@ -49,6 +51,8 @@ Open **Go to Directory** (`Cmd-Shift-G` outside Find) or **Insert Path** (`Ctrl-
 
 Choose **Insert File** from the command palette or the pane menu, or drop local files on a terminal. Check the destination, names and sizes, then choose **Upload and insert**. The host pastes the quoted paths together after the batch completes. Press Return yourself when ready.
 
+To attach a screenshot, copy it to the clipboard and paste into the terminal (`Cmd-V` on Mac, `Ctrl-Shift-V` on Linux and Windows). Plain text pastes normally. An image-only clipboard opens the same review and inserts a file path only after you confirm. Clipboard images are limited to 48 MiB.
+
 Each batch can include 1 to 256 regular files up to 1 TiB each. Folders and symbolic links are rejected. Closing the review before confirmation sends nothing. Canceling during a transfer can leave uploaded files on the host. Use `mpx cp` for directory trees. See [file transfers](REX.md#open-a-link-in-an-app) for server settings.
 
 ## Organize a workspace
@@ -60,7 +64,7 @@ Each batch can include 1 to 256 regular files up to 1 TiB each. Folders and symb
 - **Close other panes** includes floating, minimized and zoom-hidden siblings. **Close other tabs** acts in the current session. Review the count before confirming. A change to the targets stops the operation. You can reopen completed closes individually if Undo Close is enabled.
 - On Mac, `Cmd-Return` puts the new pane beside a wide terminal or below a tall one. `Cmd-Shift-Return` zooms and restores. The [desktop shortcuts](KEYBINDINGS.md#native-desktop) also cover directional splits and moving panes.
 - Drag a floating layer by its move handle and resize from its lower right corner. Restore minimized panes from the corner you chose in **Interface**.
-- Open **Activity** to see program reports from the connected session. Select an entry to jump to the corresponding pane. A muted tab hides its activity badge. Use **Mark tab unread** as a reminder until you return.
+- Open the top-right **Activity** popover with **Cmd-.** on Mac or **Ctrl-Shift-.** on Linux and Windows. Type to filter program reports, use the arrow keys and Enter to jump to a pane, or press Esc to close. The popover leaves the terminal layout in place. A muted tab hides its activity badge. Use **Mark tab unread** as a reminder until you return.
 - On Mac, use `Cmd-Y` for **Quick Look**. Select a web link or absolute local file path from the visible terminal. Return shows the destination. Click **Preview** to ask macOS to preview it. A web preview may contact the site. Paths from SSH sessions stay on the remote host.
 - Use **Find in scrollback** to step through matches. **Copy Mode** supports keyboard selection, motions and searches. Both keep the text still while the program continues to run. Close the overlay to see the latest output.
 
@@ -135,6 +139,8 @@ Open **Settings → Server** or click the tray icon to check the **local** mpx s
 
 Open the command palette with `Cmd-Shift-P` on Mac or `Ctrl-Shift-P` on Linux and Windows. Run **Change theme** or open **Settings → Themes → Choose theme…**. Type part of a name, move the pointer over a row or use the arrow keys to preview colors in your running terminals. Click or press **Return** to save the choice on this device. **Esc** restores the previous colors. You can also type a built-in or saved name such as **Tomorrow Dark** directly in the command palette.
 
+The full [walh-shell](https://github.com/casonadams/walh-shell) theme collection is bundled alongside the original mpx themes. Search by theme name, such as **Nord**, **Gruvbox**, or **Tokyo Night**. The collection works offline and does not require installing the shell plugin.
+
 A named theme applies to existing panes, scrollback and new splits, even if a shell or another viewer previously set a palette. Programs keep any exact RGB colors they use for individual cells. Changing themes leaves your running jobs and other devices alone.
 
 **System** starts with Daylight and Graphite. Choose a light theme and a dark theme, then select **System** to switch between your choices automatically. **Switch appearance mode** swaps between the two manually. In **System**, a pane can also use a palette supplied by its shell or host.
@@ -177,10 +183,12 @@ Choose **Snappy**, **Natural** or **Off** under **Animation** for sidebar change
 
 Use **Show activity by session** or **Show activity by priority** in the palette. The **Notifications** page controls which states appear and where in-app messages appear. Alerts are off by default. Turn on **Request attention in the background** to ask the system to draw attention to a background window. On Mac, you can enable a Dock badge and sounds with adjustable volume.
 
+Activity loads the selected session's existing program reports, including reports from inactive tabs. Reports don't resize the terminal or appear in a footer. A program that reports its name while idle appears in the list without a tab indicator or background alert. To list panes that have not reported a status, enable **Include panes without reports**.
+
 In **mpx.app**, open **Settings → Notifications → System Notifications** to opt in to local Mac banners. The first time you enable a source, macOS may ask for permission.
 
 - **Show system notifications** covers blocked, paused, failed and finished programs while mpx is in the background.
-- **Terminal notifications** covers OSC 9 and OSC 777 messages from programs in an attached tab. A bell stays in the workspace.
+- **Terminal notifications** covers OSC 9 and OSC 777 messages from programs in an attached tab. A terminal bell does not open a popup or a system banner.
 - **Show message previews** includes the message body, which can appear on your lock screen. It starts off. A program on an SSH host can supply this text.
 
 Click a banner to return to its pane while the window remains attached. mpx keeps the most recent banner for each source and suppresses rapid repeats. These controls work without Apple push.

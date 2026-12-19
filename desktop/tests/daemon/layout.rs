@@ -203,7 +203,7 @@ fn best_fit_uses_the_active_rectangle_and_zoom_uses_shift() -> Result<(), String
 
 #[test]
 fn layouts_move_the_tabs_without_reconnecting_or_losing_the_terminal() -> Result<(), String> {
-    let mut w = Workspace::with(board())?;
+    let mut w = Workspace::left(board())?;
     w.app.wait_for_within("live p1", WAIT)?;
 
     let (left, _) = pos(&w.app, "Editor");
@@ -401,7 +401,7 @@ fn manual_ratio_survives_phone_split_banner_and_layout_switch() -> Result<(), St
 #[test]
 fn drag_both_sidebar_edges_and_restore_the_saved_width_without_reconnecting() -> Result<(), String>
 {
-    let mut w = Workspace::with(board())?;
+    let mut w = Workspace::left(board())?;
     w.app.wait_for_within("live p1", WAIT)?;
     let grip = "Resize sidebar";
     let drag = |app: &mut Headless, dx| {
@@ -444,7 +444,6 @@ fn drag_both_sidebar_edges_and_restore_the_saved_width_without_reconnecting() ->
 fn equal_tab_width_uses_available_space_and_follows_window_resizes() -> Result<(), String> {
     let mut w = Workspace::with(board())?;
     w.app.set_viewport(size(px(1320.), px(720.)))?;
-    w.app.press("Toggle sidebar")?;
     w.app.wait_for_within("Build", WAIT)?;
     let spacing = |app: &Headless| {
         let x = |name| {
@@ -488,7 +487,7 @@ fn equal_tab_width_uses_available_space_and_follows_window_resizes() -> Result<(
 
 #[test]
 fn sidebar_and_top_tab_icons_each_respect_the_selected_pane_count() -> Result<(), String> {
-    let mut w = Workspace::with(working())?;
+    let mut w = Workspace::left(working())?;
     w.app.wait_for_within("Tab icon · Neovim", WAIT)?;
     w.app.wait_for_gone("Tab icon · Logs", WAIT)?;
     w.app.press("Settings")?;
@@ -498,11 +497,11 @@ fn sidebar_and_top_tab_icons_each_respect_the_selected_pane_count() -> Result<()
     w.app.press("Done")?;
     w.app.wait_for_within("Tab icon · Logs", WAIT)?;
     w.app.wait_for_within("Tab icon · Runner", WAIT)?;
-    w.app.press("Toggle sidebar")?;
+    w.app.press_key(platform("cmd+/", "ctrl+shift+/"))?;
     w.app.wait_for_gone("Tab icon · Neovim", WAIT)?;
     w.app.wait_for_gone("Tab icon · Runner", WAIT)?;
     assert!(w.app.shows("Editor"));
-    w.app.press("Toggle sidebar")?;
+    w.app.press_key(platform("cmd+/", "ctrl+shift+/"))?;
     w.app.wait_for_within("Tab icon · Logs", WAIT)?;
     Ok(())
 }
@@ -578,7 +577,7 @@ fn system_reduce_motion_pauses_workspace_motion_without_losing_the_chosen_style(
     let message = "Reduce Motion is on. Animations are paused.";
     w.app.wait_for_within(message, WAIT)?;
     w.app.press("Done")?;
-    w.app.press("Toggle sidebar")?;
+    w.app.press_key(platform("cmd+/", "ctrl+shift+/"))?;
     w.update(tiled(0.5, true), "From phone")?;
     assert_eq!(w.request("session.resize_pane")["before_block_id"], "p1");
     w.app.wait_for_within("live p3", WAIT)?;
@@ -592,7 +591,7 @@ fn system_reduce_motion_pauses_workspace_motion_without_losing_the_chosen_style(
     assert_eq!(settings["interface"]["motion"], "natural");
     w.app.press("Animation style · Off")?;
     w.app.press("Done")?;
-    w.app.press("Toggle sidebar")?;
+    w.app.press_key(platform("cmd+/", "ctrl+shift+/"))?;
     assert!(w.app.shows("live p1") && w.app.shows("live p3"));
     Ok(())
 }

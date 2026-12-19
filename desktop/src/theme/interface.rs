@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Layout {
-    Top,
     #[default]
+    Top,
     Left,
     Right,
 }
@@ -186,7 +186,7 @@ impl Default for Interface {
             vim_lists: true,
             gestures: true,
             sidebar_gesture: SidebarGesture::Swipe,
-            layout: Layout::Left,
+            layout: Layout::Top,
             toolbar: Visibility::Always,
             headers: Visibility::Always,
             compact: false,

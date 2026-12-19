@@ -134,6 +134,7 @@ impl Notifications {
             Blocked | Paused => self.blocked,
             Error => self.error,
             Done => self.done,
+            Idle => true,
         }
     }
 }
@@ -549,5 +550,10 @@ pub(crate) fn change(ui: Ui, edit: impl FnOnce(&mut Settings)) {
             "Changed for this run only. Could not save appearance ({err})."
         ));
     }
+    ui.sender.with_untracked(|sender| {
+        if let Some(sender) = sender {
+            sender.set_split_balance(next.auto_balance);
+        }
+    });
     ui.settings.set(next);
 }

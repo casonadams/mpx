@@ -296,6 +296,85 @@ async fn shared_tui_drains_two_panes_and_keeps_the_last_line_after_a_burst() {
 }
 
 #[tokio::test]
+async fn workspace_loads_an_inactive_tabs_status_on_attach_and_follows_live_changes() {
+    use mpx::rex::workspace::{Connect, Progress, Update};
+
+    timeout(LIMIT, async {
+        let dir = temp();
+        let server = Server::start(dir.path(), false).await;
+        let (mut c, sid) = attached(&server).await;
+        let mut layout = cat();
+        layout["block"]["options"]["command"] = json!([
+            "/bin/sh",
+            "-c",
+            r#"printf '\033]7501;state=idle:app=codex\007'
+read line
+printf '\033]7501;state=working:app=codex\007'
+read line
+printf '\033]7501;state=idle\007'
+exec /bin/cat"#
+        ]);
+        let window = c
+            .call(
+                "session.new_window",
+                json!({"session_id":sid,"focus":false,"layout":layout}),
+            )
+            .await
+            .unwrap();
+        let block = window["block_ids"][0].as_str().unwrap();
+        timeout(Duration::from_millis(400), async {
+            loop {
+                let reply = term(&mut c, &sid, block, "program_status", json!({})).await;
+                if reply["records"][0]["app"] == "codex" {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("terminal never emitted its initial status");
+        let (client, mut updates) = Connect {
+            endpoints: vec![server.endpoint.clone()],
+            preferred: Some(sid.clone()),
+            pin: None,
+            autostart: false,
+        }
+        .start();
+        for (state, text) in [
+            (Some(Progress::Idle), "codex · Idle"),
+            (Some(Progress::Working), "codex · Working"),
+            (None, ""),
+        ] {
+            timeout(Duration::from_millis(350), async {
+                loop {
+                    let update = updates.recv().await.unwrap();
+                    let Update::State(board) = update else {
+                        panic!("unexpected workspace update: {update:?}");
+                    };
+                    assert!(!board.panes.iter().any(|p| p.item.id == block));
+                    let report = board.reports.get(block);
+                    if report.map(|r| r.state) == state {
+                        assert_eq!(report.map_or("", |r| &r.text), text);
+                        break;
+                    }
+                }
+            })
+            .await
+            .unwrap_or_else(|_| panic!("workspace never showed {state:?}"));
+            if state.is_some() {
+                term(&mut c, &sid, block, "write", json!({"data":"next\n"})).await;
+            }
+        }
+        drop(client);
+        drop(updates);
+        c.close().await;
+        server.finish().await;
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
 async fn clients_recover_their_own_theme_and_only_notify_a_subscribed_program_on_change() {
     timeout(LIMIT, async {
         let dir = temp();

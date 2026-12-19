@@ -1,6 +1,22 @@
 use super::{fixture::*, *};
 
 #[test]
+fn existing_paste_chord_override_leaves_other_shortcuts_intact() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("shortcuts.json"),
+        r#"{"New tab":"ctrl+shift+v","Split below":"ctrl+alt+f10"}"#,
+    )
+    .unwrap();
+    let mut w = Workspace::at(board(), dir)?;
+    w.app.press_key("ctrl+shift+v")?;
+    w.request("session.new_window");
+    w.app.press_key("ctrl+alt+f10")?;
+    assert_eq!(w.request("session.new_split")["direction"], "vertical");
+    Ok(())
+}
+
+#[test]
 fn host_enter_binding_owns_return_until_removed() -> Result<(), String> {
     let mut assigned = board();
     assigned.shortcuts = mpx::rex::workspace::Shortcuts::read(&serde_json::json!({

@@ -2,6 +2,18 @@ use mpx::rex::workspace::Upload;
 use std::{fs, path::PathBuf};
 
 #[test]
+fn clipboard_upload_rejects_non_images_missing_data_and_invalid_encoding() {
+    for uri in [
+        "file:///tmp/clipboard.png",
+        "data:text/plain;base64,YQ==",
+        "data:image/png;base64,",
+        "data:image/png;base64,%%%%",
+    ] {
+        assert!(Upload::clipboard_image(uri).is_err(), "{uri}");
+    }
+}
+
+#[test]
 fn an_upload_is_reviewed_as_a_whole_and_keeps_the_selection_order() {
     let dir = tempfile::tempdir().unwrap();
     let first = dir.path().join("two words");

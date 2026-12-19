@@ -274,7 +274,8 @@ Open **Settings → Shortcuts**, filter by command, and click its shortcut to re
 | Go to Anything | Cmd-P | Ctrl-Shift-O |
 | Command palette | Cmd-Shift-P | Ctrl-Shift-P |
 | Settings | `Cmd-,` | `Ctrl-Shift-,` |
-| Toggle sidebar / activity | `Cmd-/` / `Cmd-.` | `Ctrl-Shift-/` / `Ctrl-Shift-.` |
+| Toggle sidebar | `Cmd-/` | `Ctrl-Shift-/` |
+| Toggle top-right Activity popover | `Cmd-.` | `Ctrl-Shift-.` |
 | Cycle tab position | Cmd-Shift-S | Ctrl-Shift-S |
 | Filter tabs | Cmd-Option-F | Ctrl-Alt-F |
 | Reveal toolbar / pane header | Cmd-Option-T / Cmd-Option-Shift-T | Ctrl-Alt-T / Ctrl-Alt-Shift-T |
@@ -347,7 +348,7 @@ Use **Settings → Interface → Closing tabs** to [choose what happens on the l
 | Delete to start of line | Cmd-Backspace | — |
 | Previous / next word | Option-← / → | — |
 
-Use **Browse** in the [path dialogs](DESKTOP.md#browse-a-directory-on-the-connected-host) to navigate the terminal host with ↑, ↓ and Return. To [upload from this device](DESKTOP.md#insert-files-from-this-device), choose **Insert File** from the palette or drop the files on a terminal. Review the upload before inserting the paths.
+Use **Browse** in the [path dialogs](DESKTOP.md#browse-a-directory-on-the-connected-host) to navigate the terminal host with ↑, ↓ and Return. To [upload from this device](DESKTOP.md#insert-files-from-this-device), choose **Insert File**, drop files on a terminal, or paste a clipboard image with `Cmd-V` on Mac or `Ctrl-Shift-V` on Linux and Windows. Review the upload before inserting the paths.
 
 **Find** searches the focused pane’s screen and scrollback as they were when you opened it. It ignores case and treats punctuation literally. Return and Shift-Return move between matches. **Copy matching line** copies the whole line. On Mac, Cmd-G can resume the last search in the same pane. Prompt navigation requires a shell that reports prompt boundaries.
 

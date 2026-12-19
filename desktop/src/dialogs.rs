@@ -86,6 +86,8 @@ pub fn dialogs(ui: Ui) -> impl IntoElement {
             crate::theme::dialog(ui, page).into_element()
         } else if which == Panel::Phone {
             crate::phone::dialog(ui).into_element()
+        } else if which == Panel::Activity {
+            crate::shell::activity::list(ui).into_element()
         } else if which == Panel::Upload {
             upload::dialog(ui).into_element()
         } else if matches!(which, Panel::Directory | Panel::Insert) {
@@ -96,11 +98,26 @@ pub fn dialogs(ui: Ui) -> impl IntoElement {
             form(ui, which).into_element()
         };
         let picker = matches!(which, Panel::Switch | Panel::Sessions);
-        if picker {
+        let activity = which == Panel::Activity;
+        if activity {
+            wrapper = wrapper
+                .items_end()
+                .pt(px(crate::shell::TOOLBAR_HEIGHT))
+                .pr(move || {
+                    px(if ui.surface_size.get().0 < 460. {
+                        8.
+                    } else {
+                        nsh_core::element::desktop::title_bar().right.0 + 58.
+                    })
+                });
+        } else if picker {
             // The session selector follows the toolbar, including on the
             // right. Keep a narrow window usable when tabs run across the top.
             use crate::theme::Layout;
-            wrapper = wrapper.pt(px(44.)).pb(px(8.)).pr(px(8.));
+            wrapper = wrapper
+                .pt(px(crate::shell::TOOLBAR_HEIGHT))
+                .pb(px(8.))
+                .pr(px(8.));
             wrapper = match untracked(|| ui.side()) {
                 Layout::Right => wrapper.items_end(),
                 side => wrapper.items_start().pl(move || {
@@ -120,7 +137,11 @@ pub fn dialogs(ui: Ui) -> impl IntoElement {
                 view()
                     .absolute()
                     .inset_0()
-                    .bg(rgba(if picker { 0x00000001 } else { 0x00000065 }))
+                    .bg(rgba(if picker || activity {
+                        0x00000001
+                    } else {
+                        0x00000065
+                    }))
                     .on_press(move || ui.dismiss()),
             )
             .child(
@@ -297,9 +318,11 @@ fn save(ui: Ui, request: mpx::rex::workspace::OpenLink) {
     let dialog = nsh_core::file_dialog::SaveDialog::new()
         .file_name("Download")
         .title("Save a new copy");
+    ui.native_save.set(true);
     let saving = pick_save_path(dialog);
     spawn(async move {
         let choice = saving.await;
+        ui.native_save.set(false);
         if ui.generation.get_untracked() != generation {
             return;
         }

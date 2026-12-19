@@ -749,6 +749,10 @@ impl Control {
         }
     }
 
+    pub(super) fn queued_events(&self) -> impl Iterator<Item = &Value> {
+        self.events.iter()
+    }
+
     pub async fn next_event(&mut self) -> Result<Value> {
         if let Some(v) = self.events.pop_front() {
             return Ok(v);

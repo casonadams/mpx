@@ -214,7 +214,7 @@ impl Board {
             },
             shortcuts: self.shortcuts.clone(),
             local_listener: self.local_listener.clone(),
-            server_balances_splits: self.server_balances_splits,
+            server_balances_splits: view["mpx_balanced_splits"] == true,
             client: self.client.clone(),
             sessions: self.sessions.clone(),
             windows: items(&view["windows"], "window_id")?,

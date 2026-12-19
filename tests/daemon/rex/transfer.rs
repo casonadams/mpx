@@ -61,6 +61,47 @@ async fn terminal_uploads_acknowledge_exact_sizes_and_paste_paths_in_batch_order
 }
 
 #[tokio::test]
+async fn clipboard_image_upload_preserves_bytes_and_inserts_a_path() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use mpx::rex::workspace::Upload;
+
+    timeout(LIMIT, async {
+        let uri = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5z8AAAAASUVORK5CYII=";
+        let bytes = STANDARD.decode(uri.split_once(',').unwrap().1).unwrap();
+        let upload = Upload::clipboard_image(uri).unwrap();
+        assert_eq!(upload.files().collect::<Vec<_>>(), [("clipboard.png", bytes.len() as u64)]);
+        let dir = temp();
+        let server = Server::start(dir.path(), false).await;
+        let mut c = server.control().await;
+        let (sid, _, block) = create(&mut c).await;
+        c.call("session.attach", json!({"session_id":sid})).await.unwrap();
+        let (tx, mut updates) = Connect {
+            endpoints: vec![server.endpoint.clone()],
+            preferred: Some(sid.clone()),
+            pin: None,
+            autostart: false,
+        }.start();
+        assert!(matches!(updates.recv().await, Some(Update::State(_))));
+        let uploads = dir.path().join("state/rex/uploads");
+        assert!(!uploads.exists());
+        upload.send(tx.clone(), sid.clone(), block.clone()).await.unwrap();
+        let folder = std::fs::read_dir(uploads).unwrap().next().unwrap().unwrap().path();
+        assert_eq!(std::fs::read(folder.join("clipboard.png")).unwrap(), bytes);
+        loop {
+            let output = term(&mut c, &sid, &block, "format", json!({"trim":true})).await;
+            if output["content"].as_str().unwrap().replace('\n', "").contains("clipboard.png'") {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        drop(tx);
+        drop(updates);
+        c.close().await;
+        server.finish().await;
+    }).await.unwrap();
+}
+
+#[tokio::test]
 async fn finder_drops_report_existing_access_in_order_without_exposing_tokens() {
     timeout(LIMIT, async {
         let dir = temp();

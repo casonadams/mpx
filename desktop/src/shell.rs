@@ -1,6 +1,6 @@
 //! Keep the pane surface mounted while the user moves the toolbar.
 //! Only the lightweight views on either side are replaced.
-mod activity;
+pub(crate) mod activity;
 mod sidebar;
 mod tabs;
 mod toolbar;
@@ -16,15 +16,11 @@ use nsh_core::{element::desktop, prelude::*};
 use sidebar::sidebar;
 use toolbar::toolbar;
 
+pub(crate) const TOOLBAR_HEIGHT: f32 = 38.;
+
 pub fn shell(ui: Ui) -> impl IntoElement {
     chrome(ui);
-    let wide = move || {
-        if ui.activity.get() && ui.side() == Layout::Top {
-            Layout::Left
-        } else {
-            ui.side()
-        }
-    };
+    let wide = move || ui.side();
     let edge = move |side| when(move || wide() == side, move || sidebar(ui, side));
     let swipe = stored(crate::pointer::Swipe::default());
     view()
@@ -60,14 +56,20 @@ pub fn shell(ui: Ui) -> impl IntoElement {
                             move || !ui.error.get().is_empty(),
                             move || error_banner(ui),
                         ))
+                        .child(when(
+                            move || {
+                                !ui.pending.get().is_empty()
+                                    && ui.board.with(|b| !b.panes.is_empty())
+                            },
+                            move || connecting(ui),
+                        ))
                         .child(
                             view()
                                 .flex_1()
                                 .min_h(px(0.))
                                 .p(move || px(if ui.interface().compact { 0. } else { 4. }))
                                 .child(panes::surface(ui)),
-                        )
-                        .child(when(move || needs_status(ui), move || status(ui))),
+                        ),
                 )
                 .child(edge(Layout::Right)),
         )
@@ -100,7 +102,7 @@ fn chrome(ui: Ui) {
         let mut bar = TitleBarOptions::default();
         if custom.get() {
             bar.style = TitleBarStyle::Hidden;
-            bar.height = Some(px(44.));
+            bar.height = Some(px(TOOLBAR_HEIGHT));
         }
         attrs.title_bar = Some(bar);
         window.set(attrs);
@@ -124,82 +126,22 @@ fn dimensions(ui: Ui) -> impl IntoElement {
     .number_of_lines(1)
 }
 
-fn progress(board: &mpx::rex::workspace::Board) -> &str {
-    if board.notice.is_some() {
-        return board
-            .focused()
-            .and_then(|p| board.reports.get(&p.item.id))
-            .map_or("", |report| &report.text);
-    }
-    &board.activity
-}
-
-fn needs_status(ui: Ui) -> bool {
-    !ui.pending.get().is_empty()
-        || !ui.connected()
-        || ui.board.with(|b| {
-            (!progress(b).is_empty()
-                && !ui.marked(&b.active, true)
-                && ui.settings.with(|s| s.notifications.reports))
-                || b.focused()
-                    .and_then(|p| p.owner.as_ref())
-                    .is_some_and(|id| *id != b.client)
-        })
-}
-
-fn status(ui: Ui) -> impl IntoElement {
+fn connecting(ui: Ui) -> impl IntoElement {
     view()
         .flex_row()
-        .h(px(28.))
-        .px(px(10.))
-        .gap(px(7.))
         .items_center()
+        .gap(px(10.))
+        .px(px(12.))
+        .py(px(5.))
+        .bg(paint(RAISED))
         .child(
-            view()
-                .w(px(7.))
-                .h(px(7.))
-                .rounded(px(4.))
-                .bg(move || ink(if ui.connected() { ACCENT } else { WARNING })),
+            text(move || format!("Connecting to {}…", ui.pending.get()))
+                .text_color(paint(MUTED))
+                .flex_1(),
         )
-        .child(
-            text(move || {
-                if !ui.pending.get().is_empty() {
-                    return format!("Connecting to {}…", ui.pending.get());
-                }
-                if !ui.connected() {
-                    return if ui.host.get().is_empty() {
-                        "Choose a host".into()
-                    } else {
-                        format!("{} · Disconnected", ui.host.get())
-                    };
-                }
-                ui.board.with(|b| {
-                    let shared = b
-                        .focused()
-                        .and_then(|p| p.owner.as_ref())
-                        .is_some_and(|id| *id != b.client);
-                    let mut parts = vec![ui.host.get()];
-                    if shared {
-                        parts.push("Size shared".into());
-                    }
-                    if !progress(b).is_empty()
-                        && !ui.marked(&b.active, true)
-                        && ui.settings.with(|s| s.notifications.reports)
-                    {
-                        parts.push(progress(b).to_owned());
-                    }
-                    parts.join("   ·   ")
-                })
-            })
-            .text_color(paint(MUTED))
-            .text_size(px(12.))
-            .flex_1()
-            .number_of_lines(1),
-        )
-        .child(when(
-            move || !ui.pending.get().is_empty(),
-            move || action("Close", "Cancel connection", move || ui.cancel_connection()),
-        ))
+        .child(action("Close", "Cancel connection", move || {
+            ui.cancel_connection()
+        }))
 }
 
 fn error_banner(ui: Ui) -> impl IntoElement {

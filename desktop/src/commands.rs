@@ -43,6 +43,7 @@ pub(crate) enum Action {
     Reload,
     Mark(bool),
     CopyId,
+    Paste,
     Scroll(crate::panes::Scroll),
     Send(&'static str),
     Meta(char),
@@ -79,6 +80,7 @@ impl Action {
         use Action::*;
         match self {
             Open(panel) => ui.open(panel),
+            Paste => ui.paste(),
             Close if !ui.connected() => nsh_core::element::desktop::current_window().close(),
             Close if ui.block().is_some() => ui.open(Panel::Ask(Dialog::ClosePane)),
             Close if ui.board.with_untracked(|b| !b.active.is_empty()) => {
@@ -113,9 +115,8 @@ impl Action {
             ToggleBalance => crate::theme::change(ui, |s| s.auto_balance = !s.auto_balance),
             Activity => ui.toggle_activity(),
             GroupActivity(priority) => {
-                ui.filter(false);
                 crate::theme::change(ui, |s| s.notifications.priority = priority);
-                ui.activity.set(true);
+                ui.open(Panel::Activity);
             }
             SwitchMode => crate::theme::switch_mode(ui),
             ImportTheme => {
@@ -607,6 +608,12 @@ pub fn bindings() -> &'static [Binding] {
         bind("Insert Path", Open(Insert), "ctrl+cmd+i", ""),
         bind("Insert File", Open(Upload), "", ""),
         bind(
+            "Paste into terminal",
+            Action::Paste,
+            "cmd+v",
+            "ctrl+shift+v",
+        ),
+        bind(
             "Jump to previous prompt",
             Scroll(Prompt(false)),
             "cmd+up",
@@ -659,7 +666,7 @@ pub fn register(ui: Ui, configured: &std::collections::BTreeSet<String>, many: b
                 ..Default::default()
             },
             move |_| {
-                if ui.panel.get_untracked() == Panel::None {
+                if ui.panel.get_untracked() == Panel::None && !ui.native_save.get_untracked() {
                     action.run(ui)
                 }
             },

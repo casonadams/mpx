@@ -300,6 +300,10 @@ fn empty(ui: Ui) -> impl IntoElement {
             .text_size(px(14.)),
         )
         .child(when(
+            move || !ui.pending.get().is_empty(),
+            move || button("Cancel connection", false, move || ui.cancel_connection()),
+        ))
+        .child(when(
             move || ui.pending.get().is_empty(),
             move || {
                 view()

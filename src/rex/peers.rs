@@ -188,7 +188,6 @@ impl Host {
             welcome["limits"]["mpx_ordered_input"] = json!(super::remote::INPUT_WINDOW);
             welcome["limits"]["mpx_ordered_resize"] = json!(true);
             welcome["limits"]["mpx_ordered_bootstrap"] = json!(true);
-            welcome["limits"]["mpx_balanced_splits"] = json!(true);
             welcome["limits"]["mpx_reflow"] = json!(super::REFLOW);
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             if let Some(pid) = peer.principal["pid"].as_u64() {

@@ -17,6 +17,7 @@ pub enum Progress {
     Paused,
     Working,
     Done,
+    Idle,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,6 +47,8 @@ pub struct Foreground {
 
 #[derive(Default)]
 struct Work {
+    loaded: bool,
+    snapshot_revision: Option<u64>,
     foreground: Option<Foreground>,
     progress: Option<Report>,
     records: IndexMap<String, Report>,
@@ -56,6 +59,7 @@ pub struct Activity {
     identity: Identity,
     dirty: bool,
     work: HashMap<String, Work>,
+    pending: Vec<String>,
     notice: Option<Notice>,
 }
 
@@ -78,6 +82,7 @@ fn summary(v: &Value) -> Option<Report> {
         "pause" => Progress::Paused,
         "blocked" => Progress::Blocked,
         "done" => Progress::Done,
+        "idle" => Progress::Idle,
         _ => return None,
     };
     let mut message = String::new();
@@ -89,6 +94,8 @@ fn summary(v: &Value) -> Option<Report> {
     {
         message.push_str(&name);
         message.push_str(" · ");
+    } else if state == Progress::Idle {
+        return None;
     }
     message.push_str(&format!("{state:?}"));
     if let Some(n) = v["progress"].as_u64().filter(|&n| n <= 100) {
@@ -101,12 +108,12 @@ fn summary(v: &Value) -> Option<Report> {
 }
 
 impl Work {
-    fn record(&mut self, p: &Value) {
-        let Some(id) = p["id"].as_str().filter(|k| k.len() <= 256) else {
+    fn record(&mut self, id: Option<&str>, record: &Value) {
+        let Some(id) = id.filter(|k| k.len() <= 256) else {
             return;
         };
         self.records.shift_remove(id);
-        if let Some(text) = summary(&p["record"]) {
+        if let Some(text) = summary(record) {
             if self.records.len() >= 64 {
                 self.records.shift_remove_index(0);
             }
@@ -115,9 +122,12 @@ impl Work {
     }
 
     fn text(&self) -> Option<&Report> {
-        self.progress
-            .as_ref()
-            .or_else(|| self.records.last().map(|(_, v)| v))
+        self.progress.as_ref().or_else(|| {
+            self.records
+                .values()
+                .rev()
+                .find(|report| report.state != Progress::Idle)
+        })
     }
 }
 
@@ -129,8 +139,13 @@ impl Activity {
             self.identity.clone_from(&board.identity);
             self.work.clear();
             self.notice = None;
-            return;
         }
+        self.pending.clear();
+        self.pending
+            .extend(board.locations.iter().rev().filter_map(|loc| {
+                let id = &loc.item.id;
+                (!self.work.get(id).is_some_and(|work| work.loaded)).then(|| id.clone())
+            }));
         let visible = |id: &str| board.panes.iter().any(|p| p.item.id == id);
         if !self.work.is_empty() {
             let known = board
@@ -147,6 +162,65 @@ impl Activity {
             .is_some_and(|notice| !visible(&notice.block))
         {
             self.notice = None;
+        }
+    }
+
+    pub(super) fn has_snapshot_request(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
+    pub(super) fn take_snapshot_request(&mut self) -> Option<String> {
+        while let Some(block) = self.pending.pop() {
+            if !self.work.get(&block).is_some_and(|work| work.loaded) {
+                return Some(block);
+            }
+        }
+        None
+    }
+
+    /// Apply a status snapshot, reconciling it with queued control events.
+    pub fn seed<'a>(
+        &mut self,
+        block: String,
+        reply: &Value,
+        queued: impl Iterator<Item = &'a Value>,
+    ) {
+        // Versioned snapshots suppress older live transitions, including
+        // events delayed in server forwarding. On older servers, queued
+        // status events win because their snapshot ordering is unknown.
+        // An exit has no status revision, so it always wins when queued.
+        let revision = reply["status_revision"].as_u64();
+        let raced = queued.into_iter().any(|v| {
+            let event = &v["payload"];
+            let payload = &event["payload"];
+            let block_event = &payload["event"]["payload"];
+            event["type"] == "session_event"
+                && payload["session_id"] == self.identity.session
+                && payload["event"]["type"] == "block_event"
+                && block_event["block_id"] == block
+                && block_event["creator_name"] == CREATOR
+                && (block_event["name"] == "child_exited"
+                    || (revision.is_none()
+                        && matches!(
+                            block_event["name"].as_str(),
+                            Some("program_status_changed" | "program_status_removed")
+                        )))
+        });
+        let work = self.work.entry(block).or_default();
+        if work.loaded {
+            return;
+        }
+        work.loaded = true;
+        if raced {
+            return;
+        }
+        work.snapshot_revision = revision;
+        if let Some(records) = reply["records"].as_array() {
+            work.records.clear();
+            for record in records {
+                work.record(record.get("id").map_or(Some(""), Value::as_str), record);
+            }
+            self.dirty = true;
         }
     }
 
@@ -209,21 +283,43 @@ impl Activity {
             Some("progress_report") => {
                 self.work.entry(id.into()).or_default().progress = summary(p)
             }
-            Some("program_status_changed") => self.work.entry(id.into()).or_default().record(p),
+            Some("program_status_changed") => {
+                let work = self.work.entry(id.into()).or_default();
+                if p["status_revision"]
+                    .as_u64()
+                    .zip(work.snapshot_revision)
+                    .is_some_and(|(event, snapshot)| event <= snapshot)
+                {
+                    return;
+                }
+                work.loaded = true;
+                work.record(p["id"].as_str(), &p["record"]);
+            }
             Some("program_status_removed") => {
-                if let Some(work) = self.work.get_mut(id) {
-                    for key in p["ids"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(Value::as_str)
-                    {
-                        work.records.shift_remove(key);
-                    }
+                let work = self.work.entry(id.into()).or_default();
+                if p["status_revision"]
+                    .as_u64()
+                    .zip(work.snapshot_revision)
+                    .is_some_and(|(event, snapshot)| event <= snapshot)
+                {
+                    return;
+                }
+                work.loaded = true;
+                for key in p["ids"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                {
+                    work.records.shift_remove(key);
                 }
             }
             Some("child_exited") => {
-                self.work.remove(id);
+                let work = self.work.entry(id.into()).or_default();
+                work.loaded = true;
+                work.foreground = None;
+                work.progress = None;
+                work.records.clear();
             }
             _ => return,
         }

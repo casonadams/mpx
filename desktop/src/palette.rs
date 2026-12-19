@@ -962,7 +962,7 @@ pub fn configured(ui: Ui, keys: std::collections::BTreeSet<String>, many: bool) 
                     .with_untracked(|b| next.press(b, name, false, Instant::now()));
                 ui.shortcut.set(next);
                 match result {
-                    Ok(Stroke::Send(cmd)) => ui.try_send(|s| s.send(cmd)),
+                    Ok(Stroke::Send(cmd)) => ui.try_send(|s| s.send(ui.prepare_terminal(cmd))),
                     Err(e) => ui.error.set(e.to_string()),
                     _ => (),
                 }

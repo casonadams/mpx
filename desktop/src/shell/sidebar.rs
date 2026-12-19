@@ -22,27 +22,23 @@ pub(super) fn sidebar(ui: Ui, side: Layout) -> impl IntoElement {
         .min_h(px(0.))
         .child(toolbar(ui, false))
         .child(when(move || ui.filtering.get(), move || filter(ui)))
-        .child(when(move || ui.activity.get(), move || activity::list(ui)))
-        .child(when(
-            move || !ui.activity.get(),
-            move || {
-                scroll().flex_1().min_h(px(0.)).child(
-                    view()
-                        .px(px(8.))
-                        .gap(px(7.))
-                        .pb(px(10.))
-                        .child(host(ui, "Local".into(), true))
-                        .child(each(
-                            move || {
-                                ui.profiles
-                                    .with(|p| p.available().cloned().collect::<Vec<_>>())
-                            },
-                            |p: &Profile| p.label.clone(),
-                            move |profile, _| host(ui, profile.get_untracked().label, false),
-                        )),
-                )
-            },
-        ))
+        .child(
+            scroll().flex_1().min_h(px(0.)).child(
+                view()
+                    .px(px(8.))
+                    .gap(px(7.))
+                    .pb(px(10.))
+                    .child(host(ui, "Local".into(), true))
+                    .child(each(
+                        move || {
+                            ui.profiles
+                                .with(|p| p.available().cloned().collect::<Vec<_>>())
+                        },
+                        |p: &Profile| p.label.clone(),
+                        move |profile, _| host(ui, profile.get_untracked().label, false),
+                    )),
+            ),
+        )
         .child(
             view()
                 .flex_row()

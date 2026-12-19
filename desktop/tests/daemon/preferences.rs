@@ -4,13 +4,19 @@ use std::fs;
 
 const SEARCH: &str = "Search monospaced fonts";
 
+fn open_font(app: &mut Headless) -> Result<(), String> {
+    app.press("Command palette")?;
+    app.type_text("Search commands", "Change terminal font")?;
+    app.press("Change terminal font")
+}
+
 #[test]
 fn terminal_font_preview_can_be_cancelled_applied_reopened_and_reset() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let hosts = dir.path().join("hosts.json");
     let font = dir.path().join("font.json");
     let mut app = open(&hosts, String::new());
-    app.press("Terminal font")?;
+    open_font(&mut app)?;
     app.wait_for_within("Fira Code", WAIT)?;
     assert!(!app.shows(".Hidden"));
     assert_eq!(
@@ -44,14 +50,14 @@ fn terminal_font_preview_can_be_cancelled_applied_reopened_and_reset() -> Result
     drop(app);
 
     let mut app = open(&hosts, String::new());
-    app.press("Terminal font")?;
+    open_font(&mut app)?;
     app.wait_for_within("15 pt", WAIT)?;
     app.wait_for_within("Menlo", WAIT)?;
     app.press_key("down")?;
     app.press_key("enter")?;
     app.wait_for_gone(SEARCH, WAIT)?;
     assert_eq!(saved(), json!({"family":"Menlo","size":15}));
-    app.press("Terminal font")?;
+    open_font(&mut app)?;
     app.press("Reset")?;
     app.wait_for_within("14 pt", WAIT)?;
     app.press("Apply")?;
@@ -75,7 +81,7 @@ fn size_shortcuts_keep_the_family_and_skip_open_dialogs() -> Result<(), String> 
     assert_eq!(saved(), json!({"family":"Menlo","size":32}));
     app.press_key(down)?;
     assert_eq!(saved()["size"], 31);
-    app.press("Terminal font")?;
+    open_font(&mut app)?;
     app.press_key(reset)?;
     app.press("Cancel")?;
     assert_eq!(saved()["size"], 31);
@@ -90,7 +96,7 @@ fn missing_family_and_unwritable_store_leave_the_picker_usable() -> Result<(), S
     let font = dir.path().join("font.json");
     fs::write(&font, r#"{"family":"Removed","size":12}"#).unwrap();
     let mut app = open(&dir.path().join("hosts.json"), String::new());
-    app.press("Terminal font")?;
+    open_font(&mut app)?;
     app.wait_for_within("Removed (unavailable)", WAIT)?;
     app.press("Menlo")?;
     fs::rename(&font, dir.path().join("original")).unwrap();
@@ -99,7 +105,7 @@ fn missing_family_and_unwritable_store_leave_the_picker_usable() -> Result<(), S
     app.wait_until("save warning", WAIT, |screen| {
         screen.texts().iter().any(|s| s.contains("this run only"))
     })?;
-    app.press("Terminal font")?;
+    open_font(&mut app)?;
     app.wait_for_within("12 pt", WAIT)?;
     app.wait_for_within("Fira Code", WAIT)?;
     assert_eq!(
@@ -122,7 +128,7 @@ fn unusable_font_settings_do_not_block_recovery_or_allow_empty_search_to_overwri
     let invalid = r#"{"family":"Bad\nName","size":999}"#;
     fs::write(&font, invalid).unwrap();
     let mut app = open(&dir.path().join("hosts.json"), String::new());
-    app.press("Terminal font")?;
+    open_font(&mut app)?;
     app.wait_for_within("14 pt", WAIT)?;
     app.type_text(SEARCH, "no such font")?;
     app.wait_for_within("No matching fonts", WAIT)?;
@@ -130,7 +136,7 @@ fn unusable_font_settings_do_not_block_recovery_or_allow_empty_search_to_overwri
     assert!(app.shows("Apply"));
     app.press("Cancel")?;
     assert_eq!(fs::read_to_string(&font).unwrap(), invalid);
-    app.press("Terminal font")?;
+    open_font(&mut app)?;
     for _ in 0..7 {
         app.press("Decrease font size")?;
     }
@@ -138,7 +144,7 @@ fn unusable_font_settings_do_not_block_recovery_or_allow_empty_search_to_overwri
     app.press("Apply")?;
     drop(app);
     let mut app = open(&dir.path().join("hosts.json"), String::new());
-    app.press("Terminal font")?;
+    open_font(&mut app)?;
     app.wait_for_within("9 pt", WAIT)?;
     Ok(())
 }
@@ -148,7 +154,9 @@ fn disconnected_workspace_does_not_offer_an_address_for_an_unrelated_local_serve
 -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let mut app = open(&dir.path().join("hosts.json"), String::new());
-    app.press("Connect phone")?;
+    app.press("Command palette")?;
+    app.type_text("Search commands", "Connect phone over SSH")?;
+    app.press("Connect phone over SSH")?;
     app.wait_for_within("Connect phone over SSH", WAIT)?;
     assert!(!app.shows("Copy address"));
     assert!(
@@ -223,7 +231,7 @@ fn appearance_persists_per_device_and_the_palette_controls_the_same_balancing_se
 fn vim_list_keys_move_in_the_font_picker_before_selection() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let mut app = open(&dir.path().join("hosts.json"), String::new());
-    app.press("Terminal font")?;
+    open_font(&mut app)?;
     app.wait_for_within("Menlo", WAIT)?;
     app.press_keys(&["ctrl+j", "ctrl+j", "ctrl+k", "enter"])?;
     app.wait_for_gone("Apply", WAIT)?;
@@ -346,7 +354,7 @@ fn changing_a_font_from_settings_returns_to_terminal_preferences() -> Result<(),
     app.wait_for_within("Menlo · 14 pt", WAIT)?;
     app.press("Done")?;
     app.wait_for_gone("Change font…", WAIT)?;
-    app.press("Terminal font")?;
+    open_font(&mut app)?;
     app.press("Cancel")?;
     app.wait_for_gone(SEARCH, WAIT)?;
     assert!(!app.shows("Change font…"));

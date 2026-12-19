@@ -5,7 +5,7 @@ fn a_phone_selecting_a_distant_tab_reveals_it_in_both_tab_layouts() -> Result<()
     let mut b = board();
     b.windows
         .extend((3..=30).map(|n| item(&format!("w{n}"), &format!("Item {n}"))));
-    let mut w = Workspace::with(b.clone())?;
+    let mut w = Workspace::left(b.clone())?;
     let visible = |s: &nsh_testing::Screen, label: &str| {
         s.layout(label)
             .ok()
@@ -35,8 +35,16 @@ fn activity_groups_select_by_id_and_retain_only_current_reports() -> Result<(), 
     let mut w = Workspace::with(working())?;
     w.app
         .wait_for_within("Tab activity · Approval · Blocked", WAIT)?;
+    w.app.wait_for_within("Change session", WAIT)?;
+    let terminal = w.app.screen().layout("Active terminal")?.unwrap().bounds;
     w.app.press_key(platform("cmd+.", "ctrl+shift+."))?;
     w.app.wait_for_within("By priority", WAIT)?;
+    let popover = w.app.screen().layout("Activity popover")?.unwrap().bounds;
+    assert_eq!(
+        w.app.screen().layout("Active terminal")?.unwrap().bounds,
+        terminal
+    );
+    assert!(popover.origin.x.0 > terminal.origin.x.0 + terminal.size.width.0 / 2.);
     let y = |name: &str| {
         w.app
             .screen()
@@ -51,13 +59,18 @@ fn activity_groups_select_by_id_and_retain_only_current_reports() -> Result<(), 
     assert!(y("Approval · Blocked") < y("Tests · Working 30%"));
     w.app.press("By priority")?;
     w.app.wait_for_within("By session", WAIT)?;
-    w.app.press("Runner")?;
+    w.app.type_text("Filter activity", "runner")?;
+    w.app.wait_for_gone("Tests · Working 30%", WAIT)?;
+    w.app.press_key("enter")?;
     assert_eq!(w.request("session.focus_block")["block_id"], "p3");
+    w.app.wait_for_gone("Activity popover", WAIT)?;
     w.app.press("Settings")?;
     w.app.press("Notifications")?;
     w.app.press("Show activity on tabs")?;
     w.app.press("Blocked or paused")?;
     w.app.press("Done")?;
+    w.app.press("Toggle activity")?;
+    w.app.wait_for_within("By session", WAIT)?;
     w.app.wait_for_gone("Approval · Blocked", WAIT)?;
     assert!(w.app.shows("Tests · Working 30%"));
     let mut next = working();
@@ -70,6 +83,56 @@ fn activity_groups_select_by_id_and_retain_only_current_reports() -> Result<(), 
         .wait_for_gone("Tab activity · Approval · Blocked", WAIT)?;
     w.drain();
     assert_eq!(w.streams.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn program_activity_does_not_take_rows_from_the_terminal() -> Result<(), String> {
+    use mpx::rex::workspace::{Progress, Report};
+
+    let mut b = working();
+    b.reports.clear();
+    let mut w = Workspace::with(b.clone())?;
+    w.app.wait_for_within("live p1", WAIT)?;
+    let original = w.app.screen().layout("Active terminal")?.unwrap().bounds;
+    b.activity = "omp · Done".into();
+    b.reports.insert(
+        "p1".into(),
+        Report {
+            state: Progress::Done,
+            text: b.activity.clone(),
+        },
+    );
+    b.panes[0].item.label = "Reported pane".into();
+    w.update(b, "Reported pane")?;
+    assert_eq!(
+        w.app.screen().layout("Active terminal")?.unwrap().bounds,
+        original
+    );
+    assert!(!w.app.shows("omp · Done"));
+    w.app.press_key(platform("cmd+.", "ctrl+shift+."))?;
+    w.app.wait_for_within("omp · Done", WAIT)
+}
+
+#[test]
+fn a_named_idle_program_appears_in_activity_without_a_tab_badge() -> Result<(), String> {
+    use mpx::rex::workspace::{Progress, Report};
+
+    let mut b = working();
+    b.reports.clear();
+    b.reports.insert(
+        "p3".into(),
+        Report {
+            state: Progress::Idle,
+            text: "codex · Idle".into(),
+        },
+    );
+    let mut w = Workspace::with(b)?;
+    w.app.press_key(platform("cmd+.", "ctrl+shift+."))?;
+    w.app.wait_for_within("codex · Idle", WAIT)?;
+    assert!(!w.app.shows("Tab activity · codex · Idle"));
+    w.app.press_key("enter")?;
+    assert_eq!(w.request("session.focus_block")["block_id"], "p3");
     Ok(())
 }
 
@@ -116,7 +179,7 @@ fn tab_context_actions_keep_the_focused_terminal_and_use_the_clicked_id() -> Res
 #[test]
 fn context_menu_can_jump_to_a_tab_in_another_session_without_opening_a_terminal()
 -> Result<(), String> {
-    let mut w = Workspace::with(indexed())?;
+    let mut w = Workspace::left(indexed())?;
     w.app.right_click("Deploy")?;
     assert!(w.app.choose_menu_item("Close tab…").is_err());
     w.app.choose_menu_item("Show tab")?;
@@ -180,6 +243,63 @@ fn generated_tabs_follow_terminal_titles_without_renaming_the_host_or_named_tabs
             ..
         }
     )));
+    Ok(())
+}
+
+#[test]
+fn fresh_tabs_are_compact_clickable_and_sidebar_layouts_remain_available() -> Result<(), String> {
+    let mut w = Workspace::with(board())?;
+    w.app.wait_for_within("Change session", WAIT)?;
+    assert!(!w.app.shows("Resize sidebar"));
+    assert!(!w.app.shows("Toggle sidebar"));
+
+    let bar = w
+        .app
+        .screen()
+        .layout("id:workspace-toolbar")?
+        .unwrap()
+        .bounds;
+    let tab = w.app.screen().layout("Tab · Editor")?.unwrap().bounds;
+    let top = tab.origin.y.0 - bar.origin.y.0;
+    let bottom = bar.origin.y.0 + bar.size.height.0 - tab.origin.y.0 - tab.size.height.0;
+    assert_eq!(tab.size.height.0, 30.);
+    assert!(top >= 3. && bottom >= 3. && (top - bottom).abs() <= 1.);
+    w.app.press("Tab actions")?;
+    w.app.choose_menu_item("Mute tab")?;
+    w.app.wait_for_within("Muted tab", WAIT)?;
+    w.app.press("Build")?;
+    assert_eq!(w.request("session.focus_window")["window_id"], "w2");
+
+    w.app.press("Settings")?;
+    w.app.press("Tab position · Right")?;
+    w.app.press("Done")?;
+    w.app.wait_for_within("Resize sidebar", WAIT)?;
+    let dir = w.dir;
+    drop(w.app);
+    let mut reopened = Workspace::at(board(), dir)?;
+    reopened.app.wait_for_within("Resize sidebar", WAIT)?;
+    assert!(!reopened.app.shows("Toggle sidebar"));
+    reopened.app.press_key(platform("cmd+/", "ctrl+shift+/"))?;
+    reopened.app.wait_for_within("Change session", WAIT)?;
+    reopened.app.press_key(platform("cmd+/", "ctrl+shift+/"))?;
+    reopened.app.wait_for_within("Resize sidebar", WAIT)?;
+    Ok(())
+}
+
+#[test]
+fn the_top_bar_keeps_the_new_tab_button_above_the_terminal() -> Result<(), String> {
+    let mut w = Workspace::with(board())?;
+    w.app.wait_for_within("Change session", WAIT)?;
+    let bounds = |label| w.app.screen().layout(label).unwrap().unwrap().bounds;
+    let bar = bounds("id:workspace-toolbar");
+    let terminal = bounds("Active terminal").origin.y.0;
+    let button = bounds("New tab");
+    assert_eq!(bar.size.height.0, 38.);
+    assert!(button.origin.y.0 >= bar.origin.y.0);
+    assert!(button.origin.y.0 + button.size.height.0 <= bar.origin.y.0 + bar.size.height.0);
+    assert!(bar.origin.y.0 + bar.size.height.0 <= terminal);
+    w.app.press("New tab")?;
+    w.request("session.new_window");
     Ok(())
 }
 
@@ -338,7 +458,7 @@ fn working_directory_follows_the_selected_pane_without_replacing_explicit_names(
             },
         );
     }
-    let mut w = Workspace::with(b.clone())?;
+    let mut w = Workspace::left(b.clone())?;
     w.app.wait_for_within("…/inventory", WAIT)?;
     assert!(w.app.shows("…/work/inventory"));
     assert!(w.app.shows("vim") && w.app.shows("Editor"));
@@ -406,8 +526,8 @@ fn closing_siblings_in_a_pane_menu_is_cancellable() -> Result<(), String> {
 }
 
 #[test]
-fn a_bell_floats_without_resizing_or_stealing_focus_and_can_reveal_its_pane() -> Result<(), String>
-{
+fn a_notification_floats_without_resizing_or_stealing_focus_and_can_reveal_its_pane()
+-> Result<(), String> {
     use mpx::rex::workspace::Notice;
     let mut b = board();
     let mut w = Workspace::with(b.clone())?;
@@ -472,22 +592,41 @@ fn a_muted_tab_keeps_the_terminal_visible_and_suppresses_notifications() -> Resu
     w.invoke("Mute tab")?;
     w.app.wait_for_within("Muted tab", WAIT)?;
     b.panes[0].item.label = "Current".into();
-    b.activity = "Bell".into();
+    b.activity = "Build complete".into();
     b.notice = Some(Notice {
         block: "p1".into(),
-        text: "Bell".into(),
-        bell: true,
+        text: b.activity.clone(),
+        bell: false,
         until: std::time::Instant::now() + Duration::from_secs(4),
     });
     w.update(b, "Current")?;
     assert!(w.app.shows("live p1"));
     assert!(!w.app.shows("Dismiss notification"));
     w.invoke("Unmute tab")?;
-    w.app.wait_for_within("Bell", WAIT)?;
+    w.app.wait_for_within("Build complete", WAIT)?;
     if cfg!(target_os = "macos") {
         w.app.press_key("cmd+shift+.")?;
-        w.app.wait_for_gone("Bell", WAIT)?;
+        w.app.wait_for_gone("Build complete", WAIT)?;
     }
+    Ok(())
+}
+
+#[test]
+fn a_terminal_bell_does_not_open_a_popup_in_an_unmuted_tab() -> Result<(), String> {
+    use mpx::rex::workspace::Notice;
+    let mut b = board();
+    let mut w = Workspace::with(b.clone())?;
+    w.app.wait_for_within("live p1", WAIT)?;
+    b.panes[0].item.label = "Bell test pane".into();
+    b.activity = "Bell".into();
+    b.notice = Some(Notice {
+        block: "p1".into(),
+        text: b.activity.clone(),
+        bell: true,
+        until: std::time::Instant::now() + Duration::from_secs(4),
+    });
+    w.update(b, "Bell test pane")?;
+    assert!(!w.app.shows("Dismiss notification"));
     Ok(())
 }
 
@@ -525,9 +664,13 @@ fn activity_group_commands_reveal_the_list_and_keep_it_visible() -> Result<(), S
     let mut w = Workspace::with(working())?;
     w.invoke("Show activity by session")?;
     w.app.wait_for_within("By session", WAIT)?;
+    w.app.press_key(platform("cmd+.", "ctrl+shift+."))?;
+    w.app.wait_for_gone("Activity popover", WAIT)?;
     w.invoke("Show activity by priority")?;
     w.app.wait_for_within("By priority", WAIT)?;
-    w.app.press("Close activity")?;
+    w.app.press_keys(&["down", "enter"])?;
+    assert_eq!(w.request("session.focus_block")["block_id"], "p1");
+    w.app.wait_for_gone("Activity popover", WAIT)?;
     w.app.wait_for_within("Editor", WAIT)?;
     Ok(())
 }

@@ -90,7 +90,7 @@ impl Swipe {
         let side = untracked(|| ui.side());
         let delta = event.delta.points(px(1.));
         // Leave the top strip's horizontal wheel entirely to the tab list.
-        if (side == Layout::Top && event.page_position.y.0 < 44.)
+        if (side == Layout::Top && event.page_position.y.0 < crate::shell::TOOLBAR_HEIGHT)
             || delta.x.0.abs() <= delta.y.0.abs() * 2.5
         {
             return;
@@ -110,7 +110,7 @@ impl Swipe {
                 .settings
                 .with_untracked(|s| s.interface.layout == Layout::Right);
             let show = (self.distance < 0.) != right;
-            let visible = side != Layout::Top || ui.activity.get_untracked();
+            let visible = side != Layout::Top;
             if show != visible {
                 ui.toggle_sidebar();
             }

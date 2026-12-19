@@ -344,8 +344,11 @@ fn inactive_tabs_can_report_work_without_getting_a_terminal_or_overwriting_visib
     a.observe(&b, "session:A", &event("child_exited", json!({})), t);
     assert!(a.publish(&mut b, t));
     assert!(b.reports.is_empty());
+    a.sync(&b);
+    assert!(!a.publish(&mut b, t));
     a.observe(&b, "session:A", &blocked, t);
     a.publish(&mut b, t);
+    assert_eq!(b.reports["block:C"].state, Progress::Blocked);
     b.identity.instance = "restarted".into();
     assert!(a.publish(&mut b, t));
     assert!(b.reports.is_empty() && b.activity.is_empty());

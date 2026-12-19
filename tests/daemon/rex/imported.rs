@@ -76,6 +76,7 @@ async fn a_respawn_with_the_same_pane_id_replaces_the_screen_and_restarts_proces
         let Some(Update::State(board)) = updates.recv().await else {
             panic!("missing imported session");
         };
+        assert!(!board.server_balances_splits);
         let sid = &board.identity.session;
         let bid = &board.panes[0].item.id;
         c.call("session.attach", json!({"session_id":sid}))

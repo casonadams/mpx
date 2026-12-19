@@ -75,7 +75,27 @@ fn program_hierarchy_inherits_app_replaces_values_and_expires_transient_work() {
     assert_eq!(r.exited().len(), 1);
     assert_eq!(r.status()["records"][0]["state"], "done");
     assert_eq!(r.apply(Report::Reset, 3000, None).len(), 1);
-    assert_eq!(r.status(), json!({"records":[]}));
+    assert_eq!(r.status()["records"], json!([]));
+}
+
+#[test]
+fn status_revisions_order_snapshots_evictions_and_replacement_actors() {
+    let mut records = Records::default();
+    let initial = records.status()["status_revision"].as_u64().unwrap();
+    for i in 0..64 {
+        update(&mut records, &format!("id=job{i}:state=working"));
+    }
+    let before = records.status()["status_revision"].as_u64().unwrap();
+    assert!(before > initial);
+    let events = records.apply(Report::Status(b"id=extra:state=done".to_vec()), 1000, None);
+    assert_eq!(events[0].0, "program_status_removed");
+    assert_eq!(events[1].0, "program_status_changed");
+    let removed = events[0].1["status_revision"].as_u64().unwrap();
+    let changed = events[1].1["status_revision"].as_u64().unwrap();
+    assert!(before < removed && removed < changed);
+    assert_eq!(records.status()["status_revision"], changed);
+    let replacement = Records::default();
+    assert!(replacement.status()["status_revision"].as_u64().unwrap() > changed);
 }
 
 #[test]
@@ -248,7 +268,7 @@ fn status_events_distinguish_prompt_clear_exit_and_reset() {
             changed,
             vec![(
                 "program_status_changed",
-                json!({"reason":"report","id":"","record":r.status()["records"][0]})
+                json!({"reason":"report","id":"","record":r.status()["records"][0],"status_revision":r.status()["status_revision"]})
             )]
         );
         let removed = if let Some(rep) = report {
@@ -260,7 +280,7 @@ fn status_events_distinguish_prompt_clear_exit_and_reset() {
             removed,
             vec![(
                 "program_status_removed",
-                json!({"reason":reason,"ids":[""]})
+                json!({"reason":reason,"ids":[""],"status_revision":r.status()["status_revision"]})
             )]
         );
         assert!(r.exited().is_empty());

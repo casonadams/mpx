@@ -13,6 +13,7 @@ async fn default_splits_balance_the_shared_grid_without_a_desktop() {
             (None, None, [1. / 3., 1. / 3., 1. / 3.]),
             (Some(0.25), None, [0.25, 0.375, 0.375]),
             (None, Some(0.25), [0.5, 0.125, 0.375]),
+            (None, Some(0.5), [0.5, 0.25, 0.25]),
         ] {
             let (sid, _, first) = create(&mut phone).await;
             let session = json!({"session_id":sid});
@@ -55,6 +56,7 @@ async fn default_splits_balance_the_shared_grid_without_a_desktop() {
                 .unwrap();
             let view = viewer.call("session.view", session.clone()).await.unwrap();
             let board = Board::default().with_view(&view).unwrap();
+            assert!(board.server_balances_splits);
             assert_eq!(board.panes.len(), 4);
             for (pane, width) in
                 board

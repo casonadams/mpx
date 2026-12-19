@@ -9,7 +9,8 @@ pub(super) fn toolbar(ui: Ui, horizontal: bool) -> impl IntoElement {
     };
     // Revealing a hidden toolbar never takes rows away from a running PTY.
     view()
-        .h(move || px(if always() { 44. } else { 0. }))
+        .test_id("workspace-toolbar")
+        .h(move || px(if always() { TOOLBAR_HEIGHT } else { 0. }))
         .relative()
         .z_index(2048)
         .child(
@@ -20,7 +21,7 @@ pub(super) fn toolbar(ui: Ui, horizontal: bool) -> impl IntoElement {
                 .right(px(0.))
                 .h(move || {
                     px(if shown() {
-                        44.
+                        TOOLBAR_HEIGHT
                     } else if behavior() == Visibility::Hover {
                         5.
                     } else {
@@ -51,7 +52,7 @@ fn bar(ui: Ui, horizontal: bool) -> impl IntoElement {
     };
     let mut row = view()
         .on_layout(move |b: &Bounds<Points>| width.set(b.size.width.0))
-        .h(px(44.))
+        .h(px(TOOLBAR_HEIGHT))
         .flex_row()
         .gap(px(5.))
         .items_center()
@@ -65,10 +66,7 @@ fn bar(ui: Ui, horizontal: bool) -> impl IntoElement {
             })
         })
         .pl(move || px(desktop::title_bar().left.0 + 7.))
-        .pr(move || px(desktop::title_bar().right.0 + 7.))
-        .child(action("Sidebar", "Toggle sidebar", move || {
-            ui.toggle_sidebar()
-        }));
+        .pr(move || px(desktop::title_bar().right.0 + 7.));
     if horizontal {
         row = row
             .child(session(ui))

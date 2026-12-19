@@ -65,6 +65,16 @@ impl Workspace {
         Self::at(board, tempfile::tempdir().unwrap())
     }
 
+    pub(super) fn left(board: Board) -> Result<Self, String> {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("appearance.json"),
+            r#"{"interface":{"layout":"left"}}"#,
+        )
+        .unwrap();
+        Self::at(board, dir)
+    }
+
     pub(super) fn at(board: Board, dir: tempfile::TempDir) -> Result<Self, String> {
         Self::mount(board, dir, |dir, link| {
             open_with(&dir.join("hosts.json"), "memory".into(), Some(link))

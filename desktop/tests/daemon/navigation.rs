@@ -273,7 +273,7 @@ fn choosing_a_host_only_opens_a_bound_new_session_form() -> Result<(), String> {
 
 #[test]
 fn sidebar_queries_names_across_sessions_without_watching_inactive_panes() -> Result<(), String> {
-    let mut w = Workspace::with(indexed())?;
+    let mut w = Workspace::left(indexed())?;
     w.app.wait_for_within("Deploy", WAIT)?;
     w.app.press_key(platform("cmd+alt+f", "ctrl+alt+f"))?;
     w.app.press_keys(&["p", "r", "o", "d"])?;
@@ -326,13 +326,13 @@ fn go_to_anything_revalidates_background_tab_and_pane_on_arrival() -> Result<(),
 #[test]
 fn collapsed_sessions_stay_folded_across_sidebar_changes_and_reveal_matches_for_search()
 -> Result<(), String> {
-    let mut w = Workspace::with(indexed())?;
+    let mut w = Workspace::left(indexed())?;
     w.app.wait_for_within("Deploy", WAIT)?;
     w.invoke("Collapse other sessions")?;
     w.app.wait_for_gone("Deploy", WAIT)?;
     assert!(w.app.shows("Editor"));
-    w.app.press("Toggle sidebar")?;
-    w.app.press("Toggle sidebar")?;
+    w.app.press_key(platform("cmd+/", "ctrl+shift+/"))?;
+    w.app.press_key(platform("cmd+/", "ctrl+shift+/"))?;
     assert!(!w.app.shows("Deploy"));
     w.app.press_key(platform("cmd+alt+f", "ctrl+alt+f"))?;
     w.app.press_keys(&["p", "r", "o", "d"])?;
@@ -353,7 +353,7 @@ fn collapsed_sessions_stay_folded_across_sidebar_changes_and_reveal_matches_for_
 fn adjacent_transfers_stop_at_the_edge_and_keep_the_original_destination_when_reordered()
 -> Result<(), String> {
     let mut next = indexed();
-    let mut w = Workspace::with(next.clone())?;
+    let mut w = Workspace::left(next.clone())?;
     w.app.press("Command palette")?;
     w.app
         .type_text("Search commands", "Move tab to previous session")?;

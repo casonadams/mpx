@@ -19,6 +19,7 @@ fn reply() -> Value {
         }]}]}}})
 }
 
+mod activity;
 mod copy;
 mod hosts;
 mod input;

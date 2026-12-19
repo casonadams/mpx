@@ -37,7 +37,10 @@ impl Context {
         let prefix = ui.shortcut.get();
         ui.board.with(|b| Self {
             overrides: ui.overrides.get(),
-            modal: ui.panel.get() != Panel::None || ui.filtering.get() || prefix.active(),
+            modal: ui.panel.get() != Panel::None
+                || ui.native_save.get()
+                || ui.filtering.get()
+                || prefix.active(),
             connected: ui.connected(),
             session: b.selected().is_some(),
             pane: b.focused().is_some(),
@@ -73,7 +76,10 @@ impl Context {
         let action = |name: &str, a: Action, enabled: bool| {
             let enabled = enabled && !self.modal;
             let mut item = Item::new(name).disabled(!enabled).on_select(move || {
-                if ui.panel.get_untracked() == Panel::None && !ui.filtering.get_untracked() {
+                if ui.panel.get_untracked() == Panel::None
+                    && !ui.native_save.get_untracked()
+                    && !ui.filtering.get_untracked()
+                {
                     a.run(ui);
                 }
             });
@@ -151,7 +157,11 @@ impl Context {
                     sep(),
                     role(Role::Cut),
                     role(Role::Copy),
-                    role(Role::Paste),
+                    if pane && !self.modal {
+                        action("Paste", Paste, true)
+                    } else {
+                        role(Role::Paste)
+                    },
                     role(Role::SelectAll),
                     sep(),
                     action("Copy Block ID", CopyId, pane),
@@ -170,7 +180,7 @@ impl Context {
                 [
                     action("Command Palette…", Open(Palette), true),
                     action("Toggle Sidebar", Sidebar, true),
-                    action("Toggle Activity", Activity, true),
+                    action("Toggle Activity", Action::Activity, true),
                     action("Filter Tabs", Filter, true),
                     action("Switch Tab Layout", Layout, true),
                     action("Reveal Toolbar", Reveal(false), true),

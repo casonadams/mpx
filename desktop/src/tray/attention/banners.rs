@@ -111,7 +111,7 @@ impl Banners {
             Progress::Blocked | Progress::Paused => "A program needs attention",
             Progress::Error => "A program reported an error",
             Progress::Done => "A program finished",
-            Progress::Working => return,
+            Progress::Working | Progress::Idle => return,
         };
         let target = Target {
             viewer: viewer.into(),

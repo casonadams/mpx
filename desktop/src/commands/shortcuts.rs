@@ -45,6 +45,11 @@ impl Overrides {
                 && bindings().iter().any(|b| b.name == name)
                 && (key.is_empty() || validate(key).is_ok())
         });
+        // A newly introduced default must not take a key the user already
+        // assigned before that default existed.
+        if !apple_keys() {
+            saved.preserve_paste_assignment();
+        }
         // A malformed file must never register the same shortcut twice.
         if saved
             .0
@@ -54,6 +59,14 @@ impl Overrides {
             return Self::default();
         }
         saved
+    }
+
+    fn preserve_paste_assignment(&mut self) {
+        const PASTE: &str = "Paste into terminal";
+        let default = chord("ctrl+shift+v").expect("valid paste shortcut");
+        if !self.0.contains_key(PASTE) && self.0.values().any(|key| chord(key) == Some(default)) {
+            self.0.insert(PASTE.into(), String::new());
+        }
     }
 
     fn conflict(&self, name: &str, key: Keystroke) -> Option<&'static str> {

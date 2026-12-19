@@ -1,5 +1,4 @@
-//! A bell must not take a row from the running terminal. Keep transient
-//! notices independent of the shared grid, input focus and scroll position.
+//! Display explicit terminal notifications without resizing the pane.
 use super::*;
 
 impl Ui {
@@ -22,7 +21,8 @@ pub(super) fn overlay(ui: Ui) -> impl IntoElement {
         }
         ui.board.with(|b| {
             let n = b.notice.as_ref()?;
-            if ui.marked(&b.active, true)
+            if n.bell
+                || ui.marked(&b.active, true)
                 || ui.dismissed_notice.get() == Some(n.until)
                 || !b.panes.iter().any(|p| p.item.id == n.block)
             {

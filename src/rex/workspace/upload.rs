@@ -1,10 +1,11 @@
-//! Explicitly selected local files. A server never supplies the source
-//! paths. Hold open handles from preview through transfer so replacing a
-//! pathname cannot quietly substitute a different file after confirmation.
+//! User-selected files and clipboard images. Keep the open file handles from
+//! review through transfer so a path replacement cannot change the selection.
 use super::{Command, Error, Result, Sender, Worker, json, link, required};
 use crate::rex::copy::Transfer;
+use base64::{engine::general_purpose::STANDARD, read::DecoderReader};
 use std::{
     fs::{File, OpenOptions},
+    io::{self, Read, Seek},
     path::PathBuf,
     time::Duration,
 };
@@ -97,6 +98,49 @@ impl Upload {
             });
         }
         Ok(Self(files))
+    }
+
+    pub fn clipboard_image(uri: &str) -> Result<Self> {
+        const MAX_BYTES: u64 = 48 << 20;
+        let (kind, data) = uri
+            .strip_prefix("data:")
+            .and_then(|uri| uri.split_once(";base64,"))
+            .ok_or_else(|| Error::bad("The clipboard didn't provide an encoded image."))?;
+        let extension = match kind {
+            "image/png" => "png",
+            "image/jpeg" => "jpg",
+            "image/gif" => "gif",
+            "image/webp" => "webp",
+            "image/bmp" => "bmp",
+            "image/tiff" => "tiff",
+            "image/heic" => "heic",
+            _ => return Err(Error::bad("This clipboard image format isn't supported.")),
+        };
+        if data.len() as u64 > MAX_BYTES.div_ceil(3) * 4 {
+            return Err(Error::bad("Clipboard images must be at most 48 MiB."));
+        }
+        let mut file = tempfile::tempfile()?;
+        let mut source = DecoderReader::new(data.as_bytes(), &STANDARD).take(MAX_BYTES + 1);
+        let size = io::copy(&mut source, &mut file).map_err(|err| {
+            if err.kind() == io::ErrorKind::InvalidData {
+                Error::bad("The clipboard image data is invalid.")
+            } else {
+                err.into()
+            }
+        })?;
+        if size == 0 || size > MAX_BYTES {
+            return Err(Error::bad(
+                "Clipboard images must be nonempty and at most 48 MiB.",
+            ));
+        }
+        file.rewind()?;
+        let name = format!("clipboard.{extension}");
+        Ok(Self(vec![Part {
+            path: name.clone(),
+            name,
+            file,
+            size,
+        }]))
     }
 
     pub fn files(&self) -> impl Iterator<Item = (&str, u64)> {

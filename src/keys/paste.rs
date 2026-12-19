@@ -47,11 +47,17 @@ pub fn terminal_paste(text: &str, modes: &TermModes) -> Vec<u8> {
     if modes.bracketed_paste {
         result.extend_from_slice(b"\x1b[200~");
     }
-    result.extend(text.bytes().map(|b| match b {
-        b'\n' if !modes.bracketed_paste => b'\r',
-        0 | 3..=5 | 8 | 15 | 17..=19 | 21..=23 | 26..=28 | 127 => b' ',
-        _ => b,
-    }));
+    let mut bytes = text.bytes().peekable();
+    while let Some(b) = bytes.next() {
+        if !modes.bracketed_paste && b == b'\r' && bytes.peek() == Some(&b'\n') {
+            bytes.next();
+        }
+        result.push(match b {
+            b'\n' if !modes.bracketed_paste => b'\r',
+            0 | 3..=5 | 8 | 15 | 17..=19 | 21..=23 | 26..=28 | 127 => b' ',
+            _ => b,
+        });
+    }
     if modes.bracketed_paste {
         result.extend_from_slice(PASTE_END.as_bytes());
     }

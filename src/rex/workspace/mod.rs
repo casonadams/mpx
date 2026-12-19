@@ -39,6 +39,10 @@ use super::{
     required,
 };
 use serde_json::{Value, json};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 use std::time::Instant;
 use tokio::sync::mpsc;
 
@@ -130,14 +134,27 @@ pub enum Update {
 }
 
 #[derive(Clone, Debug)]
-pub struct Sender(mpsc::Sender<Command>);
+pub struct Sender {
+    tx: mpsc::Sender<Command>,
+    split_balance: Arc<AtomicBool>,
+}
 
 impl Sender {
     /// A bounded input queue for a workspace worker. Embedded clients can
     /// drive the same command / update interface without a network listener.
     pub fn channel() -> (Self, mpsc::Receiver<Command>) {
         let (tx, rx) = mpsc::channel(128);
-        (Self(tx), rx)
+        (
+            Self {
+                tx,
+                split_balance: Arc::new(AtomicBool::new(true)),
+            },
+            rx,
+        )
+    }
+
+    pub fn set_split_balance(&self, enabled: bool) {
+        self.split_balance.store(enabled, Ordering::Relaxed);
     }
 
     /// Finish accepted input in order and let a healthy host distinguish
@@ -145,14 +162,14 @@ impl Sender {
     /// the UI open indefinitely.
     pub async fn detach(&self) {
         let _ = tokio::time::timeout(std::time::Duration::from_millis(550), async {
-            let _ = self.0.send(Command::Detach).await;
-            self.0.closed().await;
+            let _ = self.tx.send(Command::Detach).await;
+            self.tx.closed().await;
         })
         .await;
     }
 
     pub fn send(&self, command: Command) -> Result<()> {
-        self.0.try_send(command).map_err(|e| match e {
+        self.tx.try_send(command).map_err(|e| match e {
             mpsc::error::TrySendError::Full(_) => {
                 Error::conflict("connection busy, input was not sent")
             }
@@ -286,11 +303,14 @@ impl Connect {
         startup: Startup,
     ) -> (Sender, mpsc::Receiver<Update>) {
         let (sender, mut rx) = Sender::channel();
+        let split_balance = Arc::clone(&sender.split_balance);
         let (updates, events) = mpsc::channel(32);
         tokio::spawn(async move {
             let retry =
                 retry.filter(|r| self.pin.as_ref().is_some_and(|p| p.instance == r.instance));
-            let connection = self.open(links, retry.as_ref(), &updates).await;
+            let connection = self
+                .open(links, retry.as_ref(), &updates, split_balance)
+                .await;
             let (error, retry) = match connection {
                 Err(error) => (error, retry),
                 Ok(mut worker) => {
@@ -322,6 +342,7 @@ impl Connect {
         links: Links,
         retry: Option<&Reconnect>,
         updates: &mpsc::Sender<Update>,
+        split_balance: Arc<AtomicBool>,
     ) -> Result<Worker> {
         let cancelled = || Error::internal("connection cancelled");
         let args = cli::Args::default();
@@ -353,6 +374,7 @@ impl Connect {
             index_after: None,
             questions: question::Questions::new(updates.clone()),
             detached: false,
+            split_balance,
             links,
             control,
             endpoint,
@@ -402,7 +424,6 @@ impl Connect {
             return Err(Error::missing("the selected session is gone"));
         }
         board.shortcuts = std::sync::Arc::new(Shortcuts::read(&shortcuts));
-        board.server_balances_splits = control.welcome["limits"]["mpx_balanced_splits"] == true;
         let tickets = watch::Tickets::read(&board, &result, requested);
         Ok((board, tickets))
     }
@@ -423,6 +444,7 @@ struct Worker {
     index_after: Option<Instant>,
     questions: question::Questions,
     detached: bool,
+    split_balance: Arc<AtomicBool>,
     links: Links,
     control: Control,
     endpoint: Endpoint,
@@ -476,6 +498,7 @@ impl Worker {
         self.schedule_index();
         let mut pending = None;
         let mut activity = Activity::default();
+        let mut activity_after = tokio::time::Instant::now();
         let mut opening = None;
         while !self.detached {
             if changed {
@@ -493,6 +516,12 @@ impl Worker {
             let expiry = activity.deadline();
             let index_after = self.index_after;
             let step = tokio::select! {
+                _ = tokio::time::sleep_until(activity_after),
+                    if activity.has_snapshot_request() && rx.is_empty() && pending.is_none() => {
+                    let result = self.load_activity(&mut activity).await;
+                    activity_after = tokio::time::Instant::now() + std::time::Duration::from_millis(5);
+                    result
+                },
                 _ = async { if let Some(at) = index_after { tokio::time::sleep_until(at.into()).await } },
                     if index_after.is_some() && rx.is_empty() && pending.is_none() => self.index().await,
                 _ = async { if let Some(at) = expiry { tokio::time::sleep_until(at.into()).await } },
@@ -524,6 +553,24 @@ impl Worker {
             };
         }
         Ok(())
+    }
+
+    async fn load_activity(&mut self, activity: &mut Activity) -> Result<bool> {
+        let Some(block) = activity.take_snapshot_request() else {
+            return Ok(false);
+        };
+        let payload = json!({"session_id":self.board.identity.session,"block_id":block,"args":{}});
+        let reply = match self
+            .control
+            .call("com.superlogical.terminal.program_status", payload)
+            .await
+        {
+            Ok(reply) => reply,
+            Err(e) if matches!(e.status, 400 | 403 | 404 | 405 | 501) => Value::Null,
+            Err(e) => return Err(e),
+        };
+        activity.seed(block, &reply, self.control.queued_events());
+        Ok(false)
     }
 
     async fn new_session(&mut self, label: &str, options: Value) -> Result<bool> {
@@ -621,6 +668,12 @@ impl Worker {
                         .any(|pane| pane.display.is_some() && payload["block_id"] == pane.item.id)
                 {
                     return Ok(false);
+                }
+                if method == "session.new_split"
+                    && (payload["ratio"].is_null() || payload["ratio"].as_f64() == Some(0.))
+                    && !self.split_balance.load(Ordering::Relaxed)
+                {
+                    payload["ratio"] = json!(0.5);
                 }
                 payload["session_id"] = json!(session);
                 if matches!(method, super::remote::WRITE | super::remote::RESIZE) {

@@ -944,7 +944,9 @@ impl TerminalPane {
                         .block()
                         .is_some_and(|id| self.at.with_untracked(|p| p.pane.item.id == id))
                     {
-                        self.ui.dropped_files.replace(Some(event.uris.clone()));
+                        self.ui
+                            .upload_source
+                            .replace(Some(crate::state::UploadSource::Drop(event.uris.clone())));
                         self.ui.open(Panel::Upload);
                     }
                 }

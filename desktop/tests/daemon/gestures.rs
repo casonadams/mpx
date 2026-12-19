@@ -65,7 +65,7 @@ fn one_spread_zooms_the_target_once_and_pinch_only_restores() -> Result<(), Stri
 #[test]
 fn horizontal_gesture_moves_the_sidebar_but_vertical_scrolling_leaves_it_alone()
 -> Result<(), String> {
-    let mut w = Workspace::with(board())?;
+    let mut w = Workspace::left(board())?;
     w.app.wait_for_within("live p1", WAIT)?;
     w.app.wheel("Active terminal", point(px(20.), px(175.)))?;
     assert!(!w.app.shows("Change session"));
@@ -138,7 +138,7 @@ fn selection_copies_on_local_release_and_yields_to_application_mouse_mode() -> R
 
 #[test]
 fn optional_modifier_and_disabling_sidebar_gestures_preserve_scroll() -> Result<(), String> {
-    let mut w = Workspace::with(board())?;
+    let mut w = Workspace::left(board())?;
     let change = |app: &mut Headless, control: &str| -> Result<(), String> {
         app.press("Settings")?;
         app.wheel("Settings content", point(px(0.), px(1800.)))?;
@@ -159,7 +159,7 @@ fn optional_modifier_and_disabling_sidebar_gestures_preserve_scroll() -> Result<
     w.app.wheel("Active terminal", swipe)?;
     w.app.hold_keys("alt", false)?;
     w.app.wait_for_within("Change session", WAIT)?;
-    w.app.press("Toggle sidebar")?;
+    w.app.press_key(platform("cmd+/", "ctrl+shift+/"))?;
     change(&mut w.app, "Show or hide sidebar · Off")?;
     w.app.wheel("Active terminal", swipe)?;
     pos(&w.app, "Resize sidebar");

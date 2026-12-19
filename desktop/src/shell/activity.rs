@@ -1,5 +1,4 @@
-//! Activity uses the existing session event stream. It never mounts
-//! terminals in background tabs or sends a process probe.
+//! Activity uses status snapshots and the session event stream without mounting background terminals.
 use super::*;
 use mpx::rex::workspace::{Edit, Progress, Report};
 
@@ -10,7 +9,7 @@ fn tone(state: Option<Progress>) -> Tone {
         Some(Blocked | Paused) => WARNING,
         Some(Working) => ACCENT,
         Some(Done) => |p| p.ansi[2],
-        None => MUTED,
+        Some(Idle) | None => MUTED,
     }
 }
 
@@ -29,7 +28,7 @@ pub(super) fn badge(ui: Ui, tab: ReadSignal<(usize, Item)>) -> impl IntoElement 
                     .iter()
                     .filter(|p| p.window == item.id)
                     .filter_map(|p| b.reports.get(&p.item.id))
-                    .filter(|r| settings.enabled(r.state))
+                    .filter(|r| r.state != Progress::Idle && settings.enabled(r.state))
                     .min_by_key(|r| r.state)
                     .cloned()
             })
@@ -59,7 +58,7 @@ struct Entry {
     heading: Option<String>,
 }
 
-fn entries(ui: Ui) -> Vec<Entry> {
+fn entries(ui: Ui, filter: &str) -> Vec<Entry> {
     let settings = ui.settings.with(|s| s.notifications);
     if !ui.connected() {
         return Vec::new();
@@ -82,6 +81,17 @@ fn entries(ui: Ui) -> Vec<Entry> {
             let Some(&tab) = tabs.get(&loc.window) else {
                 continue;
             };
+            if !filter.is_empty()
+                && ![
+                    loc.item.label.as_str(),
+                    tab.as_str(),
+                    report.map_or("", |r| r.text.as_str()),
+                ]
+                .iter()
+                .any(|value| value.to_lowercase().contains(filter))
+            {
+                continue;
+            }
             rows.push(Entry {
                 session: session.id.clone(),
                 block: loc.item.clone(),
@@ -111,13 +121,29 @@ fn entries(ui: Ui) -> Vec<Entry> {
     })
 }
 
-fn card(ui: Ui, row: ReadSignal<Entry>) -> impl IntoElement {
-    let active = move || {
-        ui.board.with(|b| {
-            b.focused()
-                .is_some_and(|p| row.with(|r| p.item.id == r.block.id))
-        })
-    };
+fn focus(ui: Ui, entry: &Entry) {
+    if ui.session() == entry.session
+        && ui
+            .board
+            .with_untracked(|b| b.locations.iter().any(|p| p.item.id == entry.block.id))
+    {
+        ui.submit(Edit::FocusPane(&entry.block.id));
+        ui.dismiss();
+    }
+}
+
+fn card(ui: Ui, row: ReadSignal<Entry>, selection: Signal<Option<String>>) -> impl IntoElement {
+    let active =
+        computed(move || row.with(|r| selection.with(|id| id.as_ref() == Some(&r.block.id))));
+    let target = element_ref();
+    effect(move || {
+        if active.get() {
+            let mut options = nsh_core::RevealOptions::default();
+            options.vertical = nsh_core::ScrollAlignment::Nearest;
+            options.animated = false;
+            target.reveal(options);
+        }
+    });
     view()
         .gap(px(5.))
         .child(when(
@@ -133,27 +159,19 @@ fn card(ui: Ui, row: ReadSignal<Entry>) -> impl IntoElement {
         ))
         .child(
             view()
+                .element_ref(&target)
                 .flex_row()
                 .p(px(9.))
                 .gap(px(8.))
                 .rounded(px(10.))
                 .bg(move || {
-                    if active() {
-                        ink(RAISED)
+                    if active.get() {
+                        ink(ACTIVE)
                     } else {
                         ink(SIDEBAR).alpha(0.)
                     }
                 })
-                .on_press(move || {
-                    let e = row.get_untracked();
-                    if ui.session() == e.session
-                        && ui
-                            .board
-                            .with_untracked(|b| b.locations.iter().any(|p| p.item.id == e.block.id))
-                    {
-                        ui.submit(Edit::FocusPane(&e.block.id));
-                    }
-                })
+                .on_press(move || focus(ui, &row.get_untracked()))
                 .cursor_pointer()
                 .hover(|s| s.bg(paint(HOVER)))
                 .child(dynamic(move || {
@@ -203,12 +221,14 @@ fn card(ui: Ui, row: ReadSignal<Entry>) -> impl IntoElement {
         )
 }
 
-pub(super) fn list(ui: Ui) -> impl IntoElement {
-    let rows = computed(move || entries(ui));
+pub(crate) fn list(ui: Ui) -> impl IntoElement {
+    let query = signal(String::new());
+    let rows = computed(move || query.with(|text| entries(ui, &text.trim().to_lowercase())));
+    let selection = activity_keys(ui, query, rows);
     view()
-        .flex_1()
+        .label("Activity popover")
         .min_h(px(0.))
-        .px(px(8.))
+        .p(px(8.))
         .gap(px(5.))
         .child(
             view()
@@ -267,7 +287,9 @@ pub(super) fn list(ui: Ui) -> impl IntoElement {
             move || rows.with(Vec::is_empty),
             move || {
                 text(move || {
-                    if ui.connected() {
+                    if !query.with(String::is_empty) {
+                        "No matching activity"
+                    } else if ui.connected() {
                         "No activity reported"
                     } else {
                         "Disconnected"
@@ -280,12 +302,74 @@ pub(super) fn list(ui: Ui) -> impl IntoElement {
         ))
         .child(
             scroll()
-                .flex_1()
+                .max_h(px(280.))
                 .min_h(px(0.))
                 .child(view().gap(px(3.)).child(each(
                     move || rows.get(),
                     |e: &Entry| (e.session.clone(), e.block.id.clone()),
-                    move |row, _| card(ui, row),
+                    move |row, _| card(ui, row, selection),
                 ))),
         )
+        .child(crate::dialogs::field(
+            "Filter activity",
+            query,
+            true,
+            move || {
+                rows.with_untracked(|rows| {
+                    if let Some(entry) = rows.iter().find(|row| {
+                        selection.with_untracked(|id| id.as_ref() == Some(&row.block.id))
+                    }) {
+                        focus(ui, entry);
+                    }
+                });
+            },
+        ))
+}
+
+fn activity_keys(ui: Ui, query: Signal<String>, rows: Memo<Vec<Entry>>) -> Signal<Option<String>> {
+    use nsh_core::keymap::{OverFocused, When};
+    let selection = signal(None);
+    effect(move || {
+        query.get();
+        selection.set(rows.with_untracked(|rows| rows.first().map(|e| e.block.id.clone())));
+    });
+    let options = KeyOptions {
+        when: When::Always,
+        over_focused: OverFocused::Always,
+        repeat: true,
+        ..Default::default()
+    };
+    for (key, delta) in list_keys(ui.settings.with_untracked(|s| s.interface.vim_lists)) {
+        on_key_with(key, options, move |_| {
+            rows.with_untracked(|rows| {
+                let current = rows
+                    .iter()
+                    .position(|e| selection.with_untracked(|id| id.as_ref() == Some(&e.block.id)));
+                let index = current
+                    .map_or(0, |index| index.saturating_add_signed(delta))
+                    .min(rows.len().saturating_sub(1));
+                selection.set(rows.get(index).map(|entry| entry.block.id.clone()));
+            });
+        });
+    }
+    let claimed = untracked(|| crate::commands::Overrides::claimed(ui));
+    if let Some(binding) = crate::commands::bindings()
+        .iter()
+        .find(|b| b.action == crate::commands::Action::Activity)
+        && !binding.claimed(ui, &claimed)
+    {
+        ui.overrides.with_untracked(|overrides| {
+            for key in binding.keys(overrides) {
+                on_key_with(
+                    key,
+                    KeyOptions {
+                        repeat: false,
+                        ..options
+                    },
+                    move |_| ui.dismiss(),
+                );
+            }
+        });
+    }
+    selection
 }

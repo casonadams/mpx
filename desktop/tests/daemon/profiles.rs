@@ -8,6 +8,11 @@ fn palette_adds_a_host_and_forgetting_it_requires_confirmation() -> Result<(), S
     // No endpoint should be tried for an unknown profile.
     app.wait_for_within("unknown host \"Missing\"", WAIT)?;
     app.press_key(if cfg!(target_os = "macos") {
+        "cmd+/"
+    } else {
+        "ctrl+shift+/"
+    })?;
+    app.press_key(if cfg!(target_os = "macos") {
         "cmd+shift+p"
     } else {
         "ctrl+shift+p"

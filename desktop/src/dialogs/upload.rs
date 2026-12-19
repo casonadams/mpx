@@ -1,4 +1,4 @@
-//! Uploads can only originate from the native picker or a local drop.
+//! Uploads originate from a native picker, drop, or clipboard action.
 //! Dismissing the review drops the pending file handles and transfer.
 use super::*;
 use mpx::rex::workspace::Upload;
@@ -9,23 +9,27 @@ pub(super) fn dialog(ui: Ui) -> impl IntoElement {
     let rows = signal(Vec::<(String, u64)>::new());
     let error = signal(String::new());
     let sending = signal(false);
-    let dropped = ui.dropped_files.replace(None);
-    let picker = dropped
+    use crate::state::UploadSource;
+    let source = ui.upload_source.replace(None);
+    let picker = source
         .is_none()
         .then(|| pick_paths(OpenDialog::files().multiple(true).button_label("Review")));
     spawn(async move {
-        let load = if let Some(uris) = dropped {
-            crate::state::runtime().spawn_blocking(move || Upload::dropped(&uris))
-        } else if let Some(picker) = picker {
-            match picker.await {
+        let runtime = crate::state::runtime();
+        let load = match source {
+            Some(UploadSource::Drop(uris)) => {
+                runtime.spawn_blocking(move || Upload::dropped(&uris))
+            }
+            Some(UploadSource::Clipboard(image)) => {
+                runtime.spawn_blocking(move || Upload::clipboard_image(&image))
+            }
+            None => match picker.expect("picker for a native selection").await {
                 Ok(Some(paths)) if !paths.is_empty() => {
-                    crate::state::runtime().spawn_blocking(move || Upload::prepare(paths))
+                    runtime.spawn_blocking(move || Upload::prepare(paths))
                 }
                 Ok(_) => return ui.dismiss(),
                 Err(e) => return error.set(e),
-            }
-        } else {
-            return;
+            },
         };
         match load.await {
             Ok(Ok(upload)) => {

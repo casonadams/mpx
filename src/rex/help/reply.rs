@@ -69,7 +69,9 @@ fn fields(method: &str) -> &'static str {
         "session.new_split" => "anchor_id* block_ids* split_ids* revision",
         "session.new_window" => "window_id* block_ids* revision",
         "session.transfer_window" => "revision to_revision",
-        "session.view" => "revision session_id* label? active_window_id?* windows?*",
+        "session.view" => {
+            "revision session_id* label? active_window_id?* windows?* mpx_balanced_splits?"
+        }
         "session.zoom_block" => "block_id* zoomed revision",
         "target.complete" => "completions*",
         "target.resolve" => "results*",
@@ -84,7 +86,8 @@ fn fields(method: &str) -> &'static str {
         "ports" | "ports_changed" => "status ports processes truncated? id?",
         "process" => "last_exit* child?* foreground?* ancestors?* home?",
         "process_changed" => "generation foreground* ancestors?*",
-        "program_resume_records" | "program_status" => "records",
+        "program_resume_records" => "records",
+        "program_status" => "records status_revision?",
         "pwd" => "pwd? owner?*",
         "size" => "columns rows cell_width_px cell_height_px owner* desired",
         "title" | "title_changed" => "title owner?*",
@@ -97,8 +100,8 @@ fn fields(method: &str) -> &'static str {
         "desktop_notification" => "title body",
         "progress_report" => "state progress?*",
         "program_resume_changed" => "records reason",
-        "program_status_changed" => "id record reason",
-        "program_status_removed" => "ids reason",
+        "program_status_changed" => "id record reason status_revision?",
+        "program_status_removed" => "ids reason status_revision?",
         "write" => "bytes_written",
         "fs.download_begin" => "ticket expires_in_ms roots entries size",
         "fs.upload_begin" => "ticket expires_in_ms path",
@@ -116,7 +119,7 @@ fn scalar(method: &str, key: &str) -> Value {
         {
             json!({"type":"string"})
         }
-        "revision" | "to_revision" | "generation" | "cursor" | "id" => {
+        "revision" | "to_revision" | "generation" | "status_revision" | "cursor" | "id" => {
             json!({"type":"integer","minimum":0})
         }
         "api_revision" | "api_min_revision" | "columns" | "rows" | "cell_width_px"
@@ -141,6 +144,7 @@ fn scalar(method: &str, key: &str) -> Value {
         | "canonical"
         | "signals"
         | "truncated"
+        | "mpx_balanced_splits"
         | "exists"
         | "exclusive"
         | "repeats"

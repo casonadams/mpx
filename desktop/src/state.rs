@@ -16,6 +16,7 @@ pub enum Panel {
     None,
     Palette,
     ThemePicker,
+    Activity,
     Jump,
     Switch,
     OnHost,
@@ -39,6 +40,11 @@ pub enum Panel {
     Font,
     Settings(crate::theme::Page),
     Phone,
+}
+
+pub(crate) enum UploadSource {
+    Drop(Vec<String>),
+    Clipboard(String),
 }
 
 enum Destination {
@@ -83,6 +89,7 @@ pub struct Ui {
     pub error: Signal<String>,
     pub dismissed_notice: Signal<Option<std::time::Instant>>,
     pub panel: Signal<Panel>,
+    pub native_save: Signal<bool>,
     settings_parent: Stored<Option<crate::theme::Page>>,
     pub settings_filter: Signal<String>,
     pub import_theme: Stored<bool>,
@@ -94,7 +101,7 @@ pub struct Ui {
     pub last_search: Stored<crate::review::Saved>,
     pub form: Stored<Option<Form>>,
     pub layout_selection: Stored<Option<mpx::rex::workspace::LayoutSelection>>,
-    pub dropped_files: Stored<Option<Vec<String>>>,
+    pub(crate) upload_source: Stored<Option<UploadSource>>,
     pub recent_paths: Stored<crate::dialogs::RecentPaths>,
     review_target: Stored<(u64, Option<String>)>,
     pub draft: Signal<String>,
@@ -105,7 +112,6 @@ pub struct Ui {
     pub peek_toolbar: Signal<u64>,
     pub sidebar_filter: Signal<String>,
     pub filtering: Signal<bool>,
-    pub activity: Signal<bool>,
     pub navigation: Stored<crate::navigation::Navigation>,
     pub marks: Signal<crate::navigation::Marks>,
     pub tab_titles: Signal<std::collections::BTreeMap<String, (String, String)>>,
@@ -244,6 +250,7 @@ impl Ui {
             error: signal(error),
             dismissed_notice: signal(None),
             panel: signal(Panel::None),
+            native_save: signal(false),
             settings_parent: stored(None),
             settings_filter: signal(String::new()),
             import_theme: stored(false),
@@ -255,7 +262,7 @@ impl Ui {
             last_search: stored(Default::default()),
             form: stored(None),
             layout_selection: stored(None),
-            dropped_files: stored(None),
+            upload_source: stored(None),
             recent_paths: device.recent_paths,
             startup: device.startup,
             review_target: stored((0, None)),
@@ -268,7 +275,6 @@ impl Ui {
             peek_toolbar: signal(0),
             sidebar_filter: signal(String::new()),
             filtering: signal(false),
-            activity: signal(false),
             navigation: stored(Default::default()),
             marks: signal(Default::default()),
             tab_titles: signal(Default::default()),
@@ -511,6 +517,7 @@ impl Ui {
         self.error.set(String::new());
         self.pending.set(String::new());
         self.host.set(label.to_owned());
+        sender.set_split_balance(self.settings.with_untracked(|s| s.auto_balance));
         self.sender.set(Some(sender));
         self.generation.set(id);
     }
@@ -729,16 +736,15 @@ impl Ui {
     }
 
     pub fn toggle_activity(self) {
-        self.filter(false);
-        self.activity.update(|v| *v = !*v);
+        if self.panel.get_untracked() == Panel::Activity {
+            self.dismiss();
+        } else {
+            self.open(Panel::Activity);
+        }
     }
 
     pub fn toggle_sidebar(self) {
         self.animate_workspace();
-        if self.activity.get_untracked() {
-            self.activity.set(false);
-            return;
-        }
         use crate::theme::{self, Layout};
         if self
             .settings
@@ -755,7 +761,6 @@ impl Ui {
     pub fn cycle_layout(self) {
         self.animate_workspace();
         use crate::theme::{self, Layout};
-        self.activity.set(false);
         let next = match untracked(|| self.side()) {
             Layout::Top => Layout::Left,
             Layout::Left => Layout::Right,
@@ -767,9 +772,6 @@ impl Ui {
     }
 
     pub fn filter(self, on: bool) {
-        if on {
-            self.activity.set(false);
-        }
         if on && untracked(|| self.side()) == crate::theme::Layout::Top {
             self.toggle_sidebar();
         }
@@ -808,6 +810,56 @@ impl Ui {
         });
     }
 
+    pub fn paste(self) {
+        let Some(block) = self.block().filter(|_| self.connected()) else {
+            return;
+        };
+        let generation = self.generation.get_untracked();
+        let session = self.session();
+        let current = move |session: &str, block: &str| {
+            self.generation.get_untracked() == generation
+                && self.board.with_untracked(|b| {
+                    b.identity.session == session
+                        && b.focused()
+                            .is_some_and(|p| p.item.id == block && p.display.is_none())
+                })
+                && self.panel.get_untracked() == Panel::None
+                && !self.native_save.get_untracked()
+                && !self.filtering.get_untracked()
+                && self.pending.get_untracked().is_empty()
+        };
+        if !current(&session, &block) {
+            return;
+        }
+        let text = clipboard_string();
+        spawn(async move {
+            let text = text.await;
+            if !current(&session, &block) {
+                return;
+            }
+            if !text.is_empty() {
+                if let Some(input) = self
+                    .focused_terminal
+                    .with(|t| t.as_ref()?.paste(self, &text))
+                {
+                    self.try_send(|s| s.input(&session, &block, &input));
+                }
+                return;
+            }
+            let image = clipboard_image().await;
+            if current(&session, &block) {
+                if let Some(image) = image {
+                    self.upload_source
+                        .replace(Some(UploadSource::Clipboard(image.url)));
+                    self.open(Panel::Upload);
+                } else {
+                    self.error
+                        .set("No supported image on the clipboard.".into());
+                }
+            }
+        });
+    }
+
     pub fn dismiss(self) {
         self.recording.set(None);
         self.import_theme.replace(false);
@@ -817,7 +869,7 @@ impl Ui {
         self.link.replace(None);
         self.form.replace(None);
         self.layout_selection.replace(None);
-        self.dropped_files.replace(None);
+        self.upload_source.replace(None);
         self.history.replace(String::new());
         let parent = self.settings_parent.replace(None);
         self.panel.set(parent.map_or(Panel::None, Panel::Settings));
@@ -889,7 +941,7 @@ impl Ui {
                     .board
                     .with_untracked(|b| b.focused().is_some_and(|p| p.display.is_some()))
             {
-                self.dropped_files.replace(None);
+                self.upload_source.replace(None);
                 self.error
                     .set("Select a connected shell before uploading.".into());
                 return;
@@ -1012,7 +1064,6 @@ impl Ui {
         self.board.set(board);
         self.tab_titles.set(Default::default());
         self.error.set(String::new());
-        self.activity.set(false);
         self.filter(false);
     }
 

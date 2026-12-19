@@ -34,7 +34,7 @@ pub(super) fn strip(ui: Ui) -> impl IntoElement {
             view()
                 .flex_row()
                 .items_center()
-                .h(px(40.))
+                .h(px(TOOLBAR_HEIGHT - 2.))
                 .gap(px(4.))
                 .child(tabs(ui, List::Strip(width))),
         )
@@ -213,6 +213,7 @@ fn tab(ui: Ui, entry: ReadSignal<(usize, Item)>, list: List) -> impl IntoElement
     };
     let mut row = view()
         .element_ref(&row_ref)
+        .label(move || format!("Tab · {}", entry.get().1.label))
         .on_context_menu(move |event: &ContextMenuEvent| {
             let target = Jump {
                 session: untracked(|| sid(ui, session)),
@@ -223,8 +224,8 @@ fn tab(ui: Ui, entry: ReadSignal<(usize, Item)>, list: List) -> impl IntoElement
         })
         .flex_row()
         .items_center()
-        .h(move || px(if horizontal { 34. } else { size().0 + 20. }))
-        .rounded(px(if horizontal { 14. } else { 9. }))
+        .h(move || px(if horizontal { 30. } else { size().0 + 20. }))
+        .rounded(px(if horizontal { 12. } else { 9. }))
         .border_1()
         .border_color(move || {
             if active() {
@@ -249,7 +250,7 @@ fn tab(ui: Ui, entry: ReadSignal<(usize, Item)>, list: List) -> impl IntoElement
                 view()
                     .absolute()
                     .inset_0()
-                    .rounded(px(if horizontal { 14. } else { 9. }))
+                    .rounded(px(if horizontal { 12. } else { 9. }))
                     .pointer_events(nsh_core::PointerEvents::None)
                     .backdrop_blur(px(10.))
                     .glass_effect(nsh_core::GlassEffect::Regular)
@@ -259,7 +260,7 @@ fn tab(ui: Ui, entry: ReadSignal<(usize, Item)>, list: List) -> impl IntoElement
                         view()
                             .absolute()
                             .inset_0()
-                            .rounded(px(if horizontal { 14. } else { 9. }))
+                            .rounded(px(if horizontal { 12. } else { 9. }))
                             .bg(|| ink(RAISED).alpha(0.88)),
                     )
             },
