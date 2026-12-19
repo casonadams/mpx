@@ -6,6 +6,8 @@ mod daemon {
     use nsh_core::prelude::*;
     use nsh_engine::EngineConfig;
     use nsh_testing::Headless;
-    use std::{path::Path, time::Duration};
+    #[cfg(unix)]
+    use std::path::Path;
+    use std::time::Duration;
     const WAIT: Duration = Duration::from_millis(160);
 }

@@ -32,27 +32,29 @@ impl LoginItemBackend for Login {
 
 #[derive(Debug, PartialEq, Clone, Props)]
 struct AppProps {
-    dir: Prop<String>,
+    listener: Prop<String>,
 }
 
 #[component]
 fn MenuApp(props: AppProps, _cx: Scope<NoEvent>) -> impl IntoElement {
-    let dir = props.dir.get();
     tray::application(tray::Options {
-        local: Endpoint::Local(format!("{dir}/run/control")),
+        local: Endpoint::Local(props.listener.get()),
         autostart: false,
         #[cfg(unix)]
         ssh_target: || "dev@studio.local".into(),
     })
 }
 
-fn launch(dir: &Path, login: Option<Arc<Login>>) -> Headless {
-    let dir = dir.display().to_string();
+fn launch(listener: String) -> Headless {
     let mut config = EngineConfig::new(Root::new::<MenuApp>(move || AppProps {
-        dir: dir.clone().into(),
+        listener: listener.clone().into(),
     }));
-    config.environment.os = Os::MacOs;
-    config.login_item = login.map(|l| l as Arc<dyn LoginItemBackend>);
+    config.environment.os = if cfg!(windows) {
+        Os::Windows
+    } else {
+        Os::MacOs
+    };
+    config.login_item = Some(Arc::new(Login::default()));
     let mut app = Headless::start(config).unwrap();
     app.first_render().unwrap();
     app.wait_until("login status checked", WAIT, |s| {
@@ -92,6 +94,31 @@ fn choose(app: &mut Headless, label: &str) {
         EventKind::Menu,
         EventPayload::Map(vec![("id", PayloadValue::Number(f64::from(action.id)))]),
     );
+}
+
+#[test]
+fn stopped_server_tray_copies_the_address_and_registers_at_login_without_opening_a_window() {
+    let dir = tempfile::tempdir().unwrap();
+    let listener = mpx::ipc::endpoint_in(dir.path(), "control");
+    let address = Endpoint::Local(listener.clone()).uri();
+    let mut app = launch(listener);
+
+    app.wait_until("server stopped", WAIT, |s| {
+        item(s, "Start Local Server").is_some_and(|a| a.enabled)
+    })
+    .unwrap();
+    choose(&mut app, "Start at Login");
+    app.wait_until("registered at login", WAIT, |s| {
+        item(s, "Start at Login").is_some_and(|a| a.enabled && a.checked == Some(true))
+    })
+    .unwrap();
+    choose(&mut app, "Copy Local Socket");
+    app.wait_until("local address copied", WAIT, |s| {
+        s.clipboard() == Some(address.as_str())
+    })
+    .unwrap();
+    app.reopen().unwrap();
+    assert!(app.window_ids().unwrap().is_empty());
 }
 
 #[cfg(unix)]
@@ -153,8 +180,7 @@ async fn server_only_tray_manages_the_listener_and_never_opens_a_workspace() {
         .unwrap();
         server.client.close().await;
         tokio::task::spawn_blocking(move || {
-            let login = Arc::new(Login::default());
-            let mut app = launch(&root, Some(login));
+            let mut app = launch(server.listen.clone());
             app.reopen().unwrap();
             assert!(app.window_ids().unwrap().is_empty());
             for action in [
@@ -166,17 +192,6 @@ async fn server_only_tray_manages_the_listener_and_never_opens_a_workspace() {
             ] {
                 assert!(item(app.screen(), action).is_none(), "{action}");
             }
-            choose(&mut app, "Start at Login");
-            app.wait_until("registered", WAIT, |s| {
-                item(s, "Start at Login").is_some_and(|a| a.enabled && a.checked == Some(true))
-            })
-            .unwrap();
-            choose(&mut app, "Copy Local Socket");
-            let socket = format!("unix://{}", server.listen);
-            app.wait_until("local socket copied", WAIT, |s| {
-                s.clipboard() == Some(socket.as_str())
-            })
-            .unwrap();
             choose(&mut app, "Copy Rex SSH Address");
             let address = format!("ssh://dev@studio.local{}", server.listen);
             app.wait_until("verified listener", WAIT, |s| {
