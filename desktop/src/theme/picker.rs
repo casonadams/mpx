@@ -95,7 +95,13 @@ impl Entry {
             .flatten();
         let custom = self.custom.as_ref().map(|s| &s.palette).or(system.as_ref());
         let background = custom.map_or(base.base, |p| p.background);
-        let foreground = custom.map_or(base.text, |p| p.foreground);
+        let foreground = custom.map_or_else(
+            || match theme {
+                Theme::Walh(theme) => theme.foreground(),
+                _ => base.text,
+            },
+            |p| p.foreground,
+        );
         let mut swatch = view()
             .flex_row()
             .items_center()
@@ -108,7 +114,10 @@ impl Entry {
         for i in 1..=6 {
             let color = custom
                 .and_then(|p| p.slot(i))
-                .unwrap_or(base.ansi[i as usize]);
+                .unwrap_or_else(|| match theme {
+                    Theme::Walh(theme) => theme.slot(i),
+                    _ => base.ansi[i as usize],
+                });
             swatch = swatch.child(view().w(px(9.)).h(px(9.)).rounded(px(3.)).bg(rgb(color)));
         }
         let selected = self.selected(ui);
@@ -146,6 +155,11 @@ fn entries(ui: Ui) -> Vec<Entry> {
             custom: None,
         })
         .collect::<Vec<_>>();
+    entries.extend(super::walh::THEMES.iter().copied().map(|theme| Entry {
+        name: theme.name().into(),
+        theme: Theme::Walh(theme),
+        custom: None,
+    }));
     ui.themes
         .with_untracked(|l| entries.extend(l.custom.iter().cloned().map(Entry::custom)));
     entries

@@ -1,5 +1,36 @@
 use mpx::vt::CursorShape;
-use mpx_gui::theme::{Cursor, Theme};
+use mpx_gui::theme::{Cursor, TerminalColors, Theme, WalhTheme};
+
+#[test]
+fn walh_catalog_has_stable_distinct_choices_and_full_terminal_colors() {
+    use std::collections::HashSet;
+    assert_eq!(WalhTheme::ALL.len() + 2, 63);
+    let mut names = HashSet::new();
+    for &theme in WalhTheme::ALL {
+        assert!(names.insert(theme.name()));
+        let choice = Theme::Walh(theme);
+        let saved = serde_json::to_string(&choice).unwrap();
+        assert_eq!(serde_json::from_str::<Theme>(&saved).unwrap(), choice);
+    }
+    let colors = TerminalColors {
+        theme: Theme::Walh(WalhTheme::AyuDark),
+        extended: true,
+        ..Default::default()
+    };
+    assert_eq!(colors.background(), 0x0b0e14);
+    assert_eq!(colors.foreground(), 0xb3b1ad);
+    assert_eq!(colors.slot(1), Some(0xea6c73));
+    assert_eq!(colors.slot(208), Some(0xf28f65));
+    assert_eq!(colors.selection(), Some(0x2a2d31));
+    assert_eq!(
+        TerminalColors {
+            extended: false,
+            ..colors
+        }
+        .slot(208),
+        None
+    );
+}
 
 fn luminance(color: u32) -> f64 {
     let [_, r, g, b] = color.to_be_bytes().map(|v| {

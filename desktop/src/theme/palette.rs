@@ -32,7 +32,12 @@ impl TerminalColors {
 }
 
 impl Palette {
-    fn matching(base: u32, foreground: u32, selection: Option<u32>, ansi: [u32; 16]) -> Self {
+    pub(super) fn matching(
+        base: u32,
+        foreground: u32,
+        selection: Option<u32>,
+        ansi: [u32; 16],
+    ) -> Self {
         // For a mid-tone background the terminal foreground may have very
         // little contrast. Keep the exact base and shade surfaces away from
         // the readable end of the scale when shading toward it would fail.

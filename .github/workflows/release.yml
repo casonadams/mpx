@@ -181,15 +181,17 @@ jobs:
           install -m 755 "target/${{ matrix.target }}/release/rex" "$package_dir/rex"
           tar czf "$server.tar.gz" -C "$package_dir" mpx rex
           workspace="mpx-workspace-${version}-${{ matrix.target }}"
+          install -m 644 desktop/src/theme/walh-LICENSE.txt "$package_dir/walh-LICENSE.txt"
           if [ "$RUNNER_OS" = macOS ]; then
             ln -s mpx.app/Contents/MacOS/mpx "$package_dir/mpx-gui"
-            tar czf "$workspace.tar.gz" -C "$package_dir" mpx rex mpx-gui -C "$GITHUB_WORKSPACE/target/desktop" mpx.app
+            tar czf "$workspace.tar.gz" -C "$package_dir" mpx rex mpx-gui walh-LICENSE.txt -C "$GITHUB_WORKSPACE/target/desktop" mpx.app
           else
             install -m 755 "desktop/target/${{ matrix.target }}/release/mpx-gui" "$package_dir/mpx-gui"
-            tar czf "$workspace.tar.gz" -C "$package_dir" mpx rex mpx-gui
+            tar czf "$workspace.tar.gz" -C "$package_dir" mpx rex mpx-gui walh-LICENSE.txt
           fi
           portable="mpx-portable-${version}-${{ matrix.target }}"
-          tar czf "$portable.tar.gz" -C "desktop/target/${{ matrix.target }}/release" mpx
+          portable_bin="$PWD/desktop/target/${{ matrix.target }}/release"
+          tar czf "$portable.tar.gz" -C "$portable_bin" mpx -C "$package_dir" walh-LICENSE.txt
           gh release upload "$TAG" "$name.tar.gz" "$server.tar.gz" "$workspace.tar.gz" "$portable.tar.gz" --clobber
 
       - name: Build and upload Linux .deb and .rpm packages
@@ -269,11 +271,12 @@ jobs:
           $files = @(
             "target/${{ matrix.target }}/release/mpx.exe",
             "target/${{ matrix.target }}/release/rex.exe",
-            "desktop/target/${{ matrix.target }}/release/mpx-gui.exe"
+            "desktop/target/${{ matrix.target }}/release/mpx-gui.exe",
+            "desktop/src/theme/walh-LICENSE.txt"
           )
           Compress-Archive -Path $files -DestinationPath "$workspace.zip"
           $portable = "mpx-portable-$version-${{ matrix.target }}"
-          Compress-Archive -Path "desktop/target/${{ matrix.target }}/release/mpx.exe" -DestinationPath "$portable.zip"
+          Compress-Archive -Path "desktop/target/${{ matrix.target }}/release/mpx.exe","desktop/src/theme/walh-LICENSE.txt" -DestinationPath "$portable.zip"
           gh release upload $env:TAG "$name.zip" "$workspace.zip" "$portable.zip" --clobber
 
   checksums:

@@ -89,9 +89,13 @@ impl TerminalColors {
     }
 
     pub fn foreground(&self) -> u32 {
-        self.custom
-            .as_ref()
-            .map_or_else(|| self.theme.palette(false).text, |p| p.foreground)
+        self.custom.as_ref().map_or_else(
+            || match self.theme {
+                super::Theme::Walh(theme) => theme.foreground(),
+                theme => theme.palette(false).text,
+            },
+            |p| p.foreground,
+        )
     }
 
     fn closest(&self, fg: u32, bg: u32) -> u32 {

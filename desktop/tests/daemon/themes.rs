@@ -36,6 +36,40 @@ fn text_color(app: &Headless, name: &str) -> u32 {
 }
 
 #[test]
+fn walh_picker_previews_and_saves_live_ansi_without_creating_custom_themes() -> Result<(), String> {
+    use fixture::Frame;
+    let mut w = Workspace::with(board())?;
+    w.app.wait_for_within("live p1", WAIT)?;
+    w.streams[0]
+        .try_send(Ok(Frame::Bytes(
+            "\r\n\x1b[31mWalhRed\x1b[0m\r\n\x1b[38;5;208mWalhOrange\x1b[0m".into(),
+        )))
+        .unwrap();
+    w.app.wait_for_within("WalhOrange", WAIT)?;
+    let original = text_color(&w.app, "live p1");
+    let prefs = w.dir.path().join("appearance.json");
+    let library = w.dir.path().join("themes.json");
+    w.invoke("Change theme")?;
+    w.app.type_text("Search themes", "walh ayu-dark")?;
+    w.app.wait_for_within("Walh ayu-dark", WAIT)?;
+    assert_eq!(text_color(&w.app, "live p1"), 0xb3b1ad);
+    assert_eq!(text_color(&w.app, "WalhRed"), 0xea6c73);
+    assert_eq!(text_color(&w.app, "WalhOrange"), 0xf28f65);
+    assert!(!prefs.exists());
+    w.app.press_key("escape")?;
+    assert_eq!(text_color(&w.app, "live p1"), original);
+    w.invoke("Change theme")?;
+    w.app.type_text("Search themes", "walh ayu-dark")?;
+    w.app.wait_for_within("Walh ayu-dark", WAIT)?;
+    w.app.press_key("enter")?;
+    assert_eq!(text_color(&w.app, "WalhRed"), 0xea6c73);
+    let saved: Value = serde_json::from_slice(&fs::read(prefs).unwrap()).unwrap();
+    assert_eq!(saved["theme"]["walh"], "ayu-dark");
+    assert!(!library.exists());
+    Ok(())
+}
+
+#[test]
 fn choosing_a_theme_recolors_the_original_pane_and_the_next_split() -> Result<(), String> {
     use fixture::Frame;
     let mut first = board();

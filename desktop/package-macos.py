@@ -68,6 +68,7 @@ def package(binary, out):
         (contents / "Resources").mkdir()
         (contents / "Info.plist").write_bytes(plistlib.dumps(info))
         (contents / "Resources/AppIcon.icns").write_bytes(icon(DESKTOP / config["icon"], work))
+        shutil.copyfile(DESKTOP / "src/theme/walh-LICENSE.txt", contents / "Resources/walh-LICENSE.txt")
         shutil.copy(binary, contents / "MacOS" / name)
         subprocess.run(["codesign", "--force", "--sign", "-", bundle], check=True)
         subprocess.run(["codesign", "--verify", "--strict", "--deep", bundle], check=True)

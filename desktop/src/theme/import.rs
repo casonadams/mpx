@@ -195,15 +195,12 @@ impl Saved {
             id: 0,
             name: String::new(),
             palette: colors.custom.clone().unwrap_or_else(|| Imported {
-                foreground: base.text,
+                foreground: colors.foreground(),
                 background: base.base,
                 cursor: Some(colors.cursor(base)),
                 selection: Some(colors.selection().unwrap_or(base.accent)),
-                colors: base
-                    .ansi
-                    .iter()
-                    .enumerate()
-                    .map(|(i, &v)| (i as u8, v))
+                colors: (0..=u8::MAX)
+                    .filter_map(|i| colors.slot(i).map(|color| (i, color)))
                     .collect(),
             }),
         }
@@ -355,6 +352,11 @@ impl TerminalColors {
         {
             return Some(color);
         }
+        if let Theme::Walh(theme) = self.theme
+            && (slot < 16 || self.extended)
+        {
+            return Some(theme.slot(slot));
+        }
         self.theme
             .palette(false)
             .ansi
@@ -381,6 +383,7 @@ impl TerminalColors {
     pub fn selection(&self) -> Option<u32> {
         match self.theme {
             Theme::TomorrowDark | Theme::TomorrowLight => Some(self.theme.palette(false).active),
+            Theme::Walh(theme) if self.custom.is_none() => Some(theme.selection()),
             _ => self.custom.as_ref().and_then(|p| p.selection),
         }
     }

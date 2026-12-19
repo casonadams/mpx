@@ -14,8 +14,10 @@ pub(crate) mod picker;
 pub(crate) use palette::PaneColors;
 mod rendering;
 mod terminal;
+mod walh;
 pub(crate) use rendering::readable;
 pub use rendering::{Fill, Rendering};
+pub use walh::WalhTheme;
 mod import;
 pub(crate) use dialog::{Page, dialog};
 pub use import::Imported;
@@ -40,6 +42,7 @@ pub enum Theme {
     Daylight,
     TomorrowDark,
     TomorrowLight,
+    Walh(WalhTheme),
     CustomLight(u32),
     CustomDark(u32),
 }
@@ -385,10 +388,13 @@ const TOMORROW_LIGHT: Palette = Palette {
 
 impl Theme {
     fn light(self) -> bool {
-        matches!(
-            self,
-            Self::Paper | Self::Daylight | Self::TomorrowLight | Self::CustomLight(_)
-        )
+        match self {
+            Self::Walh(theme) => theme.light(),
+            _ => matches!(
+                self,
+                Self::Paper | Self::Daylight | Self::TomorrowLight | Self::CustomLight(_)
+            ),
+        }
     }
 
     pub fn palette(self, dark: bool) -> &'static Palette {
@@ -403,6 +409,7 @@ impl Theme {
             Self::Contrast => &CONTRAST,
             Self::TomorrowDark => &TOMORROW_DARK,
             Self::TomorrowLight => &TOMORROW_LIGHT,
+            Self::Walh(theme) => theme.palette(),
         }
     }
 }
